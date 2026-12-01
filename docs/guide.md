@@ -12,7 +12,7 @@ Related documents:
 - [Implementation plan (v1.x)](plans/implementation-plan-v1x.md) — milestones and PRs for the Version 1.x features
 - [Plan for Version 2 and later](plans/version-2-and-later.md) — features for 2.0, 2.x and beyond
 
-Version 1 is built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `1.6.0` (first release `0.1.0`). "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
+Version 1 is built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `1.6.1` (first release `0.1.0`). "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
 
 NexusDAV is built for homelabs and small teams that want calendars, contacts, tasks, notes and files without running a full groupware suite.
 
@@ -30,7 +30,7 @@ Current limitations:
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:1.6.0`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:1.6.1`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -642,13 +642,14 @@ Export the settings before an upgrade and keep the file with your other backups.
 **Upgrade**
 
 1. Back up first.
-2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `0.5.0` to `1.6.0`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
+2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `0.5.0` to `1.6.1`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
 3. Run `docker compose pull` and `docker compose up -d`, with the same `-f` files as at install. Database migrations run automatically on start. With `compose.build.yaml`, update the checkout instead and run `up -d --build`.
-4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0. There is no rollback other than restoring the backup.
+4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, and 1.6.1 follows 1.6.0. There is no rollback other than restoring the backup.
 5. **Files is off after an upgrade to 0.4.0** until an admin switches it on under **Settings → Files** (see [Files](#files)). The upgrade needs no migration and changes no setting.
 6. **WebDAV-Push is off after an upgrade to 0.5.0** until an admin switches it on under **Settings → WebDAV-Push**, and it needs the queue worker (see [WebDAV-Push](#webdav-push)). Set the new image tag on the worker too. The upgrade adds tables for the worker and push; nothing else changes.
 7. **Upgrading to 1.6.0** needs no migration and changes no setting. It adds **Settings backup** and **Danger Zone** at the bottom of **Configuration**. Their hand pass (export and import, and a reset with clients, the worker and WebDAV-Push afterwards) passed on 1.6.0+65ad562 on PostgreSQL and SQLite ([admin testing](testing/admin-testing.md#results)).
-8. **The release that adds the user portal's item index** (Version 2) indexes every calendar object and contact once, at the first start after the upgrade (`nexusdav:index-items`, run by the start-up step). Measured on 50,000 events and contacts: about 9 seconds on SQLite and 30 seconds on PostgreSQL, during which the server is not yet answering; later starts take a fraction of a second. The index is kept current on every write from then on. Run `php artisan nexusdav:index-items` (as `-u nexusdav`) at any time to check it; it is safe to repeat.
+8. **Upgrading to 1.6.1** is a security and reliability release. It adds the user portal (off by default; the Portal switch is on **Settings**) and its item index, which is built once at the first start (see the next item). Other changes an admin may notice: a request body over 128 MB, or a chunked body, answers 413 before the password is checked; a factory reset waits up to 30 seconds for requests that are running and then stops with a message; disabling a user or removing admin rights signs that user out; a user can have at most 100 app passwords in use; push resources in the local-use NAT64 prefix `64:ff9b:1::/48` are refused unless **Allow private networks** is on; `nexusdav:prepare` prints a notice while `TRUSTED_PROXIES` is unset.
+9. **The item index** (Version 2) indexes every calendar object and contact once, at the first start after the upgrade (`nexusdav:index-items`, run by the start-up step). Measured on 50,000 events and contacts: about 9 seconds on SQLite and 30 seconds on PostgreSQL, during which the server is not yet answering; later starts take a fraction of a second. The index is kept current on every write from then on. Run `php artisan nexusdav:index-items` (as `-u nexusdav`) at any time to check it; it is safe to repeat.
 
 **PostgreSQL major version changes** (for example 17 → 18): the official Postgres images changed their data directory layout starting with 18 (a single volume mount, with data stored under a version-specific subdirectory). An existing 17 data volume cannot be reused as-is by an 18 image. `pg_dump` your database first, then either keep using the matching Postgres major version, or follow [upstream's upgrade guidance](https://github.com/docker-library/postgres/issues/37) (`pg_upgrade` or dump-and-restore into a fresh volume) before switching image tags.
 
