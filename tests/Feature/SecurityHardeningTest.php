@@ -172,6 +172,9 @@ class SecurityHardeningTest extends TestCase
 
         config(['nexusdav.trusted_proxies' => '172.18.0.2']);
         $this->artisan('nexusdav:prepare')->doesntExpectOutputToContain('TRUSTED_PROXIES')->assertSuccessful();
+
+        config(['nexusdav.trusted_proxies' => AuthThrottle::DEFAULT_TRUSTED_PROXIES]);
+        $this->artisan('nexusdav:prepare')->expectsOutputToContain('TRUSTED_PROXIES is unset')->assertSuccessful();
     }
 
     public function test_overlong_client_values_get_a_client_error_not_a_server_error(): void
@@ -261,6 +264,17 @@ class SecurityHardeningTest extends TestCase
             'ADMIN_EMAIL' => 'admin@example.com',
             'ADMIN_PASSWORD' => 'short-pass1',
         ], false);
+    }
+
+    public function test_a_failed_query_does_not_put_its_values_in_the_message(): void
+    {
+        try {
+            DB::table('no_such_table')->where('push_resource', 'https://push.example.net/secret-endpoint')->first();
+            $this->fail('The query should have failed.');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('no_such_table', $exception->getMessage());
+            $this->assertStringNotContainsString('secret-endpoint', $exception->getMessage());
+        }
     }
 
     public function test_emails_are_stored_lower_case_and_admin_login_ignores_case(): void

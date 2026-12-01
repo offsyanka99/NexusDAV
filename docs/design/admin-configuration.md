@@ -19,7 +19,7 @@ The Configuration page holds server-wide preferences that are not tied to a spec
 - Window in seconds (`NEXUSDAV_RATE_LIMIT_DECAY_SECONDS`, default `60`)
 
 **Sessions** section:
-- Session lifetime (`SESSION_LIFETIME`, default `120`): Laravel's session lifetime, minutes of inactivity before an admin is signed out. A script on each signed-in page counts the same time from the last answer of the server (shared between tabs through the browser's local storage), signs the admin out and opens the sign-in page with `?timeout=1`, which shows a warning that stays until closed. A Livewire request refused with 419 or 401, or redirected to the sign-in page, does the same.
+- Session lifetime (`SESSION_LIFETIME`, default `120`): minutes of inactivity in the admin panel before the user is signed out (until Version 2 it was Laravel's session lifetime itself; see Version 2 below). A script on each signed-in page counts the same time from the last answer of the server (shared between tabs through the browser's local storage), signs the admin out and opens the sign-in page with `?timeout=1`, which shows a warning that stays until closed. A Livewire request refused with 419 or 401, or redirected to the sign-in page, does the same.
 - Secure cookies (`SESSION_SECURE_COOKIE`): on by default when `APP_URL` is `https`. Turning it on is refused unless the panel is open over HTTPS, so an admin cannot sign themselves out by accident
 
 **Notifications** section:
@@ -65,7 +65,9 @@ Built in PR 44 and PR 45. The last section of the page, below **Save**:
 
 ## Version 2
 
-- Portal log level and portal session settings (the user portal arrives in Version 2)
+- Portal session lifetime (`NEXUSDAV_PORTAL_SESSION_LIFETIME`, 5 to 10080 minutes, default `480`) in the **Sessions** section: minutes of inactivity in the user portal before the user is signed out. Both panels share one sign-in and one session. Each panel keeps its own last-activity time in the session (`PanelIdleTimeout`, also on Livewire requests); a request to a panel whose own lifetime has passed signs out of both and opens that panel's sign-in page. Laravel's `session.lifetime` (the session row and cookie) is the longer of the two lifetimes while the portal is on, else the admin's. Each panel's timeout script counts its own lifetime in its own local storage key (`nexusdav.admin.activity`, `nexusdav.portal.activity`)
+- The Rate limiting section applies to the user portal sign-in too, counted under the source `portal`
+- The Portal log level is on the Settings page, in its User portal section
 
 ## Version 2.x
 
@@ -81,6 +83,8 @@ Built in PR 46 and PR 47. The last section of the page, below **Settings backup*
 - **Step 1**, a warning: what is deleted, with today's numbers (other users, calendars, address books, events, tasks, notes, contacts, and the file storage total as on the Dashboard, "Not counted yet" before a count), and what is kept (your account and password, settings from the environment, `APP_KEY`, the container log). Buttons: **Export settings first** (downloads the settings file), **Cancel**, **Continue**.
 - **Step 2**: "Type `<host>`" (the host of `APP_URL`, lower case) and **Your password**. **Reset** is disabled until the name matches; the server checks it again. A wrong password is refused with "The password is not correct.", logged as a `WARNING`, and limited to 5 a minute per admin ("Too many wrong passwords. Try again in a minute.").
 - **After the reset**: the Dashboard, with the notification "The server was reset to its defaults.", which stays until closed. The admin stays signed in; their other sessions end.
+- **Requests still running**: the reset waits up to 30 seconds for requests that started before it (`ResetGate`). If one is still running, nothing is reset and the page shows "Other requests are still running. Nothing was reset. Try again in a minute."
+- **Admin rights checked again**: inside the reset's transaction, under the admin lock, the admin must still be an active admin, so a demotion by another admin at the same moment cannot leave the server without one.
 - What the reset deletes and keeps, and how it closes the server while it runs, is in `FactoryReset` and the guide's [Danger Zone](../guide.md#danger-zone-reset-to-default). There is no "install lock": the first admin comes from the environment at the first start, and the reset keeps the admin who runs it, so the next start needs no `ADMIN_EMAIL` or `ADMIN_PASSWORD`.
 
 ## Notes

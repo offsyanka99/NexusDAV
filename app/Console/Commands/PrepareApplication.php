@@ -10,6 +10,7 @@ use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
 use InvalidArgumentException;
 use RuntimeException;
+use Throwable;
 
 class PrepareApplication extends Command
 {
@@ -61,8 +62,21 @@ class PrepareApplication extends Command
             return self::FAILURE;
         }
 
+        // The portal's item index follows every DAV write; this catches up after
+        // an upgrade (a new indexer version) or a direct change. A failure is
+        // reported and does not stop the start: the hooks keep it current.
+        try {
+            $this->call('nexusdav:index-items');
+        } catch (Throwable $exception) {
+            $this->warn('The item index could not be brought up to date ('.$exception::class.'). It is tried again at the next start.');
+        }
+
         if (AuthThrottle::trustsEveryPeer()) {
             $this->warn('TRUSTED_PROXIES is "*": every peer is trusted, so the brute-force limit cannot tell clients behind a proxy apart and the per-address limit is off. Set it to your reverse proxy\'s address, or leave it unset for the private ranges.');
+        }
+
+        if (AuthThrottle::trustsPrivateRangesByDefault()) {
+            $this->line('TRUSTED_PROXIES is unset: every peer in a private range may set the client address with X-Forwarded-For. Set it to your reverse proxy\'s address.');
         }
 
         return self::SUCCESS;

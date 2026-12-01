@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Dav\DavDataCleaner;
+use App\Services\Portal\PortalConfig;
 use App\Services\Push\PushSubscriptions;
 use App\Services\UserService;
 use App\Support\LocaleCatalog;
@@ -18,10 +19,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
  * @property-read string $principal_uri
+ * @property bool $show_week_numbers
+ * @property array<string, mixed>|null $portal_state
  */
 #[Fillable([
     'username',
@@ -72,6 +76,15 @@ class User extends Authenticatable implements FilamentUser, HasName
             // register again once the user is enabled and syncs.
             if ($user->wasChanged('is_active') && ! $user->is_active) {
                 app(PushSubscriptions::class)->forgetUser((int) $user->getKey());
+            }
+
+            // Being refused does not end a session, and its idle time keeps
+            // moving; enabling or promoting the user again must not bring it
+            // back without a new sign-in.
+            if (($user->wasChanged('is_active') && ! $user->is_active) || ($user->wasChanged('is_admin') && ! $user->is_admin)) {
+                if (config('session.driver') === 'database') {
+                    DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->getKey())->delete();
+                }
             }
 
             if (! $user->wasChanged(['display_name', 'email']) && $user->principal()->exists()) {
@@ -162,9 +175,28 @@ class User extends Authenticatable implements FilamentUser, HasName
         return $this->hasMany(AddressBook::class, 'principaluri', 'principal_uri');
     }
 
+    /**
+     * admin: active admins. portal: active users with a password, while the
+     * Portal switch is on.
+     */
     public function canAccessPanel(Panel $panel): bool
     {
-        return $panel->getId() === 'admin' && $this->is_admin && $this->is_active;
+        return match ($panel->getId()) {
+            'admin' => $this->is_admin && $this->is_active,
+            'portal' => $this->is_active && $this->hasPassword() && PortalConfig::enabled(),
+            default => false,
+        };
+    }
+
+    /**
+     * The main password is set. It signs in to the portal and the admin
+     * panel, never to DAV.
+     */
+    public function hasPassword(): bool
+    {
+        $password = $this->getAttributes()['password'] ?? null;
+
+        return is_string($password) && $password !== '';
     }
 
     public function getFilamentName(): string
@@ -218,6 +250,8 @@ class User extends Authenticatable implements FilamentUser, HasName
             'is_active' => 'boolean',
             'quota_bytes' => 'integer',
             'collections_provisioned' => 'boolean',
+            'show_week_numbers' => 'boolean',
+            'portal_state' => 'array',
         ];
     }
 }

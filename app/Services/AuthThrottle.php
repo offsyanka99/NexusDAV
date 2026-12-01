@@ -66,6 +66,17 @@ final class AuthThrottle
         return ! self::trustsEveryPeer();
     }
 
+    /**
+     * TRUSTED_PROXIES when it is unset: every private range, so any peer on
+     * the same Docker network or LAN may name the client address.
+     */
+    public const DEFAULT_TRUSTED_PROXIES = '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1,fc00::/7';
+
+    public static function trustsPrivateRangesByDefault(): bool
+    {
+        return config('nexusdav.trusted_proxies') === self::DEFAULT_TRUSTED_PROXIES;
+    }
+
     public static function trustsEveryPeer(): bool
     {
         $value = config('nexusdav.trusted_proxies');

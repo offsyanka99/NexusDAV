@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\AuthThrottle;
 use App\Services\SettingsService;
 
 /*
@@ -57,7 +58,7 @@ return [
         $value = env('TRUSTED_PROXIES');
 
         if (! is_string($value) || trim($value) === '') {
-            return '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1,fc00::/7';
+            return AuthThrottle::DEFAULT_TRUSTED_PROXIES;
         }
 
         return trim($value);
@@ -159,6 +160,39 @@ return [
         'prune_interval_seconds' => 3600,
         'collapse_seconds' => 60,
         'max_rows_per_address' => 10,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Admin panel
+    |--------------------------------------------------------------------------
+    |
+    | session_lifetime is the minutes without activity in /admin before the
+    | signed-in user is signed out (Configuration, Sessions).
+    |
+    */
+
+    'admin' => [
+        'session_lifetime' => env('SESSION_LIFETIME', 120),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | User portal
+    |--------------------------------------------------------------------------
+    |
+    | docs/design/user-portal.md. enabled is the Portal switch: off, every
+    | portal address redirects to /admin. log_level is the lowest level of
+    | portal log lines. session_lifetime is the minutes without activity in
+    | the portal before the user is signed out. Both panels share one session,
+    | which lives for the longer of the two lifetimes while the portal is on.
+    |
+    */
+
+    'portal' => [
+        'enabled' => env('NEXUSDAV_PORTAL', false),
+        'log_level' => env('NEXUSDAV_PORTAL_LOG_LEVEL', 'info'),
+        'session_lifetime' => env('NEXUSDAV_PORTAL_SESSION_LIFETIME', 480),
     ],
 
     /*

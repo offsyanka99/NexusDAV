@@ -21,6 +21,7 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tests\TestCase;
@@ -184,6 +185,7 @@ class ShareAdminTest extends TestCase
             $list = Livewire::test(CollectionSharesTable::class, [
                 'kind' => $calendar ? CollectionSharesTable::CALENDAR : CollectionSharesTable::ADDRESS_BOOK,
                 'collectionId' => (int) $record->getKey(),
+                'ownerPrincipal' => (string) $record->getAttribute('principaluri'),
             ]);
 
             $list->assertCountTableRecords(4)
@@ -207,6 +209,19 @@ class ShareAdminTest extends TestCase
             $this->assertNull($this->shareOrNull($record, $users['u2']));
             $this->assertNull($this->shareOrNull($record, $users['u4']));
             $this->assertNotNull($this->shareOrNull($record, $users['u1']));
+
+            // The ids are fixed when the slide-over opens, and another owner's id shows nothing.
+            try {
+                $list->set('collectionId', 0);
+                $this->fail('The collection id should be locked.');
+            } catch (CannotUpdateLockedPropertyException) {
+            }
+
+            Livewire::test(CollectionSharesTable::class, [
+                'kind' => $calendar ? CollectionSharesTable::CALENDAR : CollectionSharesTable::ADDRESS_BOOK,
+                'collectionId' => (int) $record->getKey(),
+                'ownerPrincipal' => 'principals/u1',
+            ])->assertCountTableRecords(0);
         }
     }
 
@@ -406,6 +421,7 @@ class ShareAdminTest extends TestCase
         $list = fn () => Livewire::test(CollectionSharesTable::class, [
             'kind' => $calendar ? CollectionSharesTable::CALENDAR : CollectionSharesTable::ADDRESS_BOOK,
             'collectionId' => (int) $record->getKey(),
+            'ownerPrincipal' => (string) $record->getAttribute('principaluri'),
         ]);
 
         $table()->mountTableAction('sharedWith', $record)

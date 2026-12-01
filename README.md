@@ -25,7 +25,7 @@ Details, versions and the full roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:1.6.0`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:1.6.1`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git

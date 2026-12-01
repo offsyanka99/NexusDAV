@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Services\AppPasswordService;
 use App\Services\Dav\FileStorage;
+use App\Services\RequestBody;
 use App\Services\SettingsService;
 use App\Services\UserService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -133,6 +135,38 @@ class FilesUploadLimitTest extends TestCase
         $this->call('PUT', '/dav/calendars/ada/default/huge.ics', [], [], [], $this->server(['Content-Type' => 'text/calendar', 'Content-Length' => $over]), 'x')->assertStatus(413);
         config(['nexusdav.files.max_upload_mb' => 1024]);
         $this->dav('PUT', 'announced.bin', 'x', ['Content-Length' => $over])->assertStatus(400);
+    }
+
+    public function test_bodies_outside_file_uploads_are_capped_whatever_their_path_or_length(): void
+    {
+        $this->app->instance(RequestBody::class, new class extends RequestBody
+        {
+            public function maxBytes(): int
+            {
+                return 4096;
+            }
+        });
+        $big = str_repeat('x', 5000);
+
+        // Chunked: no Content-Length, signed in and not.
+        $this->call('PUT', '/dav/calendars/ada/default/chunked.ics', [], [], [], $this->server(['Content-Type' => 'text/calendar']), $big)->assertStatus(413);
+        $this->call('PUT', '/dav/calendars/ada/default/chunked.ics', [], [], [], ['CONTENT_TYPE' => 'text/calendar'], $big)->assertStatus(413);
+        $this->call('PROPFIND', '/dav/files/ada/', [], [], [], $this->server(['Content-Type' => 'application/xml']), $big)->assertStatus(413);
+
+        // A dot segment does not make a calendar write a file upload, with Files on or off.
+        foreach ([true, false] as $files) {
+            config(['nexusdav.features.files' => $files]);
+            $this->call('PUT', '/dav/files/../calendars/ada/default/dots.ics', [], [], [], $this->server(['Content-Type' => 'text/calendar', 'Content-Length' => '5000']), $big)->assertStatus(413);
+            $this->call('PUT', '/dav/files/../calendars/ada/default/dots.ics', [], [], [], $this->server(['Content-Type' => 'text/calendar']), $big)->assertStatus(413);
+        }
+
+        $this->assertSame(0, DB::table('calendarobjects')->count());
+
+        // Under the cap, a chunked body still reaches sabre.
+        config(['nexusdav.features.files' => true]);
+        $event = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nBEGIN:VEVENT\r\nUID:small\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260101T100000Z\r\nSUMMARY:Small\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        $this->call('PUT', '/dav/calendars/ada/default/small.ics', [], [], [], $this->server(['Content-Type' => 'text/calendar']), $event)->assertCreated();
+        $this->upload('chunked.bin', $big)->assertCreated();
     }
 
     private function postMaxBytes(): int

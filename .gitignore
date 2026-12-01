@@ -57,3 +57,7 @@ docs/plans/*.md
 
 # VS Code Local History
 .history/
+
+# Local full-project security review. Not for commit.
+/docs/security-logic-review.md
+/docs/.review-parts/

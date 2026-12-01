@@ -68,6 +68,7 @@ final class CollectionShareAction
                 Livewire::make(CollectionSharesTable::class, [
                     'kind' => $record instanceof CalendarInstance ? CollectionSharesTable::CALENDAR : CollectionSharesTable::ADDRESS_BOOK,
                     'collectionId' => (int) $record->getKey(),
+                    'ownerPrincipal' => (string) $record->getAttribute('principaluri'),
                 ])->key('shares-'.$record::class.'-'.$record->getKey()),
             ]);
     }

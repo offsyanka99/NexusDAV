@@ -12,7 +12,7 @@ Related documents:
 - [Implementation plan (v1.x)](plans/implementation-plan-v1x.md) — milestones and PRs for the Version 1.x features
 - [Plan for Version 2 and later](plans/version-2-and-later.md) — features for 2.0, 2.x and beyond
 
-Version 1 is built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `1.6.0` (first release `0.1.0`). "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
+Version 1 is built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `1.6.1` (first release `0.1.0`). "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
 
 NexusDAV is built for homelabs and small teams that want calendars, contacts, tasks, notes and files without running a full groupware suite.
 
@@ -30,7 +30,7 @@ Current limitations:
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:1.6.0`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:1.6.1`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -168,7 +168,7 @@ The variables used in this guide are listed in `.env.example` with safe placehol
 | `APP_KEY` | No | generated | Yes | Not set in `.env`. Generated on first start and stored at `/data/app.key`. |
 | `LOG_LEVEL` | No | `debug` | No | Minimum level written to the log. Compose passes it through only when set. A blank value is ignored. When set, the log level on the Settings page is locked. |
 | `LOG_CHANNEL` | No | `stderr` in the image | No | Set by the Dockerfile so logs reach `docker compose logs`. Leave it unset in `.env`. |
-| `TRUSTED_PROXIES` | No | private ranges | No | Peers whose `X-Forwarded-For`, `-Proto` and `-Host` are trusted. Unset or empty means the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`, `::1` and `fc00::/7`, which covers a reverse proxy in the same Docker network or LAN. Otherwise list your proxy's address or subnet. `*` trusts every peer: the brute-force limit then sees every client as the proxy's address, the per-address limit is turned off, and `nexusdav:prepare` prints a warning. A device inside the private ranges can set `X-Forwarded-For` itself; list only your proxy if that matters. |
+| `TRUSTED_PROXIES` | No | private ranges | No | Peers whose `X-Forwarded-For`, `-Proto` and `-Host` are trusted. Unset or empty means the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`, `::1` and `fc00::/7`, which covers a reverse proxy in the same Docker network or LAN. Otherwise list your proxy's address or subnet. `*` trusts every peer: the brute-force limit then sees every client as the proxy's address, the per-address limit is turned off, and `nexusdav:prepare` prints a warning. A device inside the private ranges can set `X-Forwarded-For` itself; list only your proxy if that matters. While it is unset, `nexusdav:prepare` prints a notice at start. |
 | `PUID`, `PGID` | No | `568` | No | User and group that own `/data` inside the container. |
 | `NEXUSDAV_VERSION` | No | set at build | No | Shown on the Dashboard. The image sets it from the `NEXUSDAV_VERSION` build argument: a release uses its version and the tagged commit (for example `0.1.6+4f82db8`), CI uses `ci+<commit>`, and a local build shows `dev`. |
 
@@ -194,6 +194,8 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 | Push subscriptions per user (1 to 10000) | Settings | `NEXUSDAV_PUSH_MAX_SUBSCRIPTIONS` | `100` |
 | Allow private networks (push services on plain http or the LAN) | Settings | `NEXUSDAV_PUSH_ALLOW_PRIVATE` | off |
 | Push log level | Settings | `NEXUSDAV_PUSH_LOG_LEVEL` | `info` |
+| User portal on or off | Settings | `NEXUSDAV_PORTAL` | off |
+| Portal log level | Settings | `NEXUSDAV_PORTAL_LOG_LEVEL` | `info` |
 | Log level | Settings | `LOG_LEVEL` | `debug` |
 | Keep sync history for (days) | Settings | `NEXUSDAV_SYNC_HISTORY_DAYS` | `90` |
 | Default panel language (`en` or `ru`) | Configuration | `NEXUSDAV_LOCALE` | `en` |
@@ -203,12 +205,26 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 | Failures per username | Configuration | `NEXUSDAV_RATE_LIMIT_MAX_ATTEMPTS` | `5` |
 | Failures per address | Configuration | `NEXUSDAV_RATE_LIMIT_PER_ADDRESS` | `20` |
 | Rate-limit window (seconds) | Configuration | `NEXUSDAV_RATE_LIMIT_DECAY_SECONDS` | `60` |
-| Session lifetime (minutes of inactivity) | Configuration | `SESSION_LIFETIME` | `120` |
+| Session lifetime (minutes of inactivity in the admin panel) | Configuration | `SESSION_LIFETIME` | `120` |
+| Portal session lifetime (minutes of inactivity in the portal) | Configuration | `NEXUSDAV_PORTAL_SESSION_LIFETIME` | `480` |
 | Secure session cookie | Configuration | `SESSION_SECURE_COOKIE` | on when `APP_URL` is `https` |
 | Keep diagnostics for (days) | Configuration | `NEXUSDAV_DIAGNOSTICS_RETENTION_DAYS` | `30` |
 | Close messages after (seconds) | Configuration | `NEXUSDAV_NOTIFICATION_SECONDS` | `6` (0 keeps them until closed) |
 
-**Inactivity timeout:** an admin who does nothing for the session lifetime is returned to the sign-in page by the panel itself, with a message ("You were signed out because of inactivity") that stays until it is closed. A page load, a save or any other action that reaches the server counts as activity; reading a page without clicking does not. The time is shared between browser tabs, so activity in one tab keeps the other tabs signed in. A page that finds the server session already gone (for example after a restart that lost sessions, or a server-side sign-out) takes the same path instead of showing "This page has expired".
+**Inactivity timeout:** an admin who does nothing in the admin panel for the session lifetime is returned to the sign-in page by the panel itself, with a message ("You were signed out because of inactivity") that stays until it is closed. A page load, a save or any other action that reaches the server counts as activity; reading a page without clicking does not. The time is shared between browser tabs, so activity in one tab keeps the other tabs signed in. A page that finds the server session already gone (for example after a restart that lost sessions, or a server-side sign-out) takes the same path instead of showing "This page has expired".
+
+**User portal (in development).** Version 2 adds a user portal at the server's address, `/`, where every active user with a password signs in with their **email or username** and their **main password** to manage their own data. It is built step by step behind the **User portal** switch (Settings → User portal), which is off until 2.0.0: while it is off, `/` and every portal address open the admin panel, as before. While it is on, so far it has its sign-in page, a Dashboard, a navigation with one placeholder page per app (Calendar, Tasks, Notes, Contacts, Files; an app is hidden while its service is off on the Settings page), and in the user menu:
+
+- **Account:** the user's time zone (empty: the server's), **Show week numbers**, and **Change password** (needs the current password; at least 12 characters; signs out the user's other sessions, not their devices).
+- **App passwords:** the user's own app passwords for their devices: generate one (shown once), see when each was last used, and revoke it. A user can have at most 100 app passwords in use (not revoked and not expired); revoke one to make room. The same limit applies when an admin generates one.
+- **Language** and the light, dark or system **theme**.
+
+The portal shows times in the user's time zone, with the server's time format and week start (Configuration). A signed-in user who is not an admin and opens `/admin` sees **Access denied** with a link back to the portal, and stays signed in.
+
+- **The main password** now signs in to the portal (and, for admins, to the admin panel). It still never works on `/dav/`: devices keep using app passwords. A user without a password, or a disabled user, cannot sign in; the user's page in the admin panel shows **Portal sign-in**. Disabling a user, or taking away admin rights, also signs out every session of that user, so enabling or promoting the account again needs a new sign-in.
+- **One sign-in for both:** an admin signed in to the portal is signed in to `/admin` too (the user menus link to each other), and signing out of one signs out of both.
+- **Two idle lifetimes:** the admin panel uses **Session lifetime**, the portal **Portal session lifetime**. Each counts its own inactivity; when either runs out, the user is signed out of both. The session cookie lasts for the longer of the two.
+- **Failed portal sign-ins** have the same limits as the admin panel and DAV. The per-address counter is shared by all three; the per-account counter is separate for each, so too many wrong portal passwords do not lock the account out of the admin panel. They are on Diagnostics with the source **User portal** (reasons: unknown user, bad password, user disabled, no password). Portal sign-ins are logged at **Portal log level**, with the username only.
 
 **Admin panel messages:** success and info messages close by themselves after **Close messages after** seconds. `0` keeps them until you close them. Errors and warnings always stay until closed, and so does the one-time app password secret.
 
@@ -252,9 +268,9 @@ The last section of **Configuration** returns the server to a fresh install (1.6
 
 1. **Reset to Default** shows what would be deleted, with today's numbers, and what is kept. **Export settings first** downloads the settings file.
 2. **Continue** asks for the server's name from `APP_URL` (for example `dav.example.com`) and your password. **Reset** stays disabled until the name matches. A wrong password is refused and logged as a warning; after 5 wrong passwords in a minute, wait a minute.
-3. While the reset runs (usually seconds; longer with many files), every request answers **503** with `Retry-After`, `/health` excepted, and the queue worker takes no job. Clients retry and then get **401**: set them up again with a new app password. The log gets a `WARNING Factory reset` line with the numbers.
+3. While the reset runs (usually seconds; longer with many files), every request answers **503** with `Retry-After`, `/health` excepted, and the queue worker takes no job. Requests that had already started, such as a long upload, are waited for (up to 30 seconds) before anything is deleted. If they are still running then, the reset stops, nothing is deleted, and the page says to try again in a minute. Clients retry and then get **401**: set them up again with a new app password. The log gets a `WARNING Factory reset` line with the numbers.
 
-Every admin can run it. If it fails, nothing is deleted and the files are put back. A reset that is cut off (the container stopped) leaves the server closed for at most 15 minutes; delete `/data/.nexusdav-resetting` to open it sooner.
+Every admin can run it. It is refused if another admin demoted or disabled you meanwhile, so it can never remove the last active admin. If it fails, nothing is deleted and the files are put back. A reset that is cut off (the container stopped) leaves the server closed for at most 15 minutes; delete `/data/.nexusdav-resetting` to open it sooner.
 
 ### Authentication
 
@@ -332,7 +348,7 @@ An upload to Files is streamed to disk, so its size is limited by **Maximum uplo
 4. **Time.** 50 GB take about 7 minutes at 1 Gbit/s and more than an hour at 100 Mbit/s. The app does not stop a long upload or copy; the proxy's timeouts and the client's own limits can.
 5. **The client.** rclone and curl send a file as one `PUT` and work with any size the server allows. Other clients may have limits or timeouts of their own.
 
-Calendars and contacts are not affected: their bodies are read into memory and stay limited to 128 MB (PHP's `post_max_size`).
+Calendars and contacts are not affected: their bodies stay limited to 128 MB (PHP's `post_max_size`), also when a client sends them without a `Content-Length` (chunked), and also on a path such as `/dav/files/../calendars/...`, which is a calendar write, not a file upload. Every DAV body other than a file upload is copied to a temporary file with that limit before the server checks the password, so a large body from an unknown client is never held in memory.
 
 ## Client setup and compatibility
 
@@ -474,7 +490,7 @@ With WebDAV-Push a client hears within seconds that a calendar, an address book 
 - **Per user** at most **Push subscriptions per user** (100 by default); one device uses one per calendar and address book.
 - **Include Files in push** offers push on file folders too. No client tested by the project uses it yet.
 - **Privacy.** Messages go through the push service (ntfy, or Google for FCM), encrypted for the device. The service sees only an opaque topic and the timing, never names or contents.
-- **Security.** The server sends only to `https` push services on public addresses: the address is checked when the message is sent and the connection is pinned to it, with no redirects. A self-hosted ntfy on the LAN needs **Allow private networks** (`NEXUSDAV_PUSH_ALLOW_PRIVATE=true`); otherwise its subscriptions are removed with a warning in the log.
+- **Security.** The server sends only to `https` push services on public addresses: the address is checked when the message is sent and the connection is pinned to it, with no redirects. An address in the local-use NAT64 prefix `64:ff9b:1::/48` counts as private, because the IPv4 address inside it cannot be read reliably; the well-known prefix `64:ff9b::/96` is judged by the IPv4 address it carries. A self-hosted ntfy on the LAN needs **Allow private networks** (`NEXUSDAV_PUSH_ALLOW_PRIVATE=true`); otherwise its subscriptions are removed with a warning in the log.
 - **Delivery.** A push service that is busy or unreachable is tried again after 30 seconds, 2 minutes and 10 minutes. A subscription the push service no longer knows (404 or 410) is removed after a day without success, any other failing one after three days.
 - **Log.** Push lines use **Push log level** (`info` by default; `debug` logs every message sent) and show only the push service's host, never its address or keys.
 
@@ -626,12 +642,14 @@ Export the settings before an upgrade and keep the file with your other backups.
 **Upgrade**
 
 1. Back up first.
-2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `0.5.0` to `1.6.0`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
+2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `0.5.0` to `1.6.1`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
 3. Run `docker compose pull` and `docker compose up -d`, with the same `-f` files as at install. Database migrations run automatically on start. With `compose.build.yaml`, update the checkout instead and run `up -d --build`.
-4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0. There is no rollback other than restoring the backup.
+4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, and 1.6.1 follows 1.6.0. There is no rollback other than restoring the backup.
 5. **Files is off after an upgrade to 0.4.0** until an admin switches it on under **Settings → Files** (see [Files](#files)). The upgrade needs no migration and changes no setting.
 6. **WebDAV-Push is off after an upgrade to 0.5.0** until an admin switches it on under **Settings → WebDAV-Push**, and it needs the queue worker (see [WebDAV-Push](#webdav-push)). Set the new image tag on the worker too. The upgrade adds tables for the worker and push; nothing else changes.
 7. **Upgrading to 1.6.0** needs no migration and changes no setting. It adds **Settings backup** and **Danger Zone** at the bottom of **Configuration**. Their hand pass (export and import, and a reset with clients, the worker and WebDAV-Push afterwards) passed on 1.6.0+65ad562 on PostgreSQL and SQLite ([admin testing](testing/admin-testing.md#results)).
+8. **Upgrading to 1.6.1** is a security and reliability release. It adds the user portal (off by default; the Portal switch is on **Settings**) and its item index, which is built once at the first start (see the next item). Other changes an admin may notice: a request body over 128 MB, or a chunked body, answers 413 before the password is checked; a factory reset waits up to 30 seconds for requests that are running and then stops with a message; disabling a user or removing admin rights signs that user out; a user can have at most 100 app passwords in use; push resources in the local-use NAT64 prefix `64:ff9b:1::/48` are refused unless **Allow private networks** is on; `nexusdav:prepare` prints a notice while `TRUSTED_PROXIES` is unset.
+9. **The item index** (Version 2) indexes every calendar object and contact once, at the first start after the upgrade (`nexusdav:index-items`, run by the start-up step). Measured on 50,000 events and contacts: about 9 seconds on SQLite and 30 seconds on PostgreSQL, during which the server is not yet answering; later starts take a fraction of a second. The index is kept current on every write from then on. Run `php artisan nexusdav:index-items` (as `-u nexusdav`) at any time to check it; it is safe to repeat.
 
 **PostgreSQL major version changes** (for example 17 → 18): the official Postgres images changed their data directory layout starting with 18 (a single volume mount, with data stored under a version-specific subdirectory). An existing 17 data volume cannot be reused as-is by an 18 image. `pg_dump` your database first, then either keep using the matching Postgres major version, or follow [upstream's upgrade guidance](https://github.com/docker-library/postgres/issues/37) (`pg_upgrade` or dump-and-restore into a fresh volume) before switching image tags.
 
@@ -658,6 +676,8 @@ Automatic backups are a long-term goal (see [Roadmap](#roadmap)).
   - **Rejected logins** (admin or DAV), with source, IP, username, path, status, and reason. They are also stored in `diagnostic_events`. One address gets at most 10 rows per minute; further failures from it are counted on one `many usernames` row and logged once.
   - DAV answers with status 400 or higher (except 401) are stored the same way as `http_error` rows; their request line is the log entry. Both kinds are listed on the admin panel's Diagnostics page and summarised on the Dashboard. A DAV request that sends no credentials is not stored.
   - **Push:** subscriptions registered, renewed and removed, and messages that could not be delivered, at **Push log level**. Only the push service's host is logged.
+  - **User portal:** sign-ins and sessions ended by inactivity, at **Portal log level**, with the username only.
+  - **Item index:** a warning when a calendar object or contact could not be indexed (with the collection's id and the error type, never the content), and a summary line when `nexusdav:index-items` changed rows.
   - **Never logged or stored:** passwords, app password secrets, the `Authorization` header, other request headers, query strings and request bodies, and push service addresses or keys.
 - **Rotation:** Compose sets `max-size` `10m` and `max-file` `3`.
 - **Caching:** at each start the container caches config, routes, events, views and Filament components (`php artisan optimize`) and serves PHP with OPcache. Changing an environment variable takes a restart, which happens anyway when Compose recreates the container.

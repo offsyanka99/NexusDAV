@@ -29,6 +29,12 @@ final class AppPasswordService
     private const LAST_USED_INTERVAL_SECONDS = 60;
 
     /**
+     * Usable (not revoked, not expired) app passwords per user, so no account
+     * can grow the table without limit.
+     */
+    public const MAX_PER_USER = 100;
+
+    /**
      * Issue a token and store only the SHA-256 hash of its secret.
      *
      * The plaintext is returned once and is not written to the database.
@@ -42,6 +48,16 @@ final class AppPasswordService
 
         if ($name === '' || mb_strlen($name) > 255) {
             throw new InvalidArgumentException('App password name must be between 1 and 255 characters.');
+        }
+
+        $usable = AppPassword::query()
+            ->where('user_id', $user->getKey())
+            ->whereNull('revoked_at')
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->count();
+
+        if ($usable >= self::MAX_PER_USER) {
+            throw new InvalidArgumentException('A user can have at most 100 app passwords in use. Revoke one first.');
         }
 
         $publicId = $this->newPublicId();
