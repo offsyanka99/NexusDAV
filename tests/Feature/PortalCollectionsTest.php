@@ -7,6 +7,7 @@ use App\Services\Portal\CollectionRef;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\PortalCollections;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\PortalHelpers;
 use Tests\TestCase;
 
@@ -73,6 +74,12 @@ class PortalCollectionsTest extends TestCase
         $this->assertFalse($readBook->isWritable());
         $this->assertNotNull($readBook->instanceId);
         $this->assertTrue($collections->find($cleo, CollectionRef::ADDRESS_BOOK, $this->addressBookId($ada))->isWritable());
+
+        // Any other stored value (sabre's 0 and 4) is read-only, not writable.
+        DB::table('calendarinstances')->where('principaluri', 'principals/cleo')->update(['access' => 4]);
+        $other = $collections->find($cleo, CollectionRef::CALENDAR, $this->calendarId($ada));
+        $this->assertFalse($other->isWritable());
+        $this->assertSame([CollectionRef::REASON_READ_ONLY_SHARE], $other->readOnlyReasons);
     }
 
     public function test_another_users_or_a_missing_collection_is_not_found(): void

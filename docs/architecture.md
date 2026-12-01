@@ -143,7 +143,7 @@ app/
     Middleware/
       RequestLog.php        # first global middleware: request ID, X-Request-Id, one log line per request
       TrustProxies.php      # trusted proxies from config at request time
-      ValidatePostSize.php  # Laravel's post_max_size check, except for an upload to /dav/files/
+      ValidatePostSize.php  # post_max_size for every body but an upload to /dav/files/ (normalized path); a body without Content-Length is copied with the cap (RequestBody)
       SecurityHeaders.php   # admin panel headers
       SetPanelLocale.php    # the signed-in user's language in both panels
       PanelIdleTimeout.php  # each panel's own idle lifetime in the shared session
@@ -195,10 +195,10 @@ config/
 
 1. `DavServerFactory` loads `FilesRoot` only when Files is on. When it is off, a request under `/dav/files/` is refused with 403 before anything else, and the files stay on disk.
 2. After sign-in, a request into another user's home answers 404 before sabre checks lock tokens, which are stored by path, and a `COPY` or `MOVE` into one answers 409. The same check covers calendars and address books. A `COPY` or `MOVE` between `/dav/files/` and the other roots is refused with 403.
-3. For a `PUT` to a file home, the factory sets the limits (Maximum upload size from `Content-Length`, a byte count for a chunked upload) and `DavController` passes `php://input` to sabre as a stream, so a large file is never held in memory. A file write is not run again after a busy database, because disk changes are not rolled back with a transaction.
+3. For a `PUT` to a file home, the factory sets the limits (Maximum upload size from `Content-Length`, a byte count for a chunked upload) and `DavController` passes `php://input` to sabre as a stream, so a large file is never held in memory. A file write is not run again after a busy database, because disk changes are not rolled back with a transaction. Whether a request is a file upload is decided on the path sabre serves, after dot segments (`DavServerFactory::requestPath()`). Every other body is copied by `RequestBody` into `php://temp` with the `post_max_size` cap (413 past it, whatever `Content-Length` says) before sabre authenticates, and that copy is what a replayed write reads again.
 4. `FileResource` writes the body to a temporary file in `/data/files/.uploads/` and renames it into place, so a failed upload leaves nothing and an overwritten file keeps its content. A full disk is a 507.
 5. A download is sent in 1 MB chunks, and a range answer stops after its `Content-Length`.
-6. Locks and dead properties are sabre's `locks` and `propertystorage` rows, keyed by the path `files/<username>/...`. A move moves the properties and releases the locks; deleting a file or a user removes both. Deleting a user also deletes the home, after the deletion commits.
+6. Locks and dead properties are sabre's `locks` and `propertystorage` rows, keyed by the path `files/<username>/...`. A move moves the properties and releases the locks; deleting a file or a user removes both. Deleting a user also deletes the home, after the deletion commits. A path delete matches the path and what is below it exactly (`PathTree`), so on SQLite, whose `LIKE` ignores case, `docs` does not take the rows of `Docs/...`. If the properties of a file `COPY` or `MOVE` fail, the file change is undone (`DavServerFactory::keepFileWithProperties()`), so bytes and properties stay together.
 
 ### 6. The queue worker (Version 1.x)
 

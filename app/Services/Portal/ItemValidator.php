@@ -4,6 +4,7 @@ namespace App\Services\Portal;
 
 use App\Services\Dav\DavLimits;
 use App\Services\Portal\Exceptions\InvalidItem;
+use App\Services\RequestBody;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Component\VCard;
 use Sabre\VObject\Document;
@@ -22,6 +23,8 @@ use Sabre\VObject\Reader;
 final class ItemValidator
 {
     private const CALENDAR_COMPONENTS = ['VEVENT', 'VTODO', 'VJOURNAL'];
+
+    public function __construct(private RequestBody $body) {}
 
     public function calendar(string $data, CollectionRef $ref): ValidatedItem
     {
@@ -130,8 +133,18 @@ final class ItemValidator
         }
     }
 
+    /**
+     * A body over post_max_size, the most a DAV client may PUT, is refused
+     * before it is parsed: the store holds the collection's lock meanwhile.
+     */
     private function parse(string $data, string $prefix): Document
     {
+        $max = $this->body->maxBytes();
+
+        if ($max > 0 && strlen($data) > $max) {
+            throw new InvalidItem('The item is too large.');
+        }
+
         try {
             return str_starts_with($data, '[') ? Reader::readJson($data) : Reader::read($data);
         } catch (ParseException $exception) {

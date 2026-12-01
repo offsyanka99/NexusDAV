@@ -3,6 +3,7 @@
 namespace App\Services\Dav;
 
 use App\Services\Dav\Push\PushPlugin;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Sabre\CalDAV\Plugin as CalDavPlugin;
@@ -19,7 +20,10 @@ use Sabre\DAV\Sync\Plugin as SyncPlugin;
 use Sabre\DAVACL\Plugin as AclPlugin;
 use Sabre\DAVACL\PrincipalCollection;
 use Sabre\HTTP\RequestInterface;
+use Sabre\Uri;
 use Throwable;
+
+use function Sabre\HTTP\decodePath;
 
 /**
  * Builds the sabre tree and plugins in one place.
@@ -95,9 +99,14 @@ final class DavServerFactory
         // .DS_Store and editor swap files outside the data volume with no
         // cleanup. In a file home they are ordinary files.
         $properties = new PropertyStorageBackend($pdo);
-        $server->addPlugin(new PropertyPlugin($properties));
-        $server->on('afterCopy', function (string $source, string $destination, int $depth) use ($properties): void {
-            $properties->copy($source, $destination, $depth);
+        $propertyPlugin = new PropertyPlugin($properties);
+        $server->addPlugin($propertyPlugin);
+        $server->on('afterCopy', function (string $source, string $destination, int $depth) use ($server, $properties): void {
+            $this->keepFileWithProperties($source, fn () => $properties->copy($source, $destination, $depth), fn () => $server->tree->delete($destination));
+        });
+        $server->removeListener('afterMove', [$propertyPlugin, 'afterMove']);
+        $server->on('afterMove', function (string $source, string $destination) use ($server, $propertyPlugin): void {
+            $this->keepFileWithProperties($source, fn () => $propertyPlugin->afterMove($source, $destination), fn () => $server->tree->move($destination, $source));
         });
 
         // PROPFIND and REPORT are not privilege-checked by sabre's ACL plugin.
@@ -266,11 +275,60 @@ final class DavServerFactory
         }
     }
 
+    /**
+     * A file COPY or MOVE changes the disk before the dead properties follow
+     * in their own transaction, and the disk is not rolled back with it. If
+     * the properties fail, the file change is undone, so the bytes and their
+     * properties stay together; the client gets the error. Calendar and
+     * address-book paths roll back with the request's transaction.
+     */
+    private function keepFileWithProperties(string $source, Closure $properties, Closure $undo): void
+    {
+        if (! self::underFiles($source)) {
+            $properties();
+
+            return;
+        }
+
+        try {
+            $properties();
+        } catch (Throwable $exception) {
+            try {
+                $undo();
+            } catch (Throwable $undoFailure) {
+                Log::error('A file COPY or MOVE could not be undone after its properties failed', ['error' => $undoFailure::class]);
+            }
+
+            throw $exception;
+        }
+    }
+
     public static function underFiles(string $path): bool
     {
         $path = trim($path, '/');
 
         return $path === 'files' || str_starts_with($path, 'files/');
+    }
+
+    /**
+     * The path sabre will serve for a request URI, relative to /dav/ and
+     * decoded, as Sabre\HTTP\Request::getPath() computes it: duplicate
+     * slashes and dot segments removed first. Null outside /dav/.
+     */
+    public static function requestPath(string $requestUri): ?string
+    {
+        $path = explode('?', $requestUri, 2)[0];
+        $uri = Uri\normalize(str_replace('//', '/', $path));
+
+        if ($uri === '/dav') {
+            return '';
+        }
+
+        if (! str_starts_with($uri, '/dav/')) {
+            return null;
+        }
+
+        return trim(decodePath(substr($uri, strlen('/dav/'))), '/');
     }
 
     private function requireReadIfPresent(Server $server, RequestInterface $request): void

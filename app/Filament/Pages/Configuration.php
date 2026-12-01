@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Exceptions\ResetBusyException;
 use App\Models\User;
 use App\Services\FactoryReset;
 use App\Services\FileUsage;
@@ -347,7 +348,16 @@ class Configuration extends SettingsPage
             return;
         }
 
-        app(FactoryReset::class)->run($user, (string) session()->getId());
+        try {
+            app(FactoryReset::class)->run($user, (string) session()->getId());
+        } catch (ResetBusyException) {
+            Notification::make()
+                ->danger()
+                ->title(__('Other requests are still running. Nothing was reset. Try again in a minute.'))
+                ->send();
+
+            return;
+        }
 
         Notification::make()
             ->success()

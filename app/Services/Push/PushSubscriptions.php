@@ -4,6 +4,7 @@ namespace App\Services\Push;
 
 use App\Models\PushSubscription;
 use App\Models\User;
+use App\Services\Dav\PathTree;
 use App\Services\Dav\Push\PushPrecondition;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
@@ -194,7 +195,9 @@ final class PushSubscriptions
      */
     public function forgetPath(string $path): void
     {
-        $this->underPath($path)->whereNull('removed_at')->delete();
+        foreach (array_chunk($this->underPath($path), PathTree::CHUNK) as $ids) {
+            PushSubscription::query()->whereIn('id', $ids)->delete();
+        }
     }
 
     public function forgetTopic(string $topic): void
@@ -228,16 +231,17 @@ final class PushSubscriptions
      */
     public function retirePath(string $path): array
     {
-        $topics = $this->underPath($path)->whereNull('removed_at')->distinct()->pluck('topic')
-            ->map(static fn (mixed $topic): string => (string) $topic)
-            ->values()
-            ->all();
+        $topics = [];
 
-        if ($topics !== []) {
-            $this->underPath($path)->whereNull('removed_at')->update(['removed_at' => now()]);
+        foreach (array_chunk($this->underPath($path), PathTree::CHUNK) as $ids) {
+            foreach (PushSubscription::query()->whereIn('id', $ids)->distinct()->pluck('topic') as $topic) {
+                $topics[(string) $topic] = true;
+            }
+
+            PushSubscription::query()->whereIn('id', $ids)->update(['removed_at' => now()]);
         }
 
-        return $topics;
+        return array_keys($topics);
     }
 
     /**
@@ -259,16 +263,13 @@ final class PushSubscriptions
     }
 
     /**
-     * @return Builder<PushSubscription>
+     * Ids of the live subscriptions on the path and below it.
+     *
+     * @return list<int>
      */
-    private function underPath(string $path): Builder
+    private function underPath(string $path): array
     {
-        $path = trim($path, '/');
-        $child = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $path).'/%';
-
-        return PushSubscription::query()->where(function (Builder $query) use ($path, $child): void {
-            $query->where('path', $path)->orWhereRaw('path LIKE ? ESCAPE ?', [$child, '\\']);
-        });
+        return PathTree::ids(PushSubscription::query()->whereNull('removed_at')->toBase(), 'path', trim($path, '/'));
     }
 
     private function registrationBase(): string

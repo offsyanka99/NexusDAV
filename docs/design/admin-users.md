@@ -24,6 +24,8 @@ Row actions:
 
 The last active admin cannot be disabled, demoted or deleted. The confirmation says so, and the action is refused with a notification.
 
+Disabling a user, or removing admin rights, deletes that user's sessions, so a later Enable or promotion needs a new sign-in.
+
 ### 2. New user page
 
 Opened with the **New user** button. Fields:

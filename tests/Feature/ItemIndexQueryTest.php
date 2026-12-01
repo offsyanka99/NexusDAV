@@ -73,6 +73,17 @@ class ItemIndexQueryTest extends TestCase
         $this->assertSame(['p.vcf'], $this->uris($visible()->ofKind(ItemIndex::CONTACT)));
     }
 
+    public function test_a_long_note_does_not_push_the_phone_out_of_the_search_text(): void
+    {
+        $note = trim(str_repeat('lorem ', 900));
+        $card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:n\r\nFN:Noted Person\r\nN:Person;Noted;;;\r\nNOTE:".$note."\r\nTEL:555-9876\r\nEMAIL:noted@example.com\r\nEND:VCARD\r\n";
+        $this->putDav('/dav/addressbooks/ada/default/n.vcf', $this->ada, $this->adaToken, $card)->assertCreated();
+
+        $visible = fn () => ItemIndex::query()->visibleTo($this->ada);
+        $this->assertSame(['n.vcf'], $this->uris($visible()->search('5559876')));
+        $this->assertSame(['n.vcf'], $this->uris($visible()->search('noted@example.com')));
+    }
+
     public function test_due_and_time_range_filters(): void
     {
         $visible = fn () => ItemIndex::query()->visibleTo($this->ada);

@@ -10,6 +10,7 @@ use App\Services\Dav\DavServerFactory;
 use App\Services\Dav\DavWriteLock;
 use App\Services\DiagnosticEventWriter;
 use App\Services\Push\PushChanges;
+use App\Services\RequestBody;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Sabre\DAV\Auth\Plugin as AuthPlugin;
@@ -38,6 +39,7 @@ class DavController extends Controller
         DavServerFactory $factory,
         DiagnosticEventWriter $events,
         AuthThrottle $throttle,
+        RequestBody $requestBody,
     ): Response {
         if ($this->outsideBase($request)) {
             // sabre would throw a LogicException and answer 500. The path
@@ -48,12 +50,14 @@ class DavController extends Controller
             return response($missing->getBodyAsString(), 404, $missing->getHeaders());
         }
 
-        // Kept as a string so a write can be replayed. CalDAV and CardDAV
-        // bodies are small. A write to a file home is not replayed: its disk
+        // Every body except a file upload is copied with the post_max_size
+        // cap into php://temp before sabre authenticates, so nothing is held
+        // in memory for an unknown client, and a write can be replayed from
+        // the same copy. A write to a file home is not replayed: its disk
         // changes are not rolled back with the transaction. Its upload is
         // streamed from the request, so a large file never sits in memory,
         // and a long upload or copy is not cut off by max_execution_time.
-        $files = DavServerFactory::underFiles(substr(rawurldecode('/'.$request->path()), strlen('/dav')));
+        $files = DavServerFactory::underFiles((string) DavServerFactory::requestPath($request->getRequestUri()));
         $write = in_array(strtoupper($request->getMethod()), DavWriteLock::METHODS, true);
         $replayable = $write && ! $files;
 
@@ -61,9 +65,13 @@ class DavController extends Controller
             @set_time_limit(0);
         }
 
-        $body = $files && strtoupper($request->getMethod()) === 'PUT' ? $request->getContent(true) : $request->getContent();
+        $body = $files && strtoupper($request->getMethod()) === 'PUT' ? $request->getContent(true) : $requestBody->buffer($request);
 
         for ($attempt = 1; ; $attempt++) {
+            if ($attempt > 1) {
+                rewind($body);
+            }
+
             [$server, $failure] = $this->attempt($factory, $request, $body);
 
             if ($failure === null || ! BusyDatabase::caused($failure)) {
@@ -177,10 +185,7 @@ class DavController extends Controller
      */
     private function outsideBase(Request $request): bool
     {
-        $path = explode('?', $request->getRequestUri(), 2)[0];
-        $uri = Uri\normalize(str_replace('//', '/', $path));
-
-        return ! str_starts_with($uri, '/dav/') && $uri !== '/dav';
+        return DavServerFactory::requestPath($request->getRequestUri()) === null;
     }
 
     /**

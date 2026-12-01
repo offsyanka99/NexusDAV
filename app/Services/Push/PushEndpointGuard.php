@@ -33,6 +33,9 @@ final class PushEndpointGuard
     private const IPV6_BLOCKED = [
         '::/96', '100::/64', '2001::/32', '2001:2::/48', '2001:10::/28', '2001:20::/28',
         '2001:db8::/32', 'fc00::/7', 'fe80::/10', 'fec0::/10', 'ff00::/8',
+        // Local-use NAT64 (RFC 8215): any RFC 6052 layout may be in use, so
+        // the IPv4 address inside cannot be read reliably.
+        '64:ff9b:1::/48',
     ];
 
     public function __construct(private PushResolver $resolver) {}
@@ -99,12 +102,12 @@ final class PushEndpointGuard
     }
 
     /**
-     * The IPv4 address inside an IPv4-mapped (::ffff:0:0/96), NAT64
-     * (64:ff9b::/96, 64:ff9b:1::/48) or 6to4 (2002::/16) address.
+     * The IPv4 address inside an IPv4-mapped (::ffff:0:0/96), well-known
+     * NAT64 (64:ff9b::/96) or 6to4 (2002::/16) address.
      */
     private static function embeddedIpv4(string $packed): ?string
     {
-        if (self::in($packed, '::ffff:0:0/96') || self::in($packed, '64:ff9b::/96') || self::in($packed, '64:ff9b:1::/48')) {
+        if (self::in($packed, '::ffff:0:0/96') || self::in($packed, '64:ff9b::/96')) {
             return substr($packed, 12, 4);
         }
 

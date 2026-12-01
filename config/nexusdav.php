@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\AuthThrottle;
 use App\Services\SettingsService;
 
 /*
@@ -57,7 +58,7 @@ return [
         $value = env('TRUSTED_PROXIES');
 
         if (! is_string($value) || trim($value) === '') {
-            return '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1,fc00::/7';
+            return AuthThrottle::DEFAULT_TRUSTED_PROXIES;
         }
 
         return trim($value);

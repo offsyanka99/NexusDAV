@@ -176,7 +176,7 @@ Already implemented on the server. Show calendars and address books that other u
 - Language (the `users.locale` column already exists)
 - Time zone (the `users.timezone` column already exists)
 - Change password
-- **App passwords** — create and revoke app passwords for the user's own devices
+- **App passwords** — create and revoke app passwords for the user's own devices; at most 100 in use per user (`AppPasswordService::MAX_PER_USER`)
 - **Show week numbers** — on or off, per user, stored in a new column `users.show_week_numbers` (boolean, default off). The calendar grid and the mini calendar show ISO week numbers when it is on.
 
 Language and theme are in the basic portal. The [later features plan](../plans/version-2-and-later.md) lists "Multilingual user portal" and "dark mode" under Version 2.x; they move to Version 2 with this design.

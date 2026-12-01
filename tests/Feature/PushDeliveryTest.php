@@ -189,6 +189,10 @@ class PushDeliveryTest extends TestCase
             'https://[::ffff:127.0.0.1]/up',
             'https://[::ffff:10.0.0.1]/up',
             'https://[64:ff9b::a00:1]/up',
+            // Local-use NAT64 in the /48, /64 and /96 layouts (127.0.0.1, 10.0.0.1, 8.8.8.8).
+            'https://[64:ff9b:1:7f00:0:100:808:808]/up',
+            'https://[64:ff9b:1:0:a:0:100:0]/up',
+            'https://[64:ff9b:1::808:808]/up',
             'https://[2002:7f00:1::1]/up',
             'https://[2001::1]/up',
             'https://[2001:db8::1]/up',

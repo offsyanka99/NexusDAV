@@ -158,7 +158,7 @@ The user portal's list and search index (Version 2, Decision 9 of the Version 2 
 | addressbook_id | bigint | nullable, FK `addressbooks.id`, cascade on delete. Exactly one of the two is set (a CHECK on PostgreSQL, triggers on SQLite) |
 | uri | string(200) | the object's URI; unique per collection (`calendar_id, uri` and `addressbook_id, uri`) |
 | kind | string(16) | `event`, `task`, `note` or `contact` |
-| uid | string(200) | nullable |
+| uid | string(200) | nullable. Indexed with `addressbook_id` so a contact UID is found without reading every card |
 | title | string(255) | nullable: summary, note title or contact display name (`FN`) |
 | sort_name | string(255) | nullable, contacts: family then given name from `N`, else `FN`, lower case |
 | organization, email | string(255) | nullable, contacts: the first `ORG` part, the first email |
@@ -169,7 +169,7 @@ The user portal's list and search index (Version 2, Decision 9 of the Version 2 
 | status | string(32) | nullable, `STATUS` in upper case |
 | parent_uid | string(200) | nullable, tasks: `RELATED-TO` with `RELTYPE=PARENT` (the default) |
 | recurring | boolean | the object holds a series or overrides |
-| search_text | text | nullable, lower case: the item's text fields, and for contacts every email and phone, plus each phone's digits |
+| search_text | text | nullable, lower case: the item's text fields, and for contacts every email and phone, plus each phone's digits, before the note, so a long note is what the 4,000-character cap cuts |
 | etag | string(64) | the ETag of the object the row was built from (as in `calendarobjects` and `cards`) |
 | indexer_version | smallint | `ItemIndexer::VERSION`; 0 for an object that could not be parsed (kept by its URI and retried) |
 

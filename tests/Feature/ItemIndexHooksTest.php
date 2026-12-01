@@ -12,13 +12,16 @@ use App\Services\Dav\SharingService;
 use App\Services\FactoryReset;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\ContactStore;
+use App\Services\Portal\Index\ItemIndexer;
 use App\Services\UserService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 use Tests\Support\PortalHelpers;
 use Tests\TestCase;
 
@@ -166,5 +169,32 @@ class ItemIndexHooksTest extends TestCase
 
         $this->assertContains(['error', 'The item index could not be updated'], $lines);
         $this->assertSame(0, DB::table('calendarobjects')->count());
+    }
+
+    public function test_a_failed_index_delete_is_tried_again(): void
+    {
+        $this->putDav(self::CALENDAR.'a.ics', $this->ada, $this->token, $this->event('a'))->assertCreated();
+        $failed = false;
+        DB::listen(function (QueryExecuted $query) use (&$failed): void {
+            if (! $failed && str_starts_with($query->sql, 'delete from "item_index"')) {
+                $failed = true;
+
+                throw new RuntimeException('Index delete failed once');
+            }
+        });
+
+        $this->dav('DELETE', self::CALENDAR.'a.ics', 'ada', $this->token)->assertNoContent();
+
+        $this->assertTrue($failed);
+        $this->assertSame(0, DB::table('item_index')->count());
+    }
+
+    public function test_an_unparsable_object_gets_its_kind_from_its_first_component(): void
+    {
+        $indexer = app(ItemIndexer::class);
+        $broken = "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:X\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nDESCRIPTION:BEGIN:VTODO and BEGIN:VJOURNAL\r\nDTSTART:not-a-date\r\n";
+
+        $this->assertSame('event', $indexer->row(true, $this->calendarId($this->ada), 'x.ics', $broken, 'e')['kind']);
+        $this->assertSame('task', $indexer->row(true, $this->calendarId($this->ada), 'y.ics', str_replace('BEGIN:VEVENT', 'BEGIN:VTODO', $broken), 'e')['kind']);
     }
 }

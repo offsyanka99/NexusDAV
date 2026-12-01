@@ -124,11 +124,8 @@ final class DavDataCleaner
 
     private function deleteByPath(string $table, string $column, string $path): void
     {
-        $child = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $path).'/%';
-
-        DB::table($table)->where(function ($query) use ($column, $path, $child): void {
-            $query->where($column, $path)
-                ->orWhereRaw($column.' LIKE ? ESCAPE ?', [$child, '\\']);
-        })->delete();
+        foreach (array_chunk(PathTree::ids(DB::table($table), $column, $path), PathTree::CHUNK) as $ids) {
+            DB::table($table)->whereIn('id', $ids)->delete();
+        }
     }
 }

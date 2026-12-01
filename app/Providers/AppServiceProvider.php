@@ -19,6 +19,7 @@ use App\Services\Push\PushResolver;
 use App\Services\Push\PushSender;
 use App\Services\Push\SystemPushResolver;
 use App\Services\Push\WebPushSender;
+use App\Services\ResetGate;
 use App\Services\SettingsService;
 use App\Support\LocaleCatalog;
 use App\Support\PanelSessions;
@@ -53,6 +54,7 @@ class AppServiceProvider extends ServiceProvider
         // Per request, and per job in the queue worker.
         $this->app->scoped(PushKeys::class);
         $this->app->scoped(PushChanges::class);
+        $this->app->scoped(ResetGate::class);
         $this->app->bind(PushSender::class, WebPushSender::class);
         $this->app->bind(PushResolver::class, SystemPushResolver::class);
     }

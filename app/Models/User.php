@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -75,6 +76,15 @@ class User extends Authenticatable implements FilamentUser, HasName
             // register again once the user is enabled and syncs.
             if ($user->wasChanged('is_active') && ! $user->is_active) {
                 app(PushSubscriptions::class)->forgetUser((int) $user->getKey());
+            }
+
+            // Being refused does not end a session, and its idle time keeps
+            // moving; enabling or promoting the user again must not bring it
+            // back without a new sign-in.
+            if (($user->wasChanged('is_active') && ! $user->is_active) || ($user->wasChanged('is_admin') && ! $user->is_admin)) {
+                if (config('session.driver') === 'database') {
+                    DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->getKey())->delete();
+                }
             }
 
             if (! $user->wasChanged(['display_name', 'email']) && $user->principal()->exists()) {

@@ -168,7 +168,7 @@ The variables used in this guide are listed in `.env.example` with safe placehol
 | `APP_KEY` | No | generated | Yes | Not set in `.env`. Generated on first start and stored at `/data/app.key`. |
 | `LOG_LEVEL` | No | `debug` | No | Minimum level written to the log. Compose passes it through only when set. A blank value is ignored. When set, the log level on the Settings page is locked. |
 | `LOG_CHANNEL` | No | `stderr` in the image | No | Set by the Dockerfile so logs reach `docker compose logs`. Leave it unset in `.env`. |
-| `TRUSTED_PROXIES` | No | private ranges | No | Peers whose `X-Forwarded-For`, `-Proto` and `-Host` are trusted. Unset or empty means the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`, `::1` and `fc00::/7`, which covers a reverse proxy in the same Docker network or LAN. Otherwise list your proxy's address or subnet. `*` trusts every peer: the brute-force limit then sees every client as the proxy's address, the per-address limit is turned off, and `nexusdav:prepare` prints a warning. A device inside the private ranges can set `X-Forwarded-For` itself; list only your proxy if that matters. |
+| `TRUSTED_PROXIES` | No | private ranges | No | Peers whose `X-Forwarded-For`, `-Proto` and `-Host` are trusted. Unset or empty means the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`, `::1` and `fc00::/7`, which covers a reverse proxy in the same Docker network or LAN. Otherwise list your proxy's address or subnet. `*` trusts every peer: the brute-force limit then sees every client as the proxy's address, the per-address limit is turned off, and `nexusdav:prepare` prints a warning. A device inside the private ranges can set `X-Forwarded-For` itself; list only your proxy if that matters. While it is unset, `nexusdav:prepare` prints a notice at start. |
 | `PUID`, `PGID` | No | `568` | No | User and group that own `/data` inside the container. |
 | `NEXUSDAV_VERSION` | No | set at build | No | Shown on the Dashboard. The image sets it from the `NEXUSDAV_VERSION` build argument: a release uses its version and the tagged commit (for example `0.1.6+4f82db8`), CI uses `ci+<commit>`, and a local build shows `dev`. |
 
@@ -216,15 +216,15 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 **User portal (in development).** Version 2 adds a user portal at the server's address, `/`, where every active user with a password signs in with their **email or username** and their **main password** to manage their own data. It is built step by step behind the **User portal** switch (Settings → User portal), which is off until 2.0.0: while it is off, `/` and every portal address open the admin panel, as before. While it is on, so far it has its sign-in page, a Dashboard, a navigation with one placeholder page per app (Calendar, Tasks, Notes, Contacts, Files; an app is hidden while its service is off on the Settings page), and in the user menu:
 
 - **Account:** the user's time zone (empty: the server's), **Show week numbers**, and **Change password** (needs the current password; at least 12 characters; signs out the user's other sessions, not their devices).
-- **App passwords:** the user's own app passwords for their devices: generate one (shown once), see when each was last used, and revoke it.
+- **App passwords:** the user's own app passwords for their devices: generate one (shown once), see when each was last used, and revoke it. A user can have at most 100 app passwords in use (not revoked and not expired); revoke one to make room. The same limit applies when an admin generates one.
 - **Language** and the light, dark or system **theme**.
 
 The portal shows times in the user's time zone, with the server's time format and week start (Configuration). A signed-in user who is not an admin and opens `/admin` sees **Access denied** with a link back to the portal, and stays signed in.
 
-- **The main password** now signs in to the portal (and, for admins, to the admin panel). It still never works on `/dav/`: devices keep using app passwords. A user without a password, or a disabled user, cannot sign in; the user's page in the admin panel shows **Portal sign-in**.
+- **The main password** now signs in to the portal (and, for admins, to the admin panel). It still never works on `/dav/`: devices keep using app passwords. A user without a password, or a disabled user, cannot sign in; the user's page in the admin panel shows **Portal sign-in**. Disabling a user, or taking away admin rights, also signs out every session of that user, so enabling or promoting the account again needs a new sign-in.
 - **One sign-in for both:** an admin signed in to the portal is signed in to `/admin` too (the user menus link to each other), and signing out of one signs out of both.
 - **Two idle lifetimes:** the admin panel uses **Session lifetime**, the portal **Portal session lifetime**. Each counts its own inactivity; when either runs out, the user is signed out of both. The session cookie lasts for the longer of the two.
-- **Failed portal sign-ins** count toward the same rate limits and are on Diagnostics with the source **User portal** (reasons: unknown user, bad password, user disabled, no password). Portal sign-ins are logged at **Portal log level**, with the username only.
+- **Failed portal sign-ins** have the same limits as the admin panel and DAV. The per-address counter is shared by all three; the per-account counter is separate for each, so too many wrong portal passwords do not lock the account out of the admin panel. They are on Diagnostics with the source **User portal** (reasons: unknown user, bad password, user disabled, no password). Portal sign-ins are logged at **Portal log level**, with the username only.
 
 **Admin panel messages:** success and info messages close by themselves after **Close messages after** seconds. `0` keeps them until you close them. Errors and warnings always stay until closed, and so does the one-time app password secret.
 
@@ -268,9 +268,9 @@ The last section of **Configuration** returns the server to a fresh install (1.6
 
 1. **Reset to Default** shows what would be deleted, with today's numbers, and what is kept. **Export settings first** downloads the settings file.
 2. **Continue** asks for the server's name from `APP_URL` (for example `dav.example.com`) and your password. **Reset** stays disabled until the name matches. A wrong password is refused and logged as a warning; after 5 wrong passwords in a minute, wait a minute.
-3. While the reset runs (usually seconds; longer with many files), every request answers **503** with `Retry-After`, `/health` excepted, and the queue worker takes no job. Clients retry and then get **401**: set them up again with a new app password. The log gets a `WARNING Factory reset` line with the numbers.
+3. While the reset runs (usually seconds; longer with many files), every request answers **503** with `Retry-After`, `/health` excepted, and the queue worker takes no job. Requests that had already started, such as a long upload, are waited for (up to 30 seconds) before anything is deleted. If they are still running then, the reset stops, nothing is deleted, and the page says to try again in a minute. Clients retry and then get **401**: set them up again with a new app password. The log gets a `WARNING Factory reset` line with the numbers.
 
-Every admin can run it. If it fails, nothing is deleted and the files are put back. A reset that is cut off (the container stopped) leaves the server closed for at most 15 minutes; delete `/data/.nexusdav-resetting` to open it sooner.
+Every admin can run it. It is refused if another admin demoted or disabled you meanwhile, so it can never remove the last active admin. If it fails, nothing is deleted and the files are put back. A reset that is cut off (the container stopped) leaves the server closed for at most 15 minutes; delete `/data/.nexusdav-resetting` to open it sooner.
 
 ### Authentication
 
@@ -348,7 +348,7 @@ An upload to Files is streamed to disk, so its size is limited by **Maximum uplo
 4. **Time.** 50 GB take about 7 minutes at 1 Gbit/s and more than an hour at 100 Mbit/s. The app does not stop a long upload or copy; the proxy's timeouts and the client's own limits can.
 5. **The client.** rclone and curl send a file as one `PUT` and work with any size the server allows. Other clients may have limits or timeouts of their own.
 
-Calendars and contacts are not affected: their bodies are read into memory and stay limited to 128 MB (PHP's `post_max_size`).
+Calendars and contacts are not affected: their bodies stay limited to 128 MB (PHP's `post_max_size`), also when a client sends them without a `Content-Length` (chunked), and also on a path such as `/dav/files/../calendars/...`, which is a calendar write, not a file upload. Every DAV body other than a file upload is copied to a temporary file with that limit before the server checks the password, so a large body from an unknown client is never held in memory.
 
 ## Client setup and compatibility
 
@@ -490,7 +490,7 @@ With WebDAV-Push a client hears within seconds that a calendar, an address book 
 - **Per user** at most **Push subscriptions per user** (100 by default); one device uses one per calendar and address book.
 - **Include Files in push** offers push on file folders too. No client tested by the project uses it yet.
 - **Privacy.** Messages go through the push service (ntfy, or Google for FCM), encrypted for the device. The service sees only an opaque topic and the timing, never names or contents.
-- **Security.** The server sends only to `https` push services on public addresses: the address is checked when the message is sent and the connection is pinned to it, with no redirects. A self-hosted ntfy on the LAN needs **Allow private networks** (`NEXUSDAV_PUSH_ALLOW_PRIVATE=true`); otherwise its subscriptions are removed with a warning in the log.
+- **Security.** The server sends only to `https` push services on public addresses: the address is checked when the message is sent and the connection is pinned to it, with no redirects. An address in the local-use NAT64 prefix `64:ff9b:1::/48` counts as private, because the IPv4 address inside it cannot be read reliably; the well-known prefix `64:ff9b::/96` is judged by the IPv4 address it carries. A self-hosted ntfy on the LAN needs **Allow private networks** (`NEXUSDAV_PUSH_ALLOW_PRIVATE=true`); otherwise its subscriptions are removed with a warning in the log.
 - **Delivery.** A push service that is busy or unreachable is tried again after 30 seconds, 2 minutes and 10 minutes. A subscription the push service no longer knows (404 or 410) is removed after a day without success, any other failing one after three days.
 - **Log.** Push lines use **Push log level** (`info` by default; `debug` logs every message sent) and show only the push service's host, never its address or keys.
 

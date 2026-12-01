@@ -175,6 +175,28 @@ class PortalAccountTest extends TestCase
         $this->assertStringNotContainsString('new-password-5678', (string) json_encode($lines));
     }
 
+    public function test_disabling_or_demoting_a_user_ends_their_sessions(): void
+    {
+        config(['session.driver' => 'database']);
+        $admin = User::factory()->create(['username' => 'root', 'is_admin' => true, 'password' => 'admin-password-1234']);
+        $other = User::factory()->create(['username' => 'bob']);
+
+        foreach ([['ada-phone', $this->ada], ['root-laptop', $admin], ['bob-phone', $other]] as [$id, $user]) {
+            DB::table('sessions')->insert(['id' => $id, 'user_id' => $user->getKey(), 'ip_address' => '127.0.0.1', 'user_agent' => 'test', 'payload' => '', 'last_activity' => time()]);
+        }
+
+        $this->ada->forceFill(['display_name' => 'Ada L'])->save();
+        $this->assertSame(['ada-phone', 'bob-phone', 'root-laptop'], DB::table('sessions')->orderBy('id')->pluck('id')->all());
+
+        $this->ada->forceFill(['is_active' => false])->save();
+        $this->ada->forceFill(['is_active' => true])->save();
+        $this->assertSame(['bob-phone', 'root-laptop'], DB::table('sessions')->orderBy('id')->pluck('id')->all());
+
+        User::factory()->create(['username' => 'cleo', 'is_admin' => true, 'password' => 'admin-password-5678']);
+        $admin->forceFill(['is_admin' => false])->save();
+        $this->assertSame(['bob-phone'], DB::table('sessions')->orderBy('id')->pluck('id')->all());
+    }
+
     public function test_only_the_users_own_app_passwords_are_listed_and_revoked(): void
     {
         $bob = User::factory()->create(['username' => 'bob']);

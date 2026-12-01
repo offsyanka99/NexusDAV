@@ -28,7 +28,8 @@ use Throwable;
  * collections, like a new user.
  *
  * Order: a flag closes the server (ResetFlag: DAV and the panel answer 503,
- * the worker waits); the file storage is moved out of service; the database
+ * the worker waits); requests already past the flag check are waited for
+ * (ResetGate); the file storage is moved out of service; the database
  * part runs in one transaction behind the locks DAV writes take; then the
  * moved files are deleted and the flag is removed. A failing database part
  * puts the files back and changes nothing.
@@ -69,6 +70,7 @@ final class FactoryReset
         private FileStorage $storage,
         private UserService $users,
         private SettingsService $settings,
+        private ResetGate $gate,
     ) {}
 
     public function run(User $admin, string $keepSessionId): FactoryResetResult
@@ -81,11 +83,25 @@ final class FactoryReset
         $this->flag->set();
 
         try {
+            $this->gate->drain();
             $quarantine = $this->moveFilesAway();
 
             try {
+                $this->flag->refresh();
                 DB::transaction(function () use ($admin, $keepSessionId): void {
                     $this->lockWriters();
+
+                    // The last-admin rule holds this lock too: an edit of this
+                    // admin that passed it while a second admin existed is
+                    // committed by now, and is seen here.
+                    $this->users->withAdminLock(function () use ($admin): void {
+                        $current = DB::table('users')->where('id', $admin->getKey())->first(['is_admin', 'is_active']);
+
+                        if ($current === null || ! $current->is_admin || ! $current->is_active) {
+                            throw new InvalidArgumentException('Only an active admin can reset the server.');
+                        }
+                    });
+
                     $this->deleteRows($admin, $keepSessionId);
                     DB::table('users')->where('id', $admin->getKey())->update(['collections_provisioned' => false]);
                     $this->users->backfillHomeCollections();
@@ -96,11 +112,15 @@ final class FactoryReset
                 throw $exception;
             }
 
+            $this->flag->refresh();
             $this->settings->forget();
             $this->settings->apply();
             app()->forgetInstance(PushKeys::class);
 
-            $bytes = $this->deleteMovedFiles($quarantine);
+            // Nothing should have written a file since the rename; anything
+            // that did is not left in the fresh install.
+            $late = $this->moveFilesAway();
+            $bytes = $this->deleteMovedFiles($quarantine) + $this->deleteMovedFiles($late);
         } finally {
             $this->flag->clear();
         }
@@ -229,6 +249,7 @@ final class FactoryReset
                 }
             }
 
+            $this->flag->refresh();
             $this->storage->deleteTree($quarantine);
         } catch (Throwable $exception) {
             Log::error('Factory reset could not delete all files', ['path' => $quarantine, 'exception' => $exception]);

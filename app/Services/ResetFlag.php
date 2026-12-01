@@ -58,6 +58,25 @@ final class ResetFlag
         }
     }
 
+    /**
+     * Writes the current time again, so a long reset is not taken for one
+     * that died. Only an existing flag is refreshed.
+     */
+    public function refresh(): void
+    {
+        try {
+            $path = $this->path();
+        } catch (Throwable) {
+            return;
+        }
+
+        clearstatcache(true, $path);
+
+        if (is_file($path)) {
+            @file_put_contents($path, (string) time(), LOCK_EX);
+        }
+    }
+
     public function clear(): void
     {
         try {

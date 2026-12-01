@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -47,9 +48,18 @@ class CollectionSharesTable extends Component implements HasActions, HasSchemas,
 
     public const ADDRESS_BOOK = 'address_book';
 
+    #[Locked]
     public string $kind = self::CALENDAR;
 
+    #[Locked]
     public int $collectionId = 0;
+
+    /**
+     * The owner the slide-over was opened for: a collection id of another
+     * owner shows nothing.
+     */
+    #[Locked]
+    public string $ownerPrincipal = '';
 
     /** @var array<string, User>|null */
     private ?array $usersCache = null;
@@ -167,10 +177,10 @@ class CollectionSharesTable extends Component implements HasActions, HasSchemas,
     private function collection(): CalendarInstance|AddressBook|null
     {
         if ($this->kind === self::ADDRESS_BOOK) {
-            return AddressBook::query()->find($this->collectionId);
+            return AddressBook::query()->whereKey($this->collectionId)->where('principaluri', $this->ownerPrincipal)->first();
         }
 
-        $instance = CalendarInstance::query()->find($this->collectionId);
+        $instance = CalendarInstance::query()->whereKey($this->collectionId)->where('principaluri', $this->ownerPrincipal)->first();
 
         return $instance instanceof CalendarInstance && (int) $instance->getAttribute('access') === CalendarInstance::OWNER
             ? $instance

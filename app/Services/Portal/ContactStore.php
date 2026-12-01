@@ -5,9 +5,12 @@ namespace App\Services\Portal;
 use App\Models\User;
 use App\Services\Dav\AddressBookBackend;
 use App\Services\Dav\BinaryValue;
+use App\Services\Portal\Index\IndexValues;
+use App\Services\Portal\Index\ItemIndexer;
 use Illuminate\Support\Facades\DB;
 use Sabre\VObject\Component\VCard;
 use Sabre\VObject\Document;
+use Sabre\VObject\Parser\MimeDir;
 
 /**
  * Contacts of the user's address books, written through AddressBookBackend
@@ -41,7 +44,7 @@ final class ContactStore extends ItemStore
     {
         $unfolded = (string) preg_replace("/\r?\n[ \t]/", '', $data);
 
-        if (preg_match('/^(?:[A-Za-z0-9-]+\.)?UID(?:;[^:\r\n]*)?:([^\r\n]*)/mi', $unfolded, $match) !== 1) {
+        if (preg_match('/^(?:[A-Za-z0-9-]+\.)?UID(?:;(?:[^:;"\r\n]|"[^"\r\n]*")*)*:([^\r\n]*)/mi', $unfolded, $match) !== 1) {
             return null;
         }
 
@@ -61,14 +64,15 @@ final class ContactStore extends ItemStore
     }
 
     /**
-     * The UID as it is written in the card, so it compares with uidOf() of
-     * the stored cards.
+     * The parser's UID in the form item_index stores: trimmed, without NUL
+     * bytes, at most 200 characters. A current index row is compared with
+     * that, not with the raw UID line.
      */
     protected function validate(string $data, CollectionRef $ref): ValidatedItem
     {
         $item = $this->validator->card($data);
 
-        return new ValidatedItem($item->data, self::uidOf($item->data) ?? $item->uid, $item->component);
+        return new ValidatedItem($item->data, IndexValues::text($item->uid, 200) ?? $item->uid, $item->component);
     }
 
     protected function current(CollectionRef $ref, string $uri): ?array
@@ -79,17 +83,19 @@ final class ContactStore extends ItemStore
             return null;
         }
 
-        return ['etag' => '"'.$row->etag.'"', 'uid' => self::uidOf(BinaryValue::toString($row->carddata))];
+        return ['etag' => '"'.$row->etag.'"', 'uid' => $this->cardUid($row->carddata)];
     }
 
     protected function byUid(CollectionRef $ref): array
     {
+        $rows = $this->cardRows($ref);
+        $bodies = $this->cardBodies($rows);
         $cards = [];
 
-        foreach ($this->cards($ref) as $row) {
-            $uid = self::uidOf(BinaryValue::toString($row->carddata));
+        foreach ($rows as $row) {
+            $uid = $row->index_uid !== null ? (string) $row->index_uid : $this->cardUid($bodies[(int) $row->id] ?? null);
 
-            if ($uid !== null && ! isset($cards[$uid])) {
+            if ($uid !== null && $uid !== '' && ! isset($cards[$uid])) {
                 $cards[$uid] = ['uri' => (string) $row->uri, 'etag' => '"'.$row->etag.'"'];
             }
         }
@@ -104,8 +110,31 @@ final class ContactStore extends ItemStore
 
     protected function uidTakenBy(CollectionRef $ref, string $uid, string $exceptUri): ?string
     {
-        foreach ($this->cards($ref) as $row) {
-            if ((string) $row->uri !== $exceptUri && self::uidOf(BinaryValue::toString($row->carddata)) === $uid) {
+        $indexed = DB::table('item_index')
+            ->join('cards', function ($join): void {
+                $join->on('cards.addressbookid', '=', 'item_index.addressbook_id')
+                    ->on('cards.uri', '=', 'item_index.uri')
+                    ->on('cards.etag', '=', 'item_index.etag');
+            })
+            ->where('item_index.addressbook_id', $ref->id)
+            ->where('item_index.indexer_version', '>=', ItemIndexer::VERSION)
+            ->where('item_index.uid', $uid)
+            ->where('item_index.uri', '!=', $exceptUri)
+            ->value('item_index.uri');
+
+        if (is_string($indexed)) {
+            return $indexed;
+        }
+
+        $rows = $this->cardRows($ref);
+        $bodies = $this->cardBodies($rows);
+
+        foreach ($rows as $row) {
+            if ($row->index_uid !== null || (string) $row->uri === $exceptUri) {
+                continue;
+            }
+
+            if ($this->cardUid($bodies[(int) $row->id] ?? null) === $uid) {
                 return (string) $row->uri;
             }
         }
@@ -129,14 +158,71 @@ final class ContactStore extends ItemStore
     }
 
     /**
-     * @return iterable<int, object{id: int, uri: string, etag: string, carddata: mixed}>
+     * Every card, with the UID from a current index row (same ETag, indexer
+     * version in use). index_uid is null when that row is missing: the body
+     * is read only for those cards.
+     *
+     * @return list<object{id: int|string, uri: string, etag: string|null, index_uid: ?string}>
      */
-    private function cards(CollectionRef $ref): iterable
+    private function cardRows(CollectionRef $ref): array
     {
         return DB::table('cards')
-            ->where('addressbookid', $ref->id)
-            ->select(['id', 'uri', 'etag', 'carddata'])
-            ->lazyById(500);
+            ->leftJoin('item_index', function ($join): void {
+                $join->on('item_index.addressbook_id', '=', 'cards.addressbookid')
+                    ->on('item_index.uri', '=', 'cards.uri')
+                    ->on('item_index.etag', '=', 'cards.etag')
+                    ->where('item_index.indexer_version', '>=', ItemIndexer::VERSION);
+            })
+            ->where('cards.addressbookid', $ref->id)
+            ->orderBy('cards.id')
+            ->get(['cards.id', 'cards.uri', 'cards.etag', 'item_index.uid as index_uid'])
+            ->all();
+    }
+
+    /**
+     * The card bodies that have no current index row.
+     *
+     * @param  list<object{id: int|string, index_uid: ?string}>  $rows
+     * @return array<int, mixed>
+     */
+    private function cardBodies(array $rows): array
+    {
+        $missing = [];
+
+        foreach ($rows as $row) {
+            if ($row->index_uid === null) {
+                $missing[] = (int) $row->id;
+            }
+        }
+
+        if ($missing === []) {
+            return [];
+        }
+
+        $bodies = [];
+
+        foreach (DB::table('cards')->whereIn('id', $missing)->get(['id', 'carddata']) as $row) {
+            $bodies[(int) $row->id] = $row->carddata;
+        }
+
+        return $bodies;
+    }
+
+    /**
+     * The UID in the same form as item_index.uid: the parser's value, not
+     * the raw UID line.
+     */
+    private function cardUid(mixed $data): ?string
+    {
+        $raw = self::uidOf(BinaryValue::toString($data));
+
+        if ($raw === null) {
+            return null;
+        }
+
+        $unescaped = MimeDir::unescapeValue($raw, '');
+
+        return IndexValues::text(is_string($unescaped) ? $unescaped : '', 200);
     }
 
     private function backend(): AddressBookBackend

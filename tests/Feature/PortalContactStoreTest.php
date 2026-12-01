@@ -14,6 +14,7 @@ use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\ReadOnlyCollection;
 use App\Services\Portal\ItemEditor;
 use App\Services\Portal\ItemStore;
+use App\Services\RequestBody;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -115,6 +116,78 @@ class PortalContactStoreTest extends TestCase
 
         // The sharee with read access still reads it.
         $this->assertStringContainsString('UID:same', app(ContactReader::class)->get($bob, $this->book(), 'a.vcf')->data);
+    }
+
+    public function test_uid_of_reads_past_a_colon_inside_a_quoted_parameter(): void
+    {
+        $this->assertSame('real', ContactStore::uidOf("BEGIN:VCARD\r\nVERSION:3.0\r\nUID;X-P=\"a:b\":real\r\nFN:A\r\nEND:VCARD\r\n"));
+        $this->assertSame('real', ContactStore::uidOf("item1.uid;X-P=\"a:b\":real\r\n"));
+        $this->assertSame('plain', ContactStore::uidOf("UID;TYPE=home:plain\r\n"));
+        $this->assertNull(ContactStore::uidOf("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No uid\r\nEND:VCARD\r\n"));
+    }
+
+    public function test_a_duplicate_uid_is_found_in_the_index_and_in_a_card_without_one(): void
+    {
+        $this->store()->create($this->ada, $this->book(), 'a.vcf', $this->card('same', 'Indexed'));
+        $this->assertIndexed(false, $this->book(), 'a.vcf', ['uid' => 'same']);
+        $this->assertSame(
+            'Another item in this collection has the same UID.',
+            $this->assertRefused(AlreadyExists::class, fn () => $this->store()->create($this->ada, $this->book(), 'b.vcf', $this->card('same')))->getMessage(),
+        );
+
+        DB::table('item_index')->where('addressbook_id', $this->book())->where('uri', 'a.vcf')->update(['indexer_version' => 0]);
+        $this->assertRefused(AlreadyExists::class, fn () => $this->store()->create($this->ada, $this->book(), 'c.vcf', $this->card('same')));
+
+        $quoted = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID;X-P=\"a:b\":quoted\r\nFN:Q\r\nN:Q;;;;\r\nEND:VCARD\r\n";
+        DB::table('cards')->insert([
+            'addressbookid' => $this->book(),
+            'uri' => 'quoted.vcf',
+            'carddata' => $quoted,
+            'etag' => md5($quoted),
+            'size' => strlen($quoted),
+            'lastmodified' => time(),
+        ]);
+        $this->assertRefused(AlreadyExists::class, fn () => $this->store()->create($this->ada, $this->book(), 'd.vcf', $this->card('quoted')));
+    }
+
+    public function test_an_update_compares_the_parsed_uid_of_the_stored_card(): void
+    {
+        $escaped = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\\,b\r\nFN:Escaped\r\nN:Escaped;;;;\r\nEND:VCARD\r\n";
+        $this->putDav(self::BOOK.'escaped.vcf', $this->ada, $this->token, $escaped)->assertCreated();
+
+        $item = app(ContactReader::class)->get($this->ada, $this->book(), 'escaped.vcf');
+        $updated = $this->store()->update($this->ada, $this->book(), 'escaped.vcf', str_replace('FN:Escaped', 'FN:Edited', $item->data), $item->etag);
+        $this->assertSame('a,b', $updated->uid);
+
+        $this->assertRefused(InvalidItem::class, fn () => $this->store()->update($this->ada, $this->book(), 'escaped.vcf', str_replace('UID:a\\,b', 'UID:a\\,c', $item->data), $updated->etag));
+
+        // A blank stored UID still gets the duplicate check.
+        $this->store()->create($this->ada, $this->book(), 'taken.vcf', $this->card('taken'));
+        $blank = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:  \r\nFN:Blank\r\nN:Blank;;;;\r\nEND:VCARD\r\n";
+        DB::table('cards')->insert([
+            'addressbookid' => $this->book(),
+            'uri' => 'blank.vcf',
+            'carddata' => $blank,
+            'etag' => md5($blank),
+            'size' => strlen($blank),
+            'lastmodified' => time(),
+        ]);
+        $this->assertRefused(AlreadyExists::class, fn () => $this->store()->update($this->ada, $this->book(), 'blank.vcf', $this->card('taken'), '"'.md5($blank).'"'));
+    }
+
+    public function test_a_body_over_the_size_limit_is_refused_before_it_is_parsed(): void
+    {
+        $this->app->instance(RequestBody::class, new class extends RequestBody
+        {
+            public function maxBytes(): int
+            {
+                return 200;
+            }
+        });
+
+        $card = $this->card('big', str_repeat('x', 300));
+        $this->assertSame('The item is too large.', $this->assertRefused(InvalidItem::class, fn () => $this->store()->create($this->ada, $this->book(), 'big.vcf', $card))->getMessage());
+        $this->assertSame(0, DB::table('cards')->where('uri', 'big.vcf')->count());
     }
 
     public function test_a_batch_matches_stored_cards_by_uid(): void

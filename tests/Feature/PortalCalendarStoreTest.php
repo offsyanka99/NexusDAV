@@ -173,6 +173,19 @@ class PortalCalendarStoreTest extends TestCase
         $this->assertSame('The UID of an item cannot be changed.', $this->assertRefused(InvalidItem::class, fn () => $this->store()->update($this->ada, $calendar, 'a.ics', $this->event('new-uid'), $first->etag))->getMessage());
     }
 
+    public function test_an_update_without_a_stored_uid_refuses_a_uid_another_object_has(): void
+    {
+        $calendar = $this->calendarId($this->ada);
+        $this->store()->create($this->ada, $calendar, 'a.ics', $this->event('same'));
+        $second = $this->store()->create($this->ada, $calendar, 'b.ics', $this->event('other'));
+        DB::table('calendarobjects')->where('calendarid', $calendar)->where('uri', 'b.ics')->update(['uid' => null]);
+
+        $this->assertSame(
+            'Another item in this collection has the same UID.',
+            $this->assertRefused(AlreadyExists::class, fn () => $this->store()->update($this->ada, $calendar, 'b.ics', $this->event('same'), $second->etag))->getMessage(),
+        );
+    }
+
     public function test_a_form_create_mints_a_uuid_and_the_editor_keeps_what_the_form_does_not_edit(): void
     {
         $calendar = $this->calendarId($this->ada);

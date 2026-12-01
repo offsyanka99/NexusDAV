@@ -325,7 +325,9 @@ final class FileStore
             return [];
         }
 
-        if (str_starts_with($path, '/') || str_contains($path, "\0") || preg_match('/%(2e|2f|5c|00)/i', $path) === 1) {
+        // The path is never URL-decoded here, so "%2e" is three plain
+        // characters, which a file name may hold.
+        if (str_starts_with($path, '/') || str_contains($path, "\0")) {
             throw new NotFound;
         }
 

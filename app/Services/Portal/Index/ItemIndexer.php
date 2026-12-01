@@ -31,7 +31,7 @@ final class ItemIndexer
      * Raise it when the fields change: nexusdav:index-items rebuilds every
      * row with a lower version.
      */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     private const COMPONENTS = ['VEVENT' => EventIndexer::class, 'VTODO' => TaskIndexer::class, 'VJOURNAL' => NoteIndexer::class];
 
@@ -99,12 +99,12 @@ final class ItemIndexer
 
     public function forgetCalendarObject(int $calendarId, string $uri): void
     {
-        $this->safely('calendar', $calendarId, fn () => DB::table('item_index')->where('calendar_id', $calendarId)->where('uri', $uri)->delete());
+        $this->safely('calendar', $calendarId, fn () => DB::table('item_index')->where('calendar_id', $calendarId)->where('uri', $uri)->delete(), retry: true);
     }
 
     public function forgetCard(int $addressBookId, string $uri): void
     {
-        $this->safely('addressbook', $addressBookId, fn () => DB::table('item_index')->where('addressbook_id', $addressBookId)->where('uri', $uri)->delete());
+        $this->safely('addressbook', $addressBookId, fn () => DB::table('item_index')->where('addressbook_id', $addressBookId)->where('uri', $uri)->delete(), retry: true);
     }
 
     /**
@@ -243,25 +243,42 @@ final class ItemIndexer
         return [$name, $master, $overrides || IndexValues::has($master, 'RRULE') || IndexValues::has($master, 'RDATE')];
     }
 
+    /**
+     * The first component that is not a time zone, read from lines that
+     * start with BEGIN:, so text inside a description is not taken for one.
+     */
     private function guessKind(string $data): string
     {
-        return match (true) {
-            str_contains($data, 'BEGIN:VTODO') => ItemIndex::TASK,
-            str_contains($data, 'BEGIN:VJOURNAL') => ItemIndex::NOTE,
+        preg_match_all('/^BEGIN:(VEVENT|VTODO|VJOURNAL)\s*$/mi', $data, $matches);
+
+        return match (strtoupper($matches[1][0] ?? '')) {
+            'VTODO' => ItemIndex::TASK,
+            'VJOURNAL' => ItemIndex::NOTE,
             default => ItemIndex::EVENT,
         };
     }
 
     /**
      * Runs one index statement in a savepoint; a failure is logged and the
-     * DAV write goes on.
+     * DAV write goes on. A delete is tried a second time: a row left behind
+     * lists an item that no longer opens until the next start.
      */
-    private function safely(string $type, int $collectionId, Closure $statement): void
+    private function safely(string $type, int $collectionId, Closure $statement, bool $retry = false): void
     {
-        try {
-            DB::transaction($statement);
-        } catch (Throwable $exception) {
-            Log::error('The item index could not be updated', [$type => $collectionId, 'error' => $exception::class]);
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                DB::transaction($statement);
+
+                return;
+            } catch (Throwable $exception) {
+                if ($retry && $attempt === 1) {
+                    continue;
+                }
+
+                Log::error('The item index could not be updated', [$type => $collectionId, 'error' => $exception::class]);
+
+                return;
+            }
         }
     }
 }

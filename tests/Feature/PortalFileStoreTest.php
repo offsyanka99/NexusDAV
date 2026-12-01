@@ -121,6 +121,18 @@ class PortalFileStoreTest extends TestCase
         $this->assertRefused(NotFound::class, fn () => $this->files()->read($this->ada, '../cleo/mine.txt'));
     }
 
+    public function test_names_with_percent_sequences_can_be_opened_again(): void
+    {
+        foreach (['report%2e2026.txt', 'a%2Fb.txt', 'c%5cd.txt', 'e%00f.txt'] as $name) {
+            $this->files()->write($this->ada, '', $name, 'x');
+            $this->assertSame('x', stream_get_contents($this->files()->read($this->ada, $name)));
+            $renamed = $this->files()->rename($this->ada, $name, 'renamed-'.$name);
+            $this->files()->delete($this->ada, $renamed->name);
+        }
+
+        $this->assertSame([], $this->files()->list($this->ada));
+    }
+
     public function test_the_upload_limit_applies(): void
     {
         config(['nexusdav.files.max_upload_mb' => 1]);

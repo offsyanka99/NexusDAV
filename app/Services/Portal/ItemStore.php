@@ -113,7 +113,11 @@ abstract class ItemStore
 
             $item = $this->validate($data, $ref);
 
-            if ($current['uid'] !== null && $current['uid'] !== $item->uid) {
+            if ($current['uid'] === null) {
+                if ($this->uidTakenBy($ref, $item->uid, $uri) !== null) {
+                    throw AlreadyExists::uid();
+                }
+            } elseif ($current['uid'] !== $item->uid) {
                 throw new InvalidItem('The UID of an item cannot be changed.');
             }
 

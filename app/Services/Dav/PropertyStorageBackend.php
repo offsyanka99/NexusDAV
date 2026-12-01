@@ -61,11 +61,15 @@ final class PropertyStorageBackend extends SabrePropertyBackend
         parent::propPatch($path, $propPatch);
     }
 
+    /**
+     * sabre's delete matches children with LIKE, which on SQLite also takes
+     * a path that differs only in case.
+     */
     public function delete($path)
     {
         $this->byParent = [];
 
-        parent::delete($path);
+        $this->deleteTree((string) $path);
     }
 
     public function move($source, $destination)
@@ -88,7 +92,7 @@ final class PropertyStorageBackend extends SabrePropertyBackend
         $this->byParent = [];
 
         DB::transaction(function () use ($source, $destination, $depth): void {
-            parent::delete($destination);
+            $this->deleteTree($destination);
 
             $select = $this->pdo->prepare('SELECT id, path FROM '.$this->tableName." WHERE path = ? OR path LIKE ? ESCAPE '='");
             $select->execute([$source, strtr($source, ['=' => '==', '%' => '=%', '_' => '=_']).'/%']);
@@ -115,6 +119,13 @@ final class PropertyStorageBackend extends SabrePropertyBackend
                 $insert->execute([$relative === '' ? $destination : $destination.'/'.$relative, $row['id']]);
             }
         });
+    }
+
+    private function deleteTree(string $path): void
+    {
+        foreach (array_chunk(PathTree::ids(DB::table($this->tableName), 'path', $path), PathTree::CHUNK) as $ids) {
+            DB::table($this->tableName)->whereIn('id', $ids)->delete();
+        }
     }
 
     /**

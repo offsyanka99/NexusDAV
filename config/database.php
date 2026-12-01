@@ -47,6 +47,9 @@ return [
             // A DEFERRED transaction that reads and then writes gets SQLITE_BUSY
             // at once when another connection is writing (issue #3).
             'transaction_mode' => 'IMMEDIATE',
+            // A failed query is logged with its SQL; the bound values can be
+            // a push service address or item content, which are never logged.
+            'mask_bindings_in_exception_messages' => true,
         ],
 
         'mysql' => [
@@ -106,6 +109,7 @@ return [
             // created_at) must match the app's UTC; a PostgreSQL container
             // started with TZ would otherwise stamp them in its local time.
             'timezone' => 'UTC',
+            'mask_bindings_in_exception_messages' => true,
         ],
 
         'sqlsrv' => [

@@ -146,4 +146,36 @@ class AppPasswordTest extends TestCase
             $this->assertSame('App password name must be between 1 and 255 characters.', $exception->getMessage());
         }
     }
+
+    public function test_a_user_has_at_most_a_fixed_number_of_usable_app_passwords(): void
+    {
+        $users = app(UserService::class);
+        $ada = $users->create(['username' => 'ada', 'display_name' => 'Ada', 'email' => 'ada@example.com']);
+        $bob = $users->create(['username' => 'bob', 'display_name' => 'Bob', 'email' => 'bob@example.com']);
+        $service = app(AppPasswordService::class);
+
+        $rows = [];
+
+        for ($i = 0; $i < AppPasswordService::MAX_PER_USER; $i++) {
+            $rows[] = ['user_id' => $ada->getKey(), 'name' => 'device '.$i, 'public_id' => 'pid'.$i, 'token_hash' => hash('sha256', (string) $i), 'created_at' => now(), 'updated_at' => now()];
+        }
+
+        DB::table('app_passwords')->insert($rows);
+
+        try {
+            $service->issue($ada, 'one too many');
+            $this->fail('The cap was not applied.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertSame('A user can have at most 100 app passwords in use. Revoke one first.', $exception->getMessage());
+        }
+
+        $service->issue($bob, 'phone');
+
+        // A revoked or expired one makes room.
+        DB::table('app_passwords')->where('public_id', 'pid0')->update(['revoked_at' => now()]);
+        $service->issue($ada, 'replacement');
+        DB::table('app_passwords')->where('public_id', 'pid1')->update(['expires_at' => now()->subMinute()]);
+        $service->issue($ada, 'another');
+        $this->assertSame(AppPasswordService::MAX_PER_USER + 2, AppPassword::query()->where('user_id', $ada->getKey())->count());
+    }
 }

@@ -146,7 +146,9 @@ final class PortalCollections
     {
         $reasons = [];
 
-        if ($access === CollectionRef::READ) {
+        // Only the owner and a read-write share may write; any other value
+        // (sabre's 0 or 4, or a read share) is read-only.
+        if ($access !== CollectionRef::OWNER && $access !== CollectionRef::READ_WRITE) {
             $reasons[] = CollectionRef::REASON_READ_ONLY_SHARE;
         }
 

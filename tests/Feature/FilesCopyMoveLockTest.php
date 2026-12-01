@@ -241,6 +241,21 @@ class FilesCopyMoveLockTest extends TestCase
         $this->assertSame('neighbour', $this->property('doc/', 'tag'));
     }
 
+    public function test_a_copy_or_move_whose_properties_fail_is_undone(): void
+    {
+        $this->upload('a.txt', 'aaa');
+        $this->setProperty('a.txt', 'color', 'red');
+        $this->refusePropertyWrites();
+
+        $this->copy('a.txt', 'b.txt')->assertStatus(500);
+        $this->assertFileDoesNotExist($this->disk('b.txt'));
+
+        $this->move('a.txt', 'c.txt')->assertStatus(500);
+        $this->assertFileDoesNotExist($this->disk('c.txt'));
+        $this->assertSame('aaa', $this->content('a.txt'));
+        $this->assertSame('red', $this->property('a.txt', 'color'));
+    }
+
     public function test_locks_refuse_writes_without_the_token_and_go_with_move_and_delete(): void
     {
         $this->upload('a.txt', 'alpha');
@@ -322,6 +337,19 @@ class FilesCopyMoveLockTest extends TestCase
 
         $this->assertSame(1, $attempts);
         $this->assertSame('alpha', $this->content('b.txt'));
+    }
+
+    private function refusePropertyWrites(): void
+    {
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::unprepared("CREATE FUNCTION refuse_property_write() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'properties refused'; END; $$ LANGUAGE plpgsql");
+            DB::unprepared('CREATE TRIGGER refuse_property_write BEFORE INSERT OR UPDATE ON propertystorage FOR EACH ROW EXECUTE FUNCTION refuse_property_write()');
+
+            return;
+        }
+
+        DB::unprepared("CREATE TRIGGER refuse_property_insert BEFORE INSERT ON propertystorage BEGIN SELECT RAISE(ABORT, 'properties refused'); END");
+        DB::unprepared("CREATE TRIGGER refuse_property_update BEFORE UPDATE ON propertystorage BEGIN SELECT RAISE(ABORT, 'properties refused'); END");
     }
 
     private function user(string $username): User

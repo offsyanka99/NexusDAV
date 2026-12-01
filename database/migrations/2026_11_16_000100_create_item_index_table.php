@@ -50,6 +50,7 @@ return new class extends Migration
             $table->index(['calendar_id', 'kind', 'starts_at']);
             $table->index(['calendar_id', 'kind', 'due_at']);
             $table->index(['addressbook_id', 'sort_name']);
+            $table->index(['addressbook_id', 'uid']);
         });
 
         if (Schema::getConnection()->getDriverName() === 'pgsql') {

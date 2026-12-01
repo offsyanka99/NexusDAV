@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\ResetBusyException;
 use App\Listeners\PauseWorkerWhileResetting;
 use App\Models\CalendarInstance;
 use App\Models\DiagnosticEvent;
@@ -11,6 +12,7 @@ use App\Services\Dav\SharingService;
 use App\Services\FactoryReset;
 use App\Services\Push\PushKeys;
 use App\Services\ResetFlag;
+use App\Services\ResetGate;
 use App\Services\SettingsService;
 use App\Services\UserService;
 use Illuminate\Database\Events\QueryExecuted;
@@ -174,6 +176,13 @@ class FactoryResetTest extends TestCase
         file_put_contents($flag->path(), (string) (time() - ResetFlag::STALE_SECONDS - 1));
         $this->assertFalse($flag->active());
         $this->get('/admin/login')->assertOk();
+
+        // A running reset writes the time again, so it is not taken for one that died.
+        $flag->refresh();
+        $this->assertTrue($flag->active());
+        $flag->clear();
+        $flag->refresh();
+        $this->assertFalse($flag->active());
     }
 
     public function test_a_failing_database_part_changes_nothing(): void
@@ -228,6 +237,80 @@ class FactoryResetTest extends TestCase
             $this->assertSame(3, DB::table('users')->count());
             $this->assertFalse(app(ResetFlag::class)->active());
         }
+    }
+
+    public function test_an_admin_demoted_after_the_first_check_cannot_reset(): void
+    {
+        $this->fill();
+        $before = $this->tableCounts();
+        // Another admin's edit, committed while this reset was starting: the
+        // model in hand still says admin.
+        DB::table('users')->where('id', $this->root_admin->getKey())->update(['is_admin' => false]);
+
+        try {
+            app(FactoryReset::class)->run($this->root_admin, 'keep-me');
+            $this->fail('The reset should have been refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertSame('Only an active admin can reset the server.', $exception->getMessage());
+        }
+
+        $this->assertSame($before, $this->tableCounts());
+        $this->assertSame('hello world', file_get_contents($this->root.'/ada/hello.txt'));
+        $this->assertFalse(app(ResetFlag::class)->active());
+    }
+
+    public function test_a_reset_waits_for_requests_already_running_and_new_ones_are_refused(): void
+    {
+        $this->fill();
+        $gate = app(ResetGate::class);
+        $before = $this->tableCounts();
+
+        // Another request holds the gate: the reset gives up and changes nothing.
+        $this->app->instance(ResetGate::class, new class(app(ResetFlag::class)) extends ResetGate
+        {
+            protected function waitSeconds(): int
+            {
+                return 1;
+            }
+        });
+        $other = fopen($gate->path(), 'c');
+        $this->assertNotFalse($other);
+        flock($other, LOCK_SH);
+
+        try {
+            app(FactoryReset::class)->run($this->root_admin, 'keep-me');
+            $this->fail('The reset should have waited and given up.');
+        } catch (ResetBusyException) {
+            $this->assertSame($before, $this->tableCounts());
+            $this->assertSame('hello world', file_get_contents($this->root.'/ada/hello.txt'));
+            $this->assertFalse(app(ResetFlag::class)->active());
+        } finally {
+            flock($other, LOCK_UN);
+        }
+
+        // While a reset holds the gate, a new request is refused before it starts.
+        flock($other, LOCK_EX);
+        $this->dav('PROPFIND', '/dav/', 'ada', $this->adaToken)->assertStatus(503);
+        flock($other, LOCK_UN);
+        fclose($other);
+        $this->dav('PROPFIND', '/dav/', 'ada', $this->adaToken, ['Depth' => '0'])->assertStatus(207);
+    }
+
+    public function test_a_file_home_written_during_the_reset_is_not_left_behind(): void
+    {
+        $this->fill();
+
+        DB::listen(function (QueryExecuted $query): void {
+            if (str_starts_with($query->sql, 'delete from "users"') && ! is_dir($this->root.'/ada')) {
+                mkdir($this->root.'/ada', 0775, true);
+                file_put_contents($this->root.'/ada/late.txt', 'late');
+            }
+        });
+
+        app(FactoryReset::class)->run($this->root_admin, 'keep-me');
+
+        $this->assertFalse(file_exists($this->root));
+        $this->assertSame([], glob($this->base.'/.files-reset-*'));
     }
 
     public function test_every_table_is_either_reset_or_kept(): void

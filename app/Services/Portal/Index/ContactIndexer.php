@@ -40,10 +40,12 @@ final class ContactIndexer implements KindIndexer
             'search_text' => IndexValues::search([
                 $name,
                 implode(' ', $parts),
-                ...IndexValues::values($component, ['NICKNAME', 'ORG', 'TITLE', 'NOTE']),
+                ...IndexValues::values($component, ['NICKNAME', 'ORG', 'TITLE']),
                 ...$emails,
                 ...$phones,
                 ...$digits,
+                // Last: a long note is what the length cap cuts.
+                ...IndexValues::values($component, ['NOTE']),
             ]),
         ];
     }
