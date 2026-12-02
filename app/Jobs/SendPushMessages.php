@@ -5,7 +5,6 @@ namespace App\Jobs;
 use App\Models\PushSubscription;
 use App\Services\Push\PushConfig;
 use App\Services\Push\PushMessage;
-use App\Services\Push\PushSubscriptions;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -25,7 +24,7 @@ class SendPushMessages implements ShouldQueue
 
     public function __construct(public string $topic) {}
 
-    public function handle(PushSubscriptions $subscriptions): void
+    public function handle(): void
     {
         $row = DB::transaction(function (): ?object {
             $row = DB::table('push_outbox')->where('topic', $this->topic)->lockForUpdate()->first();
@@ -41,8 +40,6 @@ class SendPushMessages implements ShouldQueue
         if ($row === null || ! PushConfig::enabled()) {
             return;
         }
-
-        $subscriptions->prune();
 
         $contentDepth = $row->content_depth === null ? null : (int) $row->content_depth;
         $property = (bool) $row->property_update;

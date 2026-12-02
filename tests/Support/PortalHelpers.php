@@ -9,6 +9,7 @@ use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\SharingService;
 use App\Services\Portal\Index\ItemIndexer;
 use App\Services\Portal\PortalCollections;
+use App\Services\Portal\PortalSharing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use PDO;
@@ -223,5 +224,18 @@ trait PortalHelpers
     private function task(string $uid, string $summary = 'Task'): string
     {
         return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//NexusDAV//test//EN\r\nBEGIN:VTODO\r\nUID:$uid\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:$summary\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    }
+
+    /**
+     * The people the Share dialog's search would offer, as when the owner
+     * types their names: share() adds only people a search offered.
+     *
+     * @param  list<string>  $terms
+     */
+    private function offer(string $type, int $id, array $terms): void
+    {
+        foreach ($terms as $term) {
+            app(PortalSharing::class)->search($this->ada, $type, $id, $term);
+        }
     }
 }

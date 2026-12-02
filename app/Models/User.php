@@ -25,6 +25,8 @@ use InvalidArgumentException;
 /**
  * @property-read string $principal_uri
  * @property bool $show_week_numbers
+ * @property int|null $work_hours_start
+ * @property int|null $work_hours_end
  * @property array<string, mixed>|null $portal_state
  */
 #[Fillable([
@@ -251,6 +253,8 @@ class User extends Authenticatable implements FilamentUser, HasName
             'quota_bytes' => 'integer',
             'collections_provisioned' => 'boolean',
             'show_week_numbers' => 'boolean',
+            'work_hours_start' => 'integer',
+            'work_hours_end' => 'integer',
             'portal_state' => 'array',
         ];
     }

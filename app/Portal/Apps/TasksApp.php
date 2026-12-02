@@ -3,6 +3,7 @@
 namespace App\Portal\Apps;
 
 use App\Filament\Portal\Tasks;
+use App\Portal\Cards\OverdueTasksCard;
 use App\Portal\PortalApp;
 use Filament\Support\Icons\Heroicon;
 
@@ -36,5 +37,10 @@ final class TasksApp extends PortalApp
     public function pages(): array
     {
         return [Tasks::class];
+    }
+
+    public function cards(): array
+    {
+        return [OverdueTasksCard::class];
     }
 }

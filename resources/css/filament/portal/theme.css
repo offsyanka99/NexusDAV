@@ -3,3 +3,9 @@
 @source '../../../../app/Filament/Portal/**/*';
 @source '../../../../app/Portal/**/*';
 @source '../../../../resources/views/filament/portal/**/*';
+
+/* The search field of the portal's tables is half as wide again as Filament's (271 px to about 406 px); it shrinks on a narrow screen. */
+.fi-ta-header-toolbar .fi-ta-search-field {
+    width: 25.4rem;
+    max-width: 80vw;
+}

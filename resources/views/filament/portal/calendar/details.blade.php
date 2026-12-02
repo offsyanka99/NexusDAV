@@ -1,0 +1,44 @@
+{{-- The event details panel of the Calendar app (read only). --}}
+@php
+    use App\Filament\Portal\Calendar;
+@endphp
+
+<div class="space-y-3 text-sm">
+    @if ($details['error'] !== null)
+        <p class="text-danger-600 dark:text-danger-400">{{ $details['error'] }}</p>
+    @else
+        <dl class="space-y-3">
+            <div>
+                <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('When') }}</dt>
+                <dd class="text-gray-950 dark:text-white">{{ $details['when'] }}</dd>
+            </div>
+            <div>
+                <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Calendar') }}</dt>
+                <dd class="flex items-center gap-2 text-gray-950 dark:text-white">
+                    <span class="h-3 w-3 rounded-full" style="background-color: {{ Calendar::color($details['calendar']?->color) }}" aria-hidden="true"></span>
+                    {{ $details['calendar']?->name }}
+                    @if ($details['calendar']?->holiday)
+                        <span class="text-gray-500 dark:text-gray-400">({{ __('Holiday calendar: read only') }})</span>
+                    @elseif ($details['calendar'] !== null && ! $details['calendar']->isWritable())
+                        <span class="text-gray-500 dark:text-gray-400">({{ __('Read only') }})</span>
+                    @endif
+                </dd>
+            </div>
+            @if (filled($details['location']))
+                <div>
+                    <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Location') }}</dt>
+                    <dd class="text-gray-950 dark:text-white">{{ $details['location'] }}</dd>
+                </div>
+            @endif
+            @if (filled($details['description']))
+                <div>
+                    <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Description') }}</dt>
+                    <dd class="whitespace-pre-line text-gray-950 dark:text-white">{{ $details['description'] }}</dd>
+                </div>
+            @endif
+        </dl>
+        @if ($details['recurring'])
+            <p class="text-gray-500 dark:text-gray-400">{{ __('Recurring: edit in a calendar app.') }}</p>
+        @endif
+    @endif
+</div>

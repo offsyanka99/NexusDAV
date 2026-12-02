@@ -53,6 +53,7 @@ docs/plans/*.md
 !/docs/testing/files-testing.md
 !/docs/testing/push-testing.md
 !/docs/testing/admin-testing.md
+!/docs/testing/portal-testing.md
 
 
 # VS Code Local History

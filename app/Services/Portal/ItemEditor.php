@@ -8,6 +8,7 @@ use Sabre\VObject\Component;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Component\VCard;
 use Sabre\VObject\Document;
+use Sabre\VObject\Property\Uri;
 
 /**
  * Changes the properties a portal form edits on a parsed item and leaves
@@ -135,8 +136,63 @@ final class ItemEditor
         return $this;
     }
 
+    /**
+     * The item as text. sabre writes a comma in a URI value as "\,", which
+     * clients do not undo for URIs (a vCard 4.0 photo "data:image/png;base64,"
+     * would break in Thunderbird), so URI values are written back as stored:
+     * a URI holds no backslash, and sabre reads a "\," the same as ",".
+     */
     public function serialize(): string
     {
-        return $this->document->serialize();
+        $text = $this->document->serialize();
+
+        foreach (self::uris($this->document) as $property) {
+            $escaped = $property->serialize();
+            $line = str_replace('\\,', ',', str_replace("\r\n ", '', rtrim($escaped, "\r\n")));
+            $text = str_replace($escaped, self::fold($line), $text);
+        }
+
+        return $text;
+    }
+
+    /**
+     * The URI properties whose value has a comma, at every level.
+     *
+     * @return list<Uri>
+     */
+    private static function uris(Component $component): array
+    {
+        $found = [];
+
+        foreach ($component->children() as $child) {
+            if ($child instanceof Component) {
+                $found = [...$found, ...self::uris($child)];
+            } elseif ($child instanceof Uri && str_contains((string) $child->getValue(), ',')) {
+                $found[] = $child;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * A content line folded as sabre folds it: 75 octets, then a space and
+     * 74 more, never inside a UTF-8 character.
+     */
+    private static function fold(string $line): string
+    {
+        $parts = [];
+        $width = 75;
+
+        while (strlen($line) > $width) {
+            $part = mb_strcut($line, 0, $width, 'UTF-8');
+            $parts[] = $part;
+            $line = substr($line, strlen($part));
+            $width = 74;
+        }
+
+        $parts[] = $line;
+
+        return implode("\r\n ", $parts)."\r\n";
     }
 }

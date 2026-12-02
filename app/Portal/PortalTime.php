@@ -93,6 +93,25 @@ final class PortalTime
         return (int) self::local($day)->format('W');
     }
 
+    /**
+     * The user's working hours as [start, end), whole hours 0 to 24. Unset or
+     * invalid values give the default, 9 to 17.
+     *
+     * @return array{int, int}
+     */
+    public static function workHours(?User $user = null): array
+    {
+        $user ??= auth()->user();
+        $start = $user instanceof User ? $user->work_hours_start : null;
+        $end = $user instanceof User ? $user->work_hours_end : null;
+
+        if ($start === null || $end === null || $start < 0 || $end > 24 || $start >= $end) {
+            return [9, 17];
+        }
+
+        return [$start, $end];
+    }
+
     public static function showWeekNumbers(?User $user = null): bool
     {
         $user ??= auth()->user();

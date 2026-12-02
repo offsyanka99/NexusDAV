@@ -3,8 +3,14 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\Configuration;
+use App\Filament\Pages\ScheduledTasks as ScheduledTasksPage;
 use App\Filament\Portal\Account;
 use App\Filament\Portal\AppPasswords;
+use App\Filament\Portal\Calendar as PortalCalendar;
+use App\Filament\Portal\Contacts as PortalContacts;
+use App\Filament\Portal\Files as PortalFiles;
+use App\Filament\Portal\Notes as PortalNotes;
+use App\Filament\Portal\Tasks as PortalTasks;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\RelationManagers\AddressBooksRelationManager;
@@ -15,24 +21,36 @@ use App\Filament\Widgets\CountsWidget;
 use App\Filament\Widgets\Diagnostics\AppPasswordsTable;
 use App\Filament\Widgets\Diagnostics\DavErrorsTable;
 use App\Filament\Widgets\Diagnostics\FailedLoginsTable;
+use App\Filament\Widgets\ScheduledTasksWidget;
 use App\Filament\Widgets\ServerStatusWidget;
 use App\Filament\Widgets\ServicesWidget;
 use App\Models\DiagnosticEvent;
+use App\Models\ScheduledTaskRun;
 use App\Models\User;
+use App\Portal\Cards\OverdueTasksCard;
+use App\Portal\Cards\StorageCard;
+use App\Portal\Cards\UpcomingEventsCard;
 use App\Services\AppPasswordService;
+use App\Services\Dav\CollectionService;
+use App\Services\Dav\FileStorage;
+use App\Services\Scheduling\ScheduledTaskRunner;
+use App\Services\Scheduling\ScheduledTasks;
 use App\Services\SettingsService;
 use App\Services\UserService;
 use App\Support\LocaleCatalog;
 use DOMDocument;
 use DOMXPath;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Livewire\Topbar;
 use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Livewire\Livewire;
+use Tests\Support\Scheduling\CountingTask;
 use Tests\TestCase;
 
 class LocalizationTest extends TestCase
@@ -174,6 +192,13 @@ class LocalizationTest extends TestCase
 
                 $source = $file->getContents();
                 preg_match_all('/\b(?:__|trans_choice|trans)\s*\(\s*([\'"])(.*?)\1/s', $source, $matches);
+
+                foreach ($matches[2] as $key) {
+                    $used[$key] = true;
+                }
+
+                // A scheduled task's summary is stored as a key and translated when shown.
+                preg_match_all('/\bTaskOutcome::(?:ok|warning)\s*\(\s*([\'"])(.*?)\1/s', $source, $matches);
 
                 foreach ($matches[2] as $key) {
                     $used[$key] = true;
@@ -453,13 +478,18 @@ class LocalizationTest extends TestCase
 
         app(SettingsService::class)->save(['portal' => true]);
 
+        // A test task: its label, description and summary are not panel text.
+        ScheduledTasks::register(CountingTask::class);
+        app(ScheduledTaskRunner::class)->runNow(new CountingTask, ScheduledTaskRun::TRIGGER_MANUAL);
+        array_push($this->sampleData, 'Test counter', 'Counts its runs.', '1 item checked.', '2 items checked.');
+
         $leaks = [];
         $leaks['login'] = $this->untranslated($this->get('/admin/login')->assertOk()->getContent());
         $leaks['portal login'] = $this->untranslated($this->get('/login')->assertOk()->getContent());
 
         $this->actingAs($root);
 
-        foreach (['/', '/calendar', '/tasks', '/notes', '/contacts', '/account', '/app-passwords', '/admin', '/admin/users', '/admin/users/create', '/admin/users/'.$ada->getKey().'/edit', '/admin/settings', '/admin/configuration', '/admin/diagnostics'] as $page) {
+        foreach (['/', '/calendar', '/tasks', '/notes', '/contacts', '/account', '/app-passwords', '/admin', '/admin/users', '/admin/users/create', '/admin/users/'.$ada->getKey().'/edit', '/admin/settings', '/admin/configuration', '/admin/diagnostics', '/admin/scheduled-tasks'] as $page) {
             $leaks[$page] = $this->untranslated($this->get($page)->assertOk()->getContent());
         }
 
@@ -473,8 +503,12 @@ class LocalizationTest extends TestCase
             $leaks[class_basename($manager)] = $this->untranslated(Livewire::test($manager, ['ownerRecord' => $ada, 'pageClass' => EditUser::class])->html());
         }
 
-        foreach ([ServerStatusWidget::class, ServicesWidget::class, CountsWidget::class, AttentionWidget::class, FailedLoginsTable::class, DavErrorsTable::class, AppPasswordsTable::class] as $widget) {
+        foreach ([ServerStatusWidget::class, ServicesWidget::class, CountsWidget::class, AttentionWidget::class, ScheduledTasksWidget::class, FailedLoginsTable::class, DavErrorsTable::class, AppPasswordsTable::class] as $widget) {
             $leaks[class_basename($widget)] = $this->untranslated(Livewire::test($widget)->html());
+        }
+
+        foreach (['editSchedule', 'history'] as $action) {
+            $leaks['scheduled tasks: '.$action] = $this->untranslated(Livewire::test(ScheduledTasksPage::class)->mountAction(TestAction::make($action)->table('test-counter'))->getMountedActionModalHtml());
         }
 
         $leaks['language menu'] = $this->untranslated(Livewire::test(Topbar::class)->mountAction('language')->html());
@@ -482,6 +516,58 @@ class LocalizationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('portal'));
         $leaks['change password'] = $this->untranslated(Livewire::test(Account::class)->mountAction('changePassword')->html());
         $leaks['generate app password'] = $this->untranslated(Livewire::test(AppPasswords::class)->mountTableAction('generate')->html());
+        app(CollectionService::class)->createCalendar($root, 'default', 'Root', null, '#3366CC', false, false);
+        $rootCalendar = (int) DB::table('calendarinstances')->where('principaluri', 'principals/root')->value('calendarid');
+
+        app(CollectionService::class)->createCalendar($root, 'todo', 'Pixel', null, '#3366CC', true, false);
+        Filament::setCurrentPanel(Filament::getPanel('portal'));
+        $leaks['tasks: createTask'] = $this->untranslated(Livewire::test(PortalTasks::class)->mountAction(TestAction::make('createTask')->table())->getMountedActionModalHtml());
+        $leaks['tasks: page'] = $this->untranslated($this->get('/tasks')->assertOk()->getContent());
+
+        app(CollectionService::class)->createCalendar($root, 'journal', 'Pixel', null, '#3366CC', false, true);
+        Filament::setCurrentPanel(Filament::getPanel('portal'));
+        $leaks['notes: createNote'] = $this->untranslated(Livewire::test(PortalNotes::class)->mountAction(TestAction::make('createNote')->table())->getMountedActionModalHtml());
+        $leaks['notes: page'] = $this->untranslated($this->get('/notes')->assertOk()->getContent());
+
+        app(CollectionService::class)->createAddressBook($root, 'pixel', 'Pixel', null);
+        $rootBook = (int) DB::table('addressbooks')->where('principaluri', 'principals/root')->where('uri', 'pixel')->value('id');
+        Filament::setCurrentPanel(Filament::getPanel('portal'));
+        $leaks['contacts: page'] = $this->untranslated($this->get('/contacts')->assertOk()->getContent());
+
+        $leaks['contacts: createContact'] = $this->untranslated(Livewire::test(PortalContacts::class)->mountAction('createContact')->getMountedActionModalHtml());
+
+        foreach (['newAddressBook' => [], 'editAddressBook' => ['addressBook' => $rootBook], 'deleteAddressBook' => ['addressBook' => $rootBook], 'shareCollection' => ['type' => 'addressbook', 'id' => $rootBook]] as $action => $arguments) {
+            $leaks['contacts: '.$action] = $this->untranslated(Livewire::test(PortalContacts::class)->mountAction($action, $arguments)->getMountedActionModalHtml());
+        }
+
+        $leaks['calendar: importCollection'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importCollection', ['type' => 'calendar', 'id' => $rootCalendar])->getMountedActionModalHtml());
+        $leaks['calendar: importResult'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importResult', ['name' => 'Pixel', 'result' => ['added' => 1, 'replaced' => 1, 'skipped' => 1, 'notHeld' => 1, 'refusedCount' => 2, 'refused' => [['position' => 3, 'label' => null, 'reason' => __('The item has no UID.')]]]])->getMountedActionModalHtml());
+
+        foreach (['newCalendar' => [], 'addHolidayCalendar' => [], 'editCalendar' => ['calendar' => $rootCalendar], 'deleteCalendar' => ['calendar' => $rootCalendar], 'shareCollection' => ['type' => 'calendar', 'id' => $rootCalendar]] as $action => $arguments) {
+            $leaks['calendar: '.$action] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction($action, $arguments)->getMountedActionModalHtml());
+        }
+
+        config(['nexusdav.files.path' => storage_path('framework/testing/pseudo-files')]);
+        app(SettingsService::class)->save(['files' => true]);
+        $this->beforeApplicationDestroyed(static fn () => File::deleteDirectory(storage_path('framework/testing/pseudo-files')));
+        app(FileStorage::class)->ensureHome('root');
+        File::put(storage_path('framework/testing/pseudo-files/root/pixel.txt'), 'x');
+        // The file's name, size and the type its name suggests are data, not panel text.
+        array_push($this->sampleData, 'pixel.txt', '1 B', 'text/plain');
+        File::makeDirectory(storage_path('framework/testing/pseudo-files/root/Pixel'));
+        Filament::setCurrentPanel(Filament::getPanel('portal'));
+        $leaks['files: page'] = $this->untranslated(Livewire::test(PortalFiles::class)->call('selectEntry', 'pixel.txt')->html());
+
+        $leaks['files: storage card'] = $this->untranslated(Livewire::test(StorageCard::class)->html());
+
+        foreach ([UpcomingEventsCard::class, OverdueTasksCard::class] as $card) {
+            $leaks[class_basename($card)] = $this->untranslated(Livewire::test($card)->html());
+        }
+
+        foreach (['newFolder', 'rename', 'delete'] as $action) {
+            $leaks['files: '.$action] = $this->untranslated(Livewire::test(PortalFiles::class)->call('selectEntry', $action === 'delete' ? 'Pixel' : 'pixel.txt')->mountAction($action)->getMountedActionModalHtml());
+        }
+
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $this->actingAs($ada);
@@ -541,6 +627,9 @@ class LocalizationTest extends TestCase
             '/\/[\w\/.-]*/u',
             '/#[0-9A-Fa-f]{6,8}\b/u',
             '/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|AM|PM)\b/u',
+            // Month, day and language names come from Carbon and ICU in the user's language.
+            '/\b(Russian)\b/u',
+            '/\b(January|February|March|April|June|July|August|September|October|November|December|Mo|Tu|We|Th|Fr|Sa|Su)\b/u',
             '/\b[0-9a-f]{8,}(-[0-9a-f]+)*\b/u',
         ];
         $leaks = [];

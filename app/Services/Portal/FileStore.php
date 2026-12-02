@@ -97,16 +97,21 @@ final class FileStore
 
         $this->assertUnlocked($target['dav'], false);
 
-        $limit = max(1, (int) config('nexusdav.files.max_upload_mb', 128)) * 1048576;
+        $limit = self::uploadLimit();
 
         if ($length !== null && $length > $limit) {
-            throw new InvalidItem('The file is larger than the maximum upload size of '.intdiv($limit, 1048576).' MB.');
+            throw self::tooLarge();
         }
 
         $this->storage->expectUpload($limit, $length);
 
         try {
-            $this->guard(fn () => $this->storage->write($target['absolute'], $data));
+            $this->guard(fn () => $this->storage->write($target['absolute'], $data, function (\Closure $rename) use ($target): void {
+                $this->critical(function () use ($target, $rename): void {
+                    $this->assertUnlocked($target['dav'], false);
+                    $rename();
+                });
+            }));
         } finally {
             $this->storage->expectUpload(null, null);
         }
@@ -114,6 +119,83 @@ final class FileStore
         app(PushChanges::class)->fileChanged($target['dav'], false);
 
         return $this->entry($user, $target['absolute'], $target['relative']);
+    }
+
+    /**
+     * Maximum upload size in bytes.
+     */
+    public static function uploadLimit(): int
+    {
+        return max(1, (int) config('nexusdav.files.max_upload_mb', 128)) * 1048576;
+    }
+
+    public static function tooLarge(): InvalidItem
+    {
+        return new InvalidItem('The file is larger than the maximum upload size of '.intdiv(self::uploadLimit(), 1048576).' MB.');
+    }
+
+    /**
+     * Checks a chunked upload (PR 61) before its first chunk, as write()
+     * checks a file: the folder, the name, no folder or link of that name, a
+     * file of that name only when it is to be replaced, no lock, and the size
+     * within Maximum upload size. Returns the folder and the name in the form
+     * placeUpload() takes.
+     *
+     * @return array{folder: string, name: string}
+     */
+    public function checkUpload(User $user, string $folder, string $name, int $size, bool $replace): array
+    {
+        if ($size < 0 || $size > self::uploadLimit()) {
+            throw self::tooLarge();
+        }
+
+        $target = $this->uploadTarget($user, $folder, $name, $replace);
+
+        return ['folder' => $target['folder'], 'name' => basename($target['absolute'])];
+    }
+
+    /**
+     * Moves a finished chunked upload into the folder, after the same checks
+     * as checkUpload(), and pushes the change.
+     */
+    public function placeUpload(User $user, string $folder, string $name, string $upload, bool $replace): FileEntry
+    {
+        $target = $this->uploadTarget($user, $folder, $name, $replace);
+
+        $this->critical(function () use ($upload, $target, $replace): void {
+            $this->assertUnlocked($target['dav'], false);
+
+            if ($replace) {
+                $this->guard(fn () => $this->storage->adopt($upload, $target['absolute']));
+            } elseif (! $this->guard(fn (): bool => $this->storage->moveToFreeName($upload, $target['absolute']))) {
+                throw new AlreadyExists(true);
+            }
+        });
+        app(PushChanges::class)->fileChanged($target['dav'], false);
+
+        return $this->entry($user, $target['absolute'], $target['relative']);
+    }
+
+    /**
+     * @return array{absolute: string, relative: string, dav: string, folder: string}
+     */
+    private function uploadTarget(User $user, string $folder, string $name, bool $replace): array
+    {
+        $parent = $this->existing($user, $folder);
+
+        if (! is_dir($parent['absolute'])) {
+            throw new NotFound;
+        }
+
+        $target = $this->target($user, $parent, $this->name($name));
+
+        if (is_link($target['absolute']) || is_dir($target['absolute']) || (! $replace && $this->storage->taken($target['absolute']))) {
+            throw new AlreadyExists(true);
+        }
+
+        $this->assertUnlocked($target['dav'], false);
+
+        return [...$target, 'folder' => $parent['relative']];
     }
 
     /**
@@ -192,7 +274,12 @@ final class FileStore
         $source = $this->existingChild($user, $path);
 
         $this->assertUnlocked($source['dav'], true);
-        $this->guard(fn () => $this->storage->deleteTree($source['absolute']));
+        $trash = $this->critical(function () use ($source): string {
+            $this->assertUnlocked($source['dav'], true);
+
+            return $this->guard(fn (): string => $this->storage->discard($source['absolute']));
+        });
+        $this->guard(fn () => $this->storage->deleteTree($trash));
 
         app(PushChanges::class)->fileChanged($source['dav'], true);
         $this->properties()->delete($source['dav']);
@@ -211,11 +298,20 @@ final class FileStore
         $this->assertUnlocked($source['dav'], true);
         $this->assertUnlocked($target['dav'], false);
 
-        if (! @rename($source['absolute'], $target['absolute'])) {
-            throw new InvalidItem('The file or folder could not be moved.');
-        }
+        $this->critical(function () use ($source, $target): void {
+            $this->assertUnlocked($source['dav'], true);
+            $this->assertUnlocked($target['dav'], false);
 
-        clearstatcache();
+            try {
+                $moved = $this->storage->moveToFreeName($source['absolute'], $target['absolute']);
+            } catch (\RuntimeException) {
+                throw new InvalidItem('The file or folder could not be moved.');
+            }
+
+            if (! $moved) {
+                throw new AlreadyExists(true);
+            }
+        });
 
         // As a WebDAV MOVE: the old path is removed, the new one changed, and
         // the dead properties go with the entry.
@@ -407,6 +503,23 @@ final class FileStore
      * @param  callable(): TResult  $operation
      * @return TResult
      */
+    /**
+     * The DAV lock check and the change it allows, as one step (review,
+     * issue 3): a database transaction, which on SQLite holds the write lock
+     * a client's LOCK also needs, so no lock can be taken in between. On
+     * PostgreSQL it narrows the gap to the rename itself. Only the rename or
+     * the move into the trash runs inside, never a long write.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $operation
+     * @return T
+     */
+    private function critical(callable $operation): mixed
+    {
+        return DB::transaction($operation);
+    }
+
     private function guard(callable $operation): mixed
     {
         try {

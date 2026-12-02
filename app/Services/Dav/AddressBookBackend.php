@@ -133,7 +133,6 @@ final class AddressBookBackend extends SabreAddressBookBackend
     {
         parent::addChange($addressBookId, $objectUri, $operation);
 
-        app(SyncHistoryPruner::class)->afterWrite();
         app(PushChanges::class)->addressBookChanged((int) $addressBookId, (string) $objectUri);
     }
 

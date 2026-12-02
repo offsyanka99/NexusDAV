@@ -22,11 +22,12 @@ A **Save** button stores the values. A change applies from the next request.
 
 ## Version 1.x
 
-- Keep sync history for, in days (`NEXUSDAV_SYNC_HISTORY_DAYS`, default `90`). Change rows older than this are deleted on a later DAV write. A client whose token is older than the rows still kept is told to sync that collection from the start.
+- Keep sync history for, in days (`NEXUSDAV_SYNC_HISTORY_DAYS`, default `90`). Change rows older than this are deleted by the daily **Remove old sync history** scheduled task (Version 2; before, on a later DAV write). A client whose token is older than the rows still kept is told to sync that collection from the start.
 - Enable or disable Sharing (default on; nothing is shared until an admin creates a share)
 - Enable or disable Files (`NEXUSDAV_FILES`, default off after an upgrade). While Files is off, `/dav/files/` answers 403 and the files are kept. Built in 0.4.0, in its own **Files** section below Services.
   When enabled, the following field becomes available:
   - Maximum upload size (`NEXUSDAV_FILES_MAX_UPLOAD_MB`, default 128, 1 to 102400 MB). It applies to uploads to `/dav/files/` only. A larger upload is refused with 413. Above 128 MB the reverse proxy's body limit has to be raised too (see the guide's [large file uploads](../guide.md#large-file-uploads-files)). The saved value is kept while Files is off.
+  - Keep this much free space, in MB (`NEXUSDAV_FILES_MIN_FREE_MB`, default `1024`, `0` is off; Version 2). A file `PUT`, a portal upload or a piece of one, and a portal import that would leave less free space on the volume answer 507 and leave nothing behind.
   Both fields are locked when their variable is set.
 - Enable or disable WebDAV-Push (`NEXUSDAV_PUSH`, default off after an upgrade). Built in 0.5.0, in its own **WebDAV-Push** section below Files. The help under the switch says whether the queue worker, which sends the messages, is running.
   When enabled, the following fields become available:
@@ -41,7 +42,7 @@ File storage is on the data volume, so it has no path setting. Per-user quotas, 
 ## Version 2
 
 - **User portal** section (PR 48 of the [Version 2 plan](../plans/implementation-plan-v2.md)):
-  - User portal (`NEXUSDAV_PORTAL`, default off until 2.0.0). Help: "Lets every active user with a password sign in at the server's address to manage their own calendars, contacts, tasks, notes and files. Off: the address opens the admin panel."
+  - User portal (`NEXUSDAV_PORTAL`, default on since 2.0.0; off before). Help: "Lets every active user with a password sign in at the server's address to manage their own calendars, contacts, tasks, notes and files. Off: the address opens the admin panel."
   - Portal log level (`NEXUSDAV_PORTAL_LOG_LEVEL`, default `info`), shown while the portal is on: the least severe portal line that is logged (sign-ins, sessions ended by inactivity, later changes and imports). Lines name the user, never what they entered
 - Enable or disable on-server Scheduling
 

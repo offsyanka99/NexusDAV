@@ -36,6 +36,7 @@ use Illuminate\Support\Carbon;
  * @property bool $floating
  * @property Carbon|null $due_at
  * @property Carbon|null $completed_at
+ * @property int|null $percent_complete
  * @property string|null $status
  * @property string|null $parent_uid
  * @property bool $recurring
@@ -219,6 +220,7 @@ class ItemIndex extends Model
             'ends_at' => 'datetime',
             'due_at' => 'datetime',
             'completed_at' => 'datetime',
+            'percent_complete' => 'integer',
             'all_day' => 'boolean',
             'floating' => 'boolean',
             'recurring' => 'boolean',

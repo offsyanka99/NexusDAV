@@ -2,55 +2,59 @@
 
 namespace App\Services\Dav;
 
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Throwable;
 
 /**
  * Drops calendar and address book change rows older than the retention
- * setting. Runs on a DAV write, at most once an hour, one batch per table.
- * The collection's synctoken_min moves forward in the same transaction, and
- * only forward, to one past the newest change number it deleted: every token
- * at or above it still finds all the changes since it.
- *
- * Pruning never fails the client's write; a failure is logged and retried
- * after the interval.
+ * setting. Run daily by the prune-sync-history scheduled task (PR 74), no
+ * longer inside a DAV write. Each batch is one transaction in which the
+ * collection's synctoken_min moves forward, and only forward, to one past
+ * the newest change number it deleted: every token at or above it still
+ * finds all the changes since it.
  */
 class SyncHistoryPruner
 {
-    private const CACHE_KEY = 'nexusdav.sync_history.prune';
-
-    public function afterWrite(): void
+    /**
+     * Prunes every expired row, batch after batch, and returns how many
+     * rows it deleted.
+     */
+    public function pruneAll(): int
     {
-        $interval = max(1, (int) config('nexusdav.sync_history.prune_interval_seconds', 3600));
+        $deleted = 0;
 
-        try {
-            if (! Cache::add(self::CACHE_KEY, 1, $interval)) {
-                return;
-            }
-        } catch (Throwable $exception) {
-            Log::warning('Sync history was not pruned', ['exception' => $exception]);
-
-            return;
+        foreach (self::TABLES as [$changes, $collections, $foreignKey]) {
+            do {
+                $count = $this->pruneTable($changes, $collections, $foreignKey);
+                $deleted += $count;
+            } while ($count > 0);
         }
 
-        foreach ([['calendarchanges', 'calendars', 'calendarid'], ['addressbookchanges', 'addressbooks', 'addressbookid']] as [$changes, $collections, $foreignKey]) {
-            try {
-                $this->pruneTable($changes, $collections, $foreignKey);
-            } catch (Throwable $exception) {
-                Log::warning('Sync history was not pruned', ['table' => $changes, 'exception' => $exception]);
-            }
-        }
+        return $deleted;
     }
 
-    protected function pruneTable(string $changes, string $collections, string $foreignKey): void
+    /**
+     * One batch of each table; the rows deleted.
+     */
+    public function pruneBatch(): int
+    {
+        $deleted = 0;
+
+        foreach (self::TABLES as [$changes, $collections, $foreignKey]) {
+            $deleted += $this->pruneTable($changes, $collections, $foreignKey);
+        }
+
+        return $deleted;
+    }
+
+    private const TABLES = [['calendarchanges', 'calendars', 'calendarid'], ['addressbookchanges', 'addressbooks', 'addressbookid']];
+
+    protected function pruneTable(string $changes, string $collections, string $foreignKey): int
     {
         $days = max(1, (int) config('nexusdav.sync_history.retention_days', 90));
         $batch = max(1, (int) config('nexusdav.sync_history.prune_batch', 1000));
         $cutoff = now()->subDays($days);
 
-        DB::transaction(function () use ($changes, $collections, $foreignKey, $batch, $cutoff): void {
+        return DB::transaction(function () use ($changes, $collections, $foreignKey, $batch, $cutoff): int {
             $rows = DB::table($changes)
                 ->where('created_at', '<', $cutoff)
                 ->orderBy('created_at')
@@ -59,7 +63,7 @@ class SyncHistoryPruner
                 ->get(['id', $foreignKey, 'synctoken']);
 
             if ($rows->isEmpty()) {
-                return;
+                return 0;
             }
 
             DB::table($changes)->whereIn('id', $rows->pluck('id')->all())->delete();
@@ -67,6 +71,8 @@ class SyncHistoryPruner
             foreach ($rows->groupBy($foreignKey) as $collectionId => $deleted) {
                 $this->advanceFloor($collections, (int) $collectionId, (int) $deleted->max('synctoken') + 1);
             }
+
+            return $rows->count();
         });
     }
 

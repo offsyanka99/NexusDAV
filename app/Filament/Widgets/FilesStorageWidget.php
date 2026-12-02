@@ -20,7 +20,9 @@ use Throwable;
  * How much space the users' files take. Shown only while Files is on, like
  * the other cards of a service that is off. A page load never walks the
  * files: the total comes from the last count, which an admin starts with
- * Refresh (see FileUsage), and the free space is read from the volume.
+ * Refresh (queued for the worker when it runs, PR 75) or the weekly
+ * scheduled task makes (see FileUsage), and the free space is read from
+ * the volume.
  */
 class FilesStorageWidget extends SchemaWidget implements HasActions
 {
@@ -89,6 +91,14 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
                         'total' => Number::fileSize($volume['total'], 1),
                     ]);
                 }),
+            TextEntry::make('storage_low')
+                ->hiddenLabel()
+                ->columnSpanFull()
+                ->color('danger')
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('danger')
+                ->state(fn (): string => __('Free space is low: uploads and imports are refused below :keep.', ['keep' => Number::fileSize($this->keepBytes(), 0)]))
+                ->visible(fn (): bool => $this->spaceIsLow()),
             TextEntry::make('storage_counted')
                 ->hiddenLabel()
                 ->columnSpanFull()
@@ -97,8 +107,12 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
                 ->state(function (): string {
                     $last = $this->last();
 
+                    if ($this->isCounting()) {
+                        return __('Counting… The card updates when the count is done.');
+                    }
+
                     if ($last === null) {
-                        return __('The files are counted when you click Refresh. On a large library this can take a while.');
+                        return __('The files are counted when you click Refresh, and every week as a scheduled task. On a large library this can take a while.');
                     }
 
                     return $last['complete']
@@ -116,6 +130,7 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
     private function last(): ?array
     {
         if (! $this->snapshotLoaded) {
+            app(FileUsage::class)->settleScan();
             $this->snapshot = app(FileUsage::class)->last();
             $this->snapshotLoaded = true;
         }
@@ -131,9 +146,18 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
             ->link()
             ->requiresConfirmation()
             ->modalHeading(__('Count the files'))
-            ->modalDescription(__("This walks every user's files and reads the disk. On a large library it can take up to :seconds seconds. Count now?", ['seconds' => (int) FileUsage::BUDGET_SECONDS]))
+            ->modalDescription(fn (): string => app(FileUsage::class)->workerRuns()
+                ? __("This walks every user's files in the background, on the queue worker. Count now?")
+                : __("This walks every user's files and reads the disk. On a large library it can take up to :seconds seconds. Count now?", ['seconds' => (int) FileUsage::BUDGET_SECONDS]))
             ->modalSubmitActionLabel(__('Count now'))
             ->action(function (): void {
+                if (app(FileUsage::class)->queueScan()) {
+                    $this->snapshotLoaded = false;
+                    Notification::make()->success()->title(__('Counting in the background'))->send();
+
+                    return;
+                }
+
                 @set_time_limit(0);
 
                 try {
@@ -163,6 +187,32 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
                 $result['complete'] ? $notification->success() : $notification->warning();
                 $notification->send();
             });
+    }
+
+    /**
+     * Whether a queued count is on its way; one that no worker took in time
+     * is made now.
+     */
+    public function isCounting(): bool
+    {
+        $this->last();
+
+        return app(FileUsage::class)->isScanning();
+    }
+
+    private function keepBytes(): int
+    {
+        return max(0, (int) app(SettingsService::class)->get('files_min_free_mb')) * 1024 * 1024;
+    }
+
+    /**
+     * Below twice the space to keep (PR 76).
+     */
+    private function spaceIsLow(): bool
+    {
+        $volume = app(FileUsage::class)->volume();
+
+        return $this->keepBytes() > 0 && $volume !== null && $volume['free'] < 2 * $this->keepBytes();
     }
 
     private function time(int $timestamp): string

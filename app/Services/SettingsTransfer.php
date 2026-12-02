@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Scheduling\CronSchedule;
+use App\Services\Scheduling\ScheduledTasks;
 use App\Support\LocaleCatalog;
 use InvalidArgumentException;
 
@@ -9,7 +11,7 @@ use InvalidArgumentException;
  * Export and import of the panel settings as JSON (PR 44 and PR 45 of the
  * Version 1.x.x plan).
  *
- * The file holds every setting of SettingsService::DEFINITIONS that the
+ * The file holds every setting of SettingsService::definitions() that the
  * environment does not set and that is not secret. A value equal to the
  * setting's default is written as null ("use the default"), so an import
  * does not pin today's default on another server; the panel pages save every
@@ -49,7 +51,7 @@ final class SettingsTransfer
      */
     public function __construct(private SettingsService $settings, ?array $definitions = null)
     {
-        $this->definitions = $definitions ?? SettingsService::DEFINITIONS;
+        $this->definitions = $definitions ?? SettingsService::definitions();
     }
 
     /**
@@ -204,6 +206,7 @@ final class SettingsTransfer
             'sharing' => __('Sharing'),
             'files' => __('Files'),
             'files_max_upload_mb' => __('Maximum upload size'),
+            'files_min_free_mb' => __('Keep this much free space'),
             'push' => __('WebDAV-Push'),
             'push_files' => __('Include Files in push'),
             'push_max_subscriptions' => __('Push subscriptions per user'),
@@ -225,7 +228,7 @@ final class SettingsTransfer
             'diagnostics_retention_days' => __('Keep failed logins and DAV errors for'),
             'notification_seconds' => __('Close messages after'),
             'sync_history_days' => __('Keep sync history for'),
-            default => $key,
+            default => ScheduledTasks::forSetting($key)?->label() ?? $key,
         };
     }
 
@@ -257,7 +260,7 @@ final class SettingsTransfer
                 default => __('Saturday'),
             },
             'log_level', 'push_log_level', 'portal_log_level' => ucfirst((string) $value),
-            default => is_scalar($value) ? (string) $value : '',
+            default => ScheduledTasks::forSetting($key) !== null && is_string($value) ? CronSchedule::describe($value) : (is_scalar($value) ? (string) $value : ''),
         };
     }
 

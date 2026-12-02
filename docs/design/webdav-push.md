@@ -99,7 +99,7 @@ The **registration URL** is `https://<APP_URL host>/dav/push/<id>`, where `<id>`
 
 - The server grants the requested expiry, but at most **7 days** from now. Without an `expires`, it grants **3 days**. A requested time in the past, or under one hour away, is raised to one hour.
 - The draft asks servers to allow at least three days; DAVx⁵ asks for three and renews daily, so 7 days leaves room for a phone that is off for a few days.
-- An expired subscription gets no message. Expired rows are removed when a message is sent (the push job prunes) and when a user registers, so no scheduled cleanup is needed.
+- An expired subscription gets no message. Expired rows are removed by the daily **Remove expired push subscriptions** scheduled task (Version 2; before, by the push job) and when a user registers.
 
 ## Data stored
 

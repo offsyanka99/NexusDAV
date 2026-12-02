@@ -17,7 +17,7 @@ Laravel 13 and Filament 5 are newer than most training data: when unsure about a
 - DAV: `app/Http/Controllers/DavController.php` (entry), `app/Services/Dav/` (`DavServerFactory`, backends, nodes, `SharingService`, `CollectionService`, `FileStorage`, `DavWriteLock`, `DavDataCleaner`)
 - WebDAV-Push: `app/Services/Push/`, `app/Services/Dav/Push/`
 - Admin panel: `app/Filament/`; app logic: `app/Services/`
-- User portal (Version 2, off by default): a second Filament panel at `/`. The framework (PR 48–50b) is in this tree. See `docs/design/user-portal.md` and `docs/architecture.md`
+- User portal (Version 2, on by default since 2.0.0): a second Filament panel at `/`. See `docs/design/user-portal.md` and `docs/architecture.md`
 
 ## Rules
 
@@ -31,7 +31,7 @@ Laravel 13 and Filament 5 are newer than most training data: when unsure about a
 8. **Server-side writes** to a calendar or address book run in a transaction with the DAV write lock (`DavWriteLock`).
 9. **Both databases.** No database-specific SQL without both branches tested. New migrations, never edits to released ones.
 10. **DAV behavior changes** (ETags, sync tokens, CTags, multistatus, status codes 401/403/404/412/415/423/503/507) need a test, a PR note, and asking first.
-11. **New panel setting:** add it to `SettingsService::DEFINITIONS` (config key, env var, type), read the env var in the config file, and label it in `SettingsTransfer::label()`.
+11. **New panel setting:** add it to `SettingsService::DEFINITIONS` (config key, env var, type), read the env var in the config file, and label it in `SettingsTransfer::label()`. A scheduled task's schedule setting is derived from the task (CONTRIBUTING.md, Adding a scheduled task).
 12. **New table:** list it in `FactoryReset::RESET_TABLES` or `KEPT_TABLES` (a guard test fails otherwise). Do not bypass `RefuseWhileResetting`, `PauseWorkerWhileResetting` or `ReloadSettingsForJob`.
 13. **No vCard / iCalendar conversion or normalization** beyond what sabre already does (validate and repair on PUT, 415 when it cannot), unless asked.
 

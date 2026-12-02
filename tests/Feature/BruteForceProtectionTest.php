@@ -14,7 +14,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
@@ -441,14 +440,11 @@ class BruteForceProtectionTest extends TestCase
         $this->assertSame(1, DiagnosticEvent::query()->where('kind', DiagnosticEvent::KIND_HTTP_ERROR)->count());
     }
 
-    public function test_expired_rows_are_pruned_at_most_once_per_interval(): void
+    public function test_recording_never_prunes_and_the_daily_prune_keeps_the_retention(): void
     {
-        config([
-            'nexusdav.diagnostics.retention_days' => 30,
-            'nexusdav.diagnostics.prune_interval_seconds' => 3600,
-        ]);
-
+        config(['nexusdav.diagnostics.retention_days' => 30]);
         $this->plant('old-a', now()->subDays(31));
+        $this->plant('kept', now()->subDays(29));
 
         app(DiagnosticEventWriter::class)->recordAuthFailure(
             DiagnosticEvent::SOURCE_DAV,
@@ -461,40 +457,13 @@ class BruteForceProtectionTest extends TestCase
             DavAuthBackend::BAD_SECRET,
         );
 
+        // PR 74: a failed login no longer carries the pruning.
+        $this->assertSame(1, DiagnosticEvent::query()->where('username', 'old-a')->count());
+
+        $this->assertSame(1, app(DiagnosticEventWriter::class)->pruneExpired());
         $this->assertSame(0, DiagnosticEvent::query()->where('username', 'old-a')->count());
+        $this->assertSame(1, DiagnosticEvent::query()->where('username', 'kept')->count());
         $this->assertSame(1, DiagnosticEvent::query()->where('username', 'ada')->count());
-
-        $this->plant('old-b', now()->subDays(31));
-
-        app(DiagnosticEventWriter::class)->recordAuthFailure(
-            DiagnosticEvent::SOURCE_DAV,
-            '203.0.113.40',
-            'ada',
-            null,
-            'PROPFIND',
-            '/dav/',
-            401,
-            DavAuthBackend::BAD_SECRET,
-        );
-
-        $this->assertSame(1, DiagnosticEvent::query()->where('username', 'old-b')->count());
-
-        Cache::flush();
-
-        app(DiagnosticEventWriter::class)->recordAuthFailure(
-            DiagnosticEvent::SOURCE_DAV,
-            '203.0.113.40',
-            'ada',
-            null,
-            'PROPFIND',
-            '/dav/',
-            401,
-            DavAuthBackend::BAD_SECRET,
-        );
-
-        $this->assertSame(0, DiagnosticEvent::query()->where('username', 'old-b')->count());
-        $this->assertSame(1, DiagnosticEvent::query()->where('username', 'ada')->count());
-        $this->assertSame(3, DiagnosticEvent::query()->where('username', 'ada')->value('repeat_count'));
     }
 
     private function failAdminLogin(string $email, int $times): void

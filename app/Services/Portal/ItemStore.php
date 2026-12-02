@@ -143,6 +143,37 @@ abstract class ItemStore
     }
 
     /**
+     * Deletes several objects of one collection, all or nothing: one lock,
+     * one transaction, one push per topic. If any object is missing, has
+     * changed since it was read (ETag), is locked or refused, nothing is
+     * deleted and that object's refusal is thrown. Objects are deleted in the
+     * order given.
+     *
+     * @param  list<array{uri: string, etag: string}>  $items
+     */
+    public function deleteMany(User $user, int $collectionId, array $items): void
+    {
+        $this->pipeline->write($user, $this->type(), $collectionId, function (CollectionRef $ref) use ($items): void {
+            $seen = [];
+
+            foreach ($items as $item) {
+                if (isset($seen[$item['uri']])) {
+                    continue;
+                }
+
+                $seen[$item['uri']] = true;
+                $current = $this->current($ref, $item['uri']) ?? throw new NotFound;
+
+                if ($current['etag'] !== $item['etag']) {
+                    throw new ChangedElsewhere;
+                }
+
+                $this->backendDelete($ref, $item['uri']);
+            }
+        });
+    }
+
+    /**
      * Many writes to one collection in one transaction under one lock; push
      * merges them into one message per topic. Items are matched to stored
      * objects by UID: SKIP leaves the stored one, REPLACE updates it, FAIL

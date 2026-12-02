@@ -247,9 +247,14 @@ final class PushSubscriptions
     /**
      * Expired rows, and retired rows whose message never went.
      */
-    public function prune(): void
+    /**
+     * Deletes expired subscriptions and those removed more than an hour ago,
+     * and returns how many. Run daily by the prune-push-subscriptions
+     * scheduled task (PR 74).
+     */
+    public function prune(): int
     {
-        PushSubscription::query()
+        return PushSubscription::query()
             ->where(function (Builder $query): void {
                 $query->where('expires_at', '<=', now())
                     ->orWhere('removed_at', '<=', now()->subMinutes(self::RETIRED_MINUTES));

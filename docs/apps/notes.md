@@ -10,7 +10,7 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 
 **Version 1.x.** Sharing and WebDAV-Push follow the collection, as they do for [calendars](calendar.md). There is no separate note-sharing model. Notes in a shared calendar are shared with it (released in 0.3.0).
 
-**Version 2.** Import and export of `.ics` files includes notes. The user portal can edit that person's own notes. This is the first NexusDAV screen that edits a note. The admin panel still does not.
+**Version 2.** Import and export of `.ics` files includes notes. The user portal can edit that person's own notes (built: PR 57): a list of the notes of every calendar that holds them, with a calendar filter and search; create, edit and delete a note with a title, text and an optional date. This is the first NexusDAV screen that edits a note. The admin panel still does not.
 
 **Version 2.x.** No note-specific mail. Trash and restore of a deleted note is added.
 
@@ -18,9 +18,9 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 
 | Action | CalDAV client | Admin panel | User portal |
 |---|---|---|---|
-| Create the collection that holds notes | Version 1, for that person's own collections | Version 1 | Version 2, for that person's own collections |
-| Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 |
-| Show the note | The client, when it supports `VJOURNAL` | No | Version 2 |
+| Create the collection that holds notes | Version 1, for that person's own collections | Version 1 | Version 2 (built: PR 54, in Calendar), for that person's own collections |
+| Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 (built: PR 57), single notes in calendars the person may change; recurring ones in a client only |
+| Show the note | The client, when it supports `VJOURNAL` | No | Version 2 (built: PR 57) |
 
 The client that is expected to show notes is DAVx⁵ together with jtx Board. Other clients are best effort. Automated tests with vdirsyncer and the python caldav client pass, and DAVx⁵ with jtx Board passed the [client checklist](../testing/client-checklist.md) by hand on 0.1.3 and 0.1.4. See [Client compatibility](../guide.md#client-compatibility).
 

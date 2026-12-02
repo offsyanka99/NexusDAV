@@ -30,7 +30,7 @@ final class DavStatusCodes
             [
                 'code' => 403,
                 'name' => __('Forbidden'),
-                'meaning' => __('The user is signed in but the server refuses the request: a service that is switched off (CalDAV, CardDAV or Files), a write to a read-only share, a client trying to share, a path with "..", or copying between Files and calendars.'),
+                'meaning' => __('The user is signed in but the server refuses the request: a service that is switched off (CalDAV, CardDAV or Files), a write to a read-only share or a holiday calendar, a client trying to share, a path with "..", or copying between Files and calendars.'),
                 'check' => __('Settings, the access of the share, and the path.'),
             ],
             [
@@ -96,8 +96,8 @@ final class DavStatusCodes
             [
                 'code' => 507,
                 'name' => __('Insufficient Storage'),
-                'meaning' => __('The disk or quota for the data volume is full. The upload was not saved and left nothing behind.'),
-                'check' => __('Free space on the data volume, and the Free space figure on the Dashboard.'),
+                'meaning' => __('The disk or quota for the data volume is full, or the upload would leave less than Keep this much free space. The upload was not saved and left nothing behind.'),
+                'check' => __('Free space on the data volume, the Free space figure on the Dashboard, and Keep this much free space on the Settings page.'),
             ],
         ];
     }

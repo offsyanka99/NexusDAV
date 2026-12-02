@@ -25,7 +25,7 @@ final class ContactsApp extends PortalApp
 
     public function sort(): int
     {
-        return 40;
+        return 15;
     }
 
     public function switches(): array

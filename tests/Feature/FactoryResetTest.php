@@ -141,14 +141,15 @@ class FactoryResetTest extends TestCase
         config(['nexusdav.env_set' => ['LOG_LEVEL'], 'logging.channels.stderr.level' => 'error']);
         // Saved before LOG_LEVEL was set; the environment wins over it.
         DB::table('settings')->insert(['key' => 'log_level', 'value' => '"warning"', 'created_at' => now(), 'updated_at' => now()]);
-        app(SettingsService::class)->save(['session_lifetime' => 30]);
+        app(SettingsService::class)->save(['portal' => false, 'session_lifetime' => 30]);
         $this->assertSame('error', config('logging.channels.stderr.level'));
         $this->assertSame(30, config('session.lifetime'));
 
         app(FactoryReset::class)->run($this->root_admin, 'keep-me');
 
         $this->assertSame('error', config('logging.channels.stderr.level'));
-        $this->assertSame(120, config('session.lifetime'));
+        // The defaults again: the portal is on, and the longer portal lifetime applies.
+        $this->assertSame(480, config('session.lifetime'));
     }
 
     public function test_while_the_flag_is_set_dav_and_the_panel_answer_503_and_the_worker_waits(): void

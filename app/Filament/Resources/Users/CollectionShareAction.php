@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users;
 use App\Livewire\CollectionSharesTable;
 use App\Models\AddressBook;
 use App\Models\CalendarInstance;
+use App\Models\HolidayCalendar;
 use App\Models\User;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\SharingService;
@@ -148,7 +149,7 @@ final class CollectionShareAction
         return Select::make('share_access')
             ->label(self::accessLabel())
             ->validationAttribute(__('Access'))
-            ->options(self::accessOptions())
+            ->options(fn (Select $component): array => self::accessOptions(self::collectionFrom($component)))
             ->default(SharingService::READ)
             ->selectablePlaceholder(false)
             ->required()
@@ -472,12 +473,16 @@ final class CollectionShareAction
     /**
      * @return array<int, string>
      */
-    public static function accessOptions(): array
+    public static function accessOptions(CalendarInstance|AddressBook|null $collection = null): array
     {
-        return [
-            SharingService::READ => __('Read only'),
-            SharingService::READ_WRITE => __('Read and write'),
-        ];
+        $options = [SharingService::READ => __('Read only')];
+
+        // A holiday calendar's events are written by the server only.
+        if (! $collection instanceof CalendarInstance || ! HolidayCalendar::query()->where('calendar_id', $collection->calendarid)->exists()) {
+            $options[SharingService::READ_WRITE] = __('Read and write');
+        }
+
+        return $options;
     }
 
     /**

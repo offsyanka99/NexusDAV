@@ -3,14 +3,16 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\Settings;
+use App\Models\ScheduledTaskRun;
 use App\Models\User;
 use App\Services\AppPasswordService;
 use App\Services\Dav\SyncHistoryPruner;
+use App\Services\Scheduling\ScheduledTaskRunner;
+use App\Services\Scheduling\Tasks\PruneSyncHistoryTask;
 use App\Services\SettingsService;
 use App\Services\UserService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -42,7 +44,6 @@ class SyncHistoryTest extends TestCase
 
         $this->ada = app(UserService::class)->create(['username' => 'ada', 'display_name' => 'Ada', 'email' => 'ada@example.com']);
         $this->password = app(AppPasswordService::class)->issue($this->ada, 'phone')['token'];
-        Cache::forget('nexusdav.sync_history.prune');
     }
 
     public function test_a_row_at_the_retention_boundary_is_kept_and_an_older_row_is_deleted(): void
@@ -132,15 +133,20 @@ class SyncHistoryTest extends TestCase
         $this->assertStringNotContainsString('b.vcf', $body);
     }
 
-    public function test_a_write_prunes_expired_history(): void
+    public function test_a_write_no_longer_prunes_and_the_daily_task_prunes_every_batch(): void
     {
+        config(['nexusdav.sync_history.prune_batch' => 2]);
         $this->makeCalendar();
-        $this->putEvents(['old']);
+        $this->putEvents(['a', 'b', 'c', 'old']);
         $kept = $this->syncToken($this->sync('/dav/calendars/ada/history/'));
-        $this->backdate('calendarchanges', ['old.ics']);
-        Cache::forget('nexusdav.sync_history.prune');
+        $this->backdate('calendarchanges', ['a.ics', 'b.ics', 'c.ics', 'old.ics']);
 
+        // PR 74: a DAV write carries no pruning.
         $this->putEvents(['new']);
+        $this->assertSame(['a.ics', 'b.ics', 'c.ics', 'old.ics', 'new.ics'], $this->uris('calendarchanges'));
+
+        $run = app(ScheduledTaskRunner::class)->runNow(new PruneSyncHistoryTask, ScheduledTaskRun::TRIGGER_MANUAL);
+        $this->assertSame('4 sync history entries removed.', $run->summaryText());
 
         $this->assertSame(['new.ics'], $this->uris('calendarchanges'));
         $this->assertInvalidToken($this->sync('/dav/calendars/ada/history/', self::PREFIX.$this->calendarId().'-1'));
@@ -233,32 +239,14 @@ class SyncHistoryTest extends TestCase
         $this->assertSame(1, (int) DB::table('calendars')->where('id', $this->calendarId())->value('synctoken_min'));
     }
 
-    public function test_a_failing_prune_does_not_fail_the_client_write(): void
-    {
-        $this->makeCalendar();
-        $this->app->instance(SyncHistoryPruner::class, new class extends SyncHistoryPruner
-        {
-            protected function pruneTable(string $changes, string $collections, string $foreignKey): void
-            {
-                throw new \RuntimeException('simulated prune failure');
-            }
-        });
-
-        $this->putEvents(['kept']);
-
-        $this->assertSame(['kept.ics'], $this->uris('calendarchanges'));
-    }
-
     private function prune(): void
     {
-        Cache::forget('nexusdav.sync_history.prune');
-        app(SyncHistoryPruner::class)->afterWrite();
+        app(SyncHistoryPruner::class)->pruneBatch();
     }
 
     private function makeCalendar(): void
     {
         $this->dav('MKCALENDAR', '/dav/calendars/ada/history/')->assertCreated();
-        Cache::forget('nexusdav.sync_history.prune');
     }
 
     private function makeAddressBook(): void
@@ -266,7 +254,6 @@ class SyncHistoryTest extends TestCase
         $this->dav('MKCOL', '/dav/addressbooks/ada/history/', ['Content-Type' => 'application/xml'],
             '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>History</d:displayname></d:prop></d:set></d:mkcol>')
             ->assertCreated();
-        Cache::forget('nexusdav.sync_history.prune');
     }
 
     /**

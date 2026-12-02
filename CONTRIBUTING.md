@@ -98,6 +98,13 @@ Tags are `v<major>.<minor>.<patch>`, with an optional pre-release suffix such as
 - **Portal writes go through a store.** A portal page writes events, tasks, notes and contacts only through `CalendarItemStore` and `ContactStore`, and files through `FileStore` (`app/Services/Portal`), never into the DAV tables or the file home directly, so the lock, the ETag check, validation, sync tokens and WebDAV-Push are the same as for a DAV client. Every action looks its collection up again with `PortalCollections` from the signed-in user, whatever ids the browser sent; show refusals with `PortalPage::notifyFailure()`. Tests use `Tests\Support\PortalHelpers`, and a test for a new action includes a request for another user's collection, which must fail.
 - User-facing text in the admin panel and the user portal must use Laravel's translation helpers. Keep English and Russian entries in `lang/en.json` and `lang/ru.json`; the translation test rejects missing and unused keys.
 
+### Adding a scheduled task
+
+1. Add a class extending `App\Services\Scheduling\ScheduledTask` with a unique lower-case key (`clean-temporary-files`), a translated label and description, a default schedule (a five-field cron expression in the server time zone, at most hourly, a day of the month 1 to 28, or `''` for Off) and, if it needs more than 600 seconds, a `timeout()` below the queue's `retry_after` (900).
+2. `run()` does the work and returns `TaskOutcome::ok()` or `TaskOutcome::warning()` with an English key and counts only, for example `TaskOutcome::ok(':count file removed.|:count files removed.', ['count' => $n])`. Write the key as a literal: the translation test reads it from these calls. Never put a name, a path or a value in the summary or the log (AGENTS.md rule 5); an exception is recorded by its class only.
+3. List the class in `ScheduledTasks::TASKS`. Its schedule setting (`schedule_<key>`), the variable `NEXUSDAV_SCHEDULE_<KEY>` and the settings-file label come from the task; do not add them to `SettingsService::DEFINITIONS`.
+4. Test it with `ScheduledTaskRunner::runNow()`; tests can add a task with `ScheduledTasks::register()` (the base `TestCase` removes it afterwards).
+
 ### Translations
 
 The admin panel and the user portal are translated; DAV responses, `/health`, the container log and the reasons stored for Diagnostics stay in English.

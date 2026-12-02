@@ -107,7 +107,8 @@ One card, shown only while Files is on (like the cards of other services that ar
 - **Total size**, **Files** (the number of files) and **Users with files** come from the last count. Until one has run they show `Not counted yet` and `—`.
 - **Free space** is read from the volume on every load (`free of total`, one system call). It includes whatever else is on that volume, such as the database.
 - A line under the numbers says when the count ran and how long it took, or tells the admin to click **Refresh**.
-- **Refresh** asks for confirmation ("this walks every user's files and reads the disk, up to 30 seconds"), then counts. It shows a notification with the result and the card shows the new numbers.
+- **Refresh** asks for confirmation. While the queue worker runs (Version 2), the count is queued (`CountFileStorage`, one at a time): the card says `Counting…`, refreshes itself every five seconds and shows the new numbers when they are in. A count no worker starts within 20 seconds is made by the card itself. Without a worker it counts in the request as before ("up to 30 seconds") and shows a notification with the result. The weekly **Count file storage** scheduled task counts too.
+- **Free space low** (Version 2): below twice **Keep this much free space**, a red line says uploads and imports are refused below that amount.
 - A count has a time budget of 30 seconds, so a very large library cannot hold a worker. When it runs out, the total reads `At least X`, the line says it stopped early (in warning colour) and a notification says so. Count again when the server is quiet.
 - Two counts do not run at once: a second **Refresh** while one runs says so and changes nothing.
 - The result is kept in the cache until the next count, so it survives a reload but not a new container. It is not updated by uploads and deletes: it can be older than the files.
@@ -123,9 +124,14 @@ One card that stays quiet when everything is fine.
   - failed logins in the last 24 hours (admin panel and DAV together);
   - DAV errors in the last 24 hours: rejected DAV logins (401) and other 4xx and 5xx answers, as on the Diagnostics page. A rejected DAV login therefore appears in both lines;
   - while WebDAV-Push is on and the queue worker is not running (stale for five minutes, or never seen): `WebDAV-Push is on, but the queue worker is not running. Push messages wait until it starts.` (0.5.0);
+  - a scheduled task whose last run failed: `N scheduled tasks failed their last run`, linking to **Scheduled tasks** (Version 2);
   - when the database check fails, the card shows only `The database is unavailable` in red, because the other counts cannot be read.
 - Show counts, not details. Names, IP addresses and reasons stay on Diagnostics.
 - The 24-hour window is fixed in Version 1.
+
+### 6. Scheduled tasks (Version 2)
+
+Shown when the server has scheduled tasks. **Next run**: the task due next and when, in the server time zone. Then each task's last result as a badge (Never run, Waiting for the worker, Running, OK, Warning, Failed, Skipped), linking to the **Scheduled tasks** page. While the queue worker is not running it says that the tasks run only with the worker, or from a host cron with `nexusdav:schedule-run --due`. See [admin-scheduled-tasks.md](admin-scheduled-tasks.md).
 
 ## What is not on the Dashboard in Version 1
 

@@ -56,6 +56,9 @@ Above the fields, a **User** section shows:
 Below the form are four tables.
 
 #### Calendars
+
+A holiday calendar (made in the user portal) shows "Holidays: <place>" under its name, and its Share dialog offers read only.
+
 Table columns:
 - URI (example: `holidays-ca`)
 - Name (example: `Canadian Holidays`)

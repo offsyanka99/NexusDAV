@@ -45,6 +45,7 @@ class AdminAccessDeniedTest extends TestCase
 
     public function test_with_the_portal_off_the_page_offers_sign_out_and_it_works(): void
     {
+        app(SettingsService::class)->save(['portal' => false]);
         $this->actingAs(User::factory()->create());
 
         $this->get('/admin')

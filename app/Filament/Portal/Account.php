@@ -2,10 +2,10 @@
 
 namespace App\Filament\Portal;
 
-use App\Models\DiagnosticEvent;
 use App\Models\User;
 use App\Portal\PortalPage;
-use App\Services\AuthThrottle;
+use App\Portal\PortalTime;
+use App\Services\Portal\CurrentPassword;
 use App\Services\Portal\PortalLog;
 use App\Services\UserService;
 use App\Support\PanelErrorTranslator;
@@ -24,7 +24,6 @@ use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use InvalidArgumentException;
 use SensitiveParameter;
 
@@ -56,6 +55,8 @@ class Account extends PortalPage
         $this->form->fill([
             'timezone' => $user->timezone,
             'show_week_numbers' => $user->show_week_numbers,
+            'work_hours_start' => PortalTime::workHours($user)[0],
+            'work_hours_end' => PortalTime::workHours($user)[1],
         ]);
     }
 
@@ -78,6 +79,19 @@ class Account extends PortalPage
                         Toggle::make('show_week_numbers')
                             ->label(__('Show week numbers'))
                             ->helperText(__('ISO week numbers in the calendar.')),
+                        Select::make('work_hours_start')
+                            ->label(__('Working hours start'))
+                            ->options(fn (): array => $this->hours(0, 23))
+                            ->required()
+                            ->selectablePlaceholder(false)
+                            ->lt('work_hours_end'),
+                        Select::make('work_hours_end')
+                            ->label(__('Working hours end'))
+                            ->options(fn (): array => $this->hours(1, 24))
+                            ->required()
+                            ->selectablePlaceholder(false)
+                            ->gt('work_hours_start')
+                            ->helperText(__('The calendar shades the hours outside working hours, and weekends.')),
                     ]),
             ])
             ->statePath('data');
@@ -105,10 +119,14 @@ class Account extends PortalPage
         $state = $this->form->getState();
         $user = $this->user();
         $timezone = $state['timezone'] ?? null;
+        $start = (int) ($state['work_hours_start'] ?? 9);
+        $end = (int) ($state['work_hours_end'] ?? 17);
 
         $user->forceFill([
             'timezone' => is_string($timezone) && in_array($timezone, timezone_identifiers_list(), true) ? $timezone : null,
             'show_week_numbers' => (bool) ($state['show_week_numbers'] ?? false),
+            'work_hours_start' => $start === 9 && $end === 17 ? null : $start,
+            'work_hours_end' => $start === 9 && $end === 17 ? null : $end,
         ])->save();
 
         PortalLog::info('Portal account settings saved', ['username' => $user->username]);
@@ -207,20 +225,19 @@ class Account extends PortalPage
      */
     private function currentPasswordMatches(#[SensitiveParameter] string $password): bool
     {
-        $user = $this->user();
-        $throttle = app(AuthThrottle::class);
+        return app(CurrentPassword::class)->matches($this->user(), $password);
+    }
 
-        if ($throttle->tooMany(DiagnosticEvent::SOURCE_PORTAL, $user->username)) {
-            return false;
-        }
+    /**
+     * @return array<int, string>
+     */
+    private function hours(int $from, int $to): array
+    {
+        $twelve = config('nexusdav.time_format') === '12';
 
-        if (Hash::check($password, $user->getAuthPassword())) {
-            return true;
-        }
-
-        $throttle->hit(DiagnosticEvent::SOURCE_PORTAL, $user->username);
-
-        return false;
+        return collect(range($from, $to))->mapWithKeys(fn (int $hour): array => [$hour => $twelve
+            ? (($hour % 12 ?: 12).':00 '.($hour % 24 < 12 ? 'AM' : 'PM'))
+            : sprintf('%02d:00', $hour)])->all();
     }
 
     private function user(): User

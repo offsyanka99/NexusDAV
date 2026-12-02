@@ -266,6 +266,40 @@ class PortalCalendarStoreTest extends TestCase
         $this->assertInstanceOf(ChangedElsewhere::class, $stale->refused()[0]['error']);
     }
 
+    public function test_deleting_many_is_all_or_nothing_in_one_transaction_with_one_push(): void
+    {
+        $subscription = $this->subscribe(self::CALENDAR, 'ada', $this->token);
+        $calendar = $this->calendarId($this->ada);
+        $reader = app(CalendarItemReader::class);
+
+        foreach (['a', 'b', 'c'] as $uid) {
+            $this->store()->create($this->ada, $calendar, $uid.'.ics', $this->event($uid, 'Item '.$uid));
+        }
+
+        $items = fn (array $uris): array => array_map(fn (string $uri): array => ['uri' => $uri, 'etag' => $reader->get($this->ada, $calendar, $uri)->etag], $uris);
+        $stale = $items(['a.ics', 'b.ics', 'c.ics']);
+        $this->store()->update($this->ada, $calendar, 'b.ics', $this->event('b', 'Changed on a phone'), $stale[1]['etag']);
+        DB::table('push_outbox')->delete();
+        Queue::fake();
+
+        // One stale ETag, one missing object: nothing at all is deleted.
+        try {
+            $this->store()->deleteMany($this->ada, $calendar, $stale);
+            $this->fail('A changed object must stop the delete.');
+        } catch (ChangedElsewhere) {
+        }
+
+        $this->assertThrows(fn () => $this->store()->deleteMany($this->ada, $calendar, [...$items(['a.ics']), ['uri' => 'missing.ics', 'etag' => '"x"']]), NotFound::class);
+        $this->assertSame(3, DB::table('calendarobjects')->where('calendarid', $calendar)->count());
+        $this->assertSame(0, DB::table('push_outbox')->count());
+
+        $this->store()->deleteMany($this->ada, $calendar, $items(['a.ics', 'b.ics', 'b.ics']));
+        $this->assertSame(['c.ics'], DB::table('calendarobjects')->where('calendarid', $calendar)->pluck('uri')->all());
+        $this->assertSame(['c.ics'], DB::table('item_index')->where('calendar_id', $calendar)->pluck('uri')->all());
+        $this->assertSame(1, DB::table('push_outbox')->where('topic', $subscription->topic)->count());
+        Queue::assertPushed(SendPushMessages::class, 1);
+    }
+
     public function test_a_batch_never_writes_over_a_stored_uri_and_refuses_a_series_without_instances(): void
     {
         $calendar = $this->calendarId($this->ada);

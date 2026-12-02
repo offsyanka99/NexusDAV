@@ -9,6 +9,9 @@ use App\Filament\Portal\Files;
 use App\Filament\Portal\Notes;
 use App\Filament\Portal\Tasks;
 use App\Models\User;
+use App\Portal\Cards\OverdueTasksCard;
+use App\Portal\Cards\StorageCard;
+use App\Portal\Cards\UpcomingEventsCard;
 use App\Portal\PortalApps;
 use App\Portal\PortalPage;
 use App\Portal\PortalState;
@@ -46,12 +49,12 @@ class PortalShellTest extends TestCase
     {
         $apps = app(PortalApps::class)->all();
 
-        $this->assertSame(['dashboard', 'calendar', 'tasks', 'notes', 'contacts', 'files'], array_map(fn ($app) => $app->id(), $apps));
+        $this->assertSame(['dashboard', 'calendar', 'contacts', 'tasks', 'notes', 'files'], array_map(fn ($app) => $app->id(), $apps));
         $this->assertSame(
-            [[], ['caldav'], ['caldav', 'tasks'], ['caldav', 'notes'], ['carddav'], ['files']],
+            [[], ['caldav'], ['carddav'], ['caldav', 'tasks'], ['caldav', 'notes'], ['files']],
             array_map(fn ($app) => $app->switches(), $apps),
         );
-        $this->assertSame([Dashboard::class, Calendar::class, Tasks::class, Notes::class, Contacts::class, Files::class], app(PortalApps::class)->pages());
+        $this->assertSame([Dashboard::class, Calendar::class, Contacts::class, Tasks::class, Notes::class, Files::class], app(PortalApps::class)->pages());
     }
 
     public function test_the_navigation_shows_every_visible_app_in_order(): void
@@ -60,12 +63,16 @@ class PortalShellTest extends TestCase
 
         $this->get('/')
             ->assertOk()
-            ->assertSeeInOrder(['Dashboard', 'Calendar', 'Tasks', 'Notes', 'Contacts', 'Files'])
+            ->assertSeeInOrder(['Dashboard', 'Calendar', 'Contacts', 'Tasks', 'Notes', 'Files'])
             ->assertSee('fi-theme-switcher', false);
 
-        foreach (['/calendar', '/tasks', '/notes', '/contacts', '/files'] as $page) {
-            $this->get($page)->assertOk()->assertSee('This part of the portal is not ready yet.');
-        }
+        $this->get('/calendar')->assertOk()->assertSee('My calendars');
+
+        $this->get('/tasks')->assertOk()->assertSee('No task lists');
+
+        $this->get('/notes')->assertOk()->assertSee('No notebooks');
+        $this->get('/contacts')->assertOk()->assertSee('My address books');
+        $this->get('/files')->assertOk()->assertSee('My files');
     }
 
     /**
@@ -104,7 +111,7 @@ class PortalShellTest extends TestCase
 
         $this->get('/calendar')->assertOk();
         $this->get('/notes')->assertOk();
-        $this->assertSame(['Dashboard', 'Calendar', 'Notes', 'Contacts', 'Files'], $this->navigationLabels());
+        $this->assertSame(['Dashboard', 'Calendar', 'Contacts', 'Notes', 'Files'], $this->navigationLabels());
     }
 
     public function test_a_new_app_needs_only_its_registry_class_and_its_pages(): void
@@ -113,13 +120,12 @@ class PortalShellTest extends TestCase
         $this->registerPageRoutes(PortalTestPage::class);
         $this->actingAs(User::factory()->create());
 
-        $this->assertSame(['Dashboard', 'Calendar', 'Tasks', 'Test app', 'Notes', 'Contacts', 'Files'], $this->navigationLabels());
+        $this->assertSame(['Dashboard', 'Calendar', 'Contacts', 'Tasks', 'Test app', 'Notes', 'Files'], $this->navigationLabels());
         $this->get('/test-app')->assertOk()->assertSee('Test app page');
         // Cards load lazily: the Dashboard holds the card's component.
         $this->get('/')->assertOk()->assertSee('tests.support.portal-test-card');
         Livewire::test(PortalTestCard::class)->assertSee('Test card')->assertSee('Test card body')->assertSee('/test-app');
-        $this->assertSame([PortalTestCard::class], app(PortalApps::class)->cards());
-
+        $this->assertSame([UpcomingEventsCard::class, OverdueTasksCard::class, PortalTestCard::class, StorageCard::class], app(PortalApps::class)->cards());
     }
 
     public function test_a_new_app_follows_its_switches(): void
@@ -133,15 +139,21 @@ class PortalShellTest extends TestCase
         $this->get('/')->assertOk()->assertDontSee('tests.support.portal-test-card');
         $this->assertNotContains('Test app', $this->navigationLabels());
         $this->assertFalse(PortalTestCard::canView());
-        $this->assertSame([], app(PortalApps::class)->cards());
+        $this->assertSame([UpcomingEventsCard::class, OverdueTasksCard::class], app(PortalApps::class)->cards());
     }
 
-    public function test_the_dashboard_shows_the_welcome_line_without_cards(): void
+    public function test_the_dashboard_shows_the_welcome_line_and_the_cards_of_the_visible_apps(): void
     {
         $this->actingAs(User::factory()->create(['display_name' => 'Ada']));
 
-        $this->assertSame([], app(PortalApps::class)->cards());
+        $this->assertSame([UpcomingEventsCard::class, OverdueTasksCard::class, StorageCard::class], app(PortalApps::class)->cards());
         $this->get('/')->assertOk()->assertSee('Welcome, Ada.');
+
+        app(SettingsService::class)->save(['caldav' => false]);
+        $this->assertSame([StorageCard::class], app(PortalApps::class)->cards());
+
+        app(SettingsService::class)->save(['files' => false]);
+        $this->assertSame([], app(PortalApps::class)->cards());
     }
 
     public function test_portal_times_follow_the_user_zone_the_time_format_and_the_week_start(): void

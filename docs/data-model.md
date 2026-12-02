@@ -26,7 +26,8 @@ Decisions:
 | quota_bytes | bigint | nullable, 0 or null = unlimited |
 | collections_provisioned | boolean | default false. Set when the default calendar and address book are inserted. A later prepare does not insert those URIs again |
 | show_week_numbers | boolean | default false. The user's Show week numbers setting in the portal (Version 2) |
-| portal_state | json | nullable. Per-user UI state of the portal, one object of keys named by the app such as `calendar.view` (`App\Portal\PortalState`, at most 64 KB). A write re-reads the row under a lock and changes one key, so two requests do not drop each other's keys. Settings with a meaning get their own column instead |
+| work_hours_start, work_hours_end | tinyint, nullable | The user's working hours in the portal calendar (0–23 and 1–24). Null: the default, 9 to 17 |
+| portal_state | json | nullable. Per-user UI state of the portal, one object of keys named by the app (`App\Portal\PortalState`, at most 64 KB). The Calendar app keeps `calendar.view` (`day`, `week`, `workweek` or `month`), `calendar.date` (`Y-m-d`) and `calendar.hidden` (the ids of the calendars whose checkbox is off). The Contacts app keeps `contacts.hidden` (the ids of the address books whose checkbox is off). A write re-reads the row under a lock and changes one key, so two requests do not drop each other's keys. Settings with a meaning get their own column instead |
 | created_at | timestamp | |
 | updated_at | timestamp | |
 
@@ -68,6 +69,22 @@ Values saved on the admin panel's Settings and Configuration pages. Boot setting
 | value | text | JSON |
 | created_at | timestamp | |
 | updated_at | timestamp | |
+
+### scheduled_task_runs
+
+One run of a scheduled task (Version 2, PR 71). The last 30 rows of each task are kept; a factory reset empties the table.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| task | string(64) | The task's key, for example `holidays-refresh`. Index with `id` |
+| trigger | string(16) | `scheduled`, `catch-up`, `manual` (Run now or `nexusdav:schedule-run --task`) or `start-up` |
+| status | string(16) | `queued`, `running`, `ok`, `warning`, `failed` or `skipped` (another run of the task still held its lock) |
+| summary | string(255) | nullable. An English translation key (counts only), one of the runner's reason codes, or the exception's class for a failure. Never a name, path or value |
+| summary_parameters | json | nullable. The key's parameters (counts) |
+| queued_at | timestamp | When the run was queued or started by hand. A task is due when its latest scheduled time is after this |
+| started_at, finished_at | timestamp | nullable |
+| duration_ms | int | nullable |
 
 ### diagnostic_events
 
@@ -129,7 +146,7 @@ One row per WebDAV-Push registration: a push resource on one DAV path ([WebDAV-P
 | last_success_at, last_failure_at, last_failure | timestamp, timestamp, string(255) | delivery results (PR 37) |
 | created_at, updated_at | timestamp | |
 
-Revoking or deleting the app password, disabling or deleting the user, and removing the share the path came through delete the rows. Expired rows, and retired rows older than an hour, are pruned when push messages are sent and when the user registers.
+Revoking or deleting the app password, disabling or deleting the user, and removing the share the path came through delete the rows. Expired rows, and retired rows older than an hour, are deleted by the daily **Remove expired push subscriptions** scheduled task (Version 2); a user's expired rows also go when the user registers.
 
 ### push_outbox
 
@@ -173,6 +190,24 @@ The user portal's list and search index (Version 2, Decision 9 of the Version 2 
 | etag | string(64) | the ETag of the object the row was built from (as in `calendarobjects` and `cards`) |
 | indexer_version | smallint | `ItemIndexer::VERSION`; 0 for an object that could not be parsed (kept by its URI and retried) |
 
+### holiday_calendars
+
+The holiday settings of a calendar whose events the server makes from the [Yasumi](https://www.yasumi.dev) library (PR 51 of the Version 2 plan, the server part of PR 41). The calendar itself is a normal `calendars` row with its owner's `calendarinstances` row, offering `VEVENT` only; its events are `calendarobjects` written through the calendar backend, so they move the sync token, reach WebDAV-Push and are in `item_index` like a client's write. Clients and the user portal can read them but not change them. Until PR 55, no page creates one.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| calendar_id | bigint | unique, FK to `calendars.id`, deleted with the calendar |
+| region | string(16) | ISO 3166 code: a country (`CA`) or a region (`CA-ON`) |
+| locale | string(16) | the language of the names, a Yasumi locale such as `fr_CA` |
+| types | text | JSON list of the holiday types it holds, as Yasumi names them: `official`, `observance`, `season`, `bank`, `other` |
+| from_year, to_year | smallint | the years it holds; a refresh moves `to_year` to three years ahead and keeps the past |
+| data_version | string(64) | the Yasumi version and the generator version that made the events |
+| refreshed_at | timestamp | nullable, the last refresh |
+| created_at, updated_at | timestamp | `created_at` is also each event's `DTSTAMP` |
+
+Each holiday is one all-day event. Its UID is `holiday-<calendar id>-<year>-<holiday key>@nexusdav` (the key in lower case, other characters as `-`, at most 60 characters), and its object URI is the UID with `.ics`. The UID stays the same when the region or the language changes, so a refresh writes only the events that differ.
+
 ## sabre/dav storage tables
 
 Laravel migrations create these tables. sabre/dav 4.7.1 only ships SQL examples and creates nothing itself. The standard PDO backends read and write them through Laravel's PDO connection.
@@ -200,7 +235,7 @@ Column types follow sabre's SQLite and PostgreSQL scripts for the installed 4.7.
 
 - `calendardata`, `carddata` and `propertystorage.value` are `blob` on SQLite and `bytea` on PostgreSQL. PDO may return `bytea` as a stream or a `\x` hex literal. The backends turn that back into the original string before a client reads it.
 - `calendars.components` is `varchar(255)`. sabre's PostgreSQL script uses `varchar(21)`, which cannot store `VEVENT,VTODO,VJOURNAL`.
-- `calendarchanges` and `addressbookchanges` have `created_at`, filled by the database when sabre inserts the row. `calendars.synctoken_min` and `addressbooks.synctoken_min` are the oldest token number that collection can still answer: one past the newest change number that was deleted. Rows older than the sync-history setting are deleted on a later DAV write, at most once an hour, and a token below that number gets `valid-sync-token`.
+- `calendarchanges` and `addressbookchanges` have `created_at`, filled by the database when sabre inserts the row. `calendars.synctoken_min` and `addressbooks.synctoken_min` are the oldest token number that collection can still answer: one past the newest change number that was deleted. Rows older than the sync-history setting are deleted by the daily **Remove old sync history** scheduled task, in batches (Version 2; before, on a later DAV write), and a token below that number gets `valid-sync-token`.
 - Unix-time columns are `bigint` on PostgreSQL: `calendarobjects.firstoccurence`, `lastoccurence` and `lastmodified`, `lastmodified` on `cards`, `calendarsubscriptions` and `schedulingobjects`, and `locks.created`. sabre's script uses 32-bit `integer`, which rejects any event after 19 January 2038. SQLite integers are already 64-bit. `locks.owner` is `text` on PostgreSQL, because sabre stores the client's LOCK owner element as sent.
 - `calendarinstances` is unique on (`calendarid`, `share_href`) on both engines: one share per sharee and calendar. sabre's PostgreSQL script has (`principaluri`, `share_href`) instead, which allowed one share per person on the whole server; a migration replaced it.
 - Child rows have foreign keys. Deleting a calendar deletes its instances, objects and changes. Deleting an address book deletes its cards, changes and shares. A principal is stored as a URI string, so those rows are not a foreign key. `DavDataCleaner` deletes them when the user is deleted, including locks and property storage under `principals/{username}`, `calendars/{username}` and `addressbooks/{username}`.
@@ -224,6 +259,7 @@ principals 1—— * addressbookinstances (principaluri, the sharee)
 calendars 1—— * calendarinstances
 calendars 1—— * calendarobjects
 calendars 1—— * calendarchanges
+calendars 1—— 0..1 holiday_calendars
 addressbooks 1—— * cards
 addressbooks 1—— * addressbookchanges
 addressbooks 1—— * addressbookinstances

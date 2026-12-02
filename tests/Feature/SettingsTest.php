@@ -315,7 +315,7 @@ class SettingsTest extends TestCase
 
     public function test_session_settings_apply_and_secure_cookies_follow_an_https_app_url(): void
     {
-        app(SettingsService::class)->save(['session_lifetime' => 30]);
+        app(SettingsService::class)->save(['portal' => false, 'session_lifetime' => 30]);
         $this->assertSame(30, config('session.lifetime'));
 
         $saved = [getenv('APP_URL'), $_ENV['APP_URL'] ?? null, $_SERVER['APP_URL'] ?? null];
@@ -352,11 +352,10 @@ class SettingsTest extends TestCase
     public function test_the_retention_setting_decides_what_is_pruned(): void
     {
         app(SettingsService::class)->save(['diagnostics_retention_days' => 7]);
-        Cache::forget('nexusdav.diagnostic_events.prune');
         $this->plant('old', now()->subDays(8));
         $this->plant('recent', now()->subDays(6));
 
-        app(DiagnosticEventWriter::class)->recordAuthFailure(DiagnosticEvent::SOURCE_DAV, '192.0.2.1', 'new', null, 'PROPFIND', '/dav/', 401, 'unknown user');
+        app(DiagnosticEventWriter::class)->pruneExpired();
 
         $this->assertSame(0, DiagnosticEvent::query()->where('username', 'old')->count());
         $this->assertSame(1, DiagnosticEvent::query()->where('username', 'recent')->count());

@@ -3,10 +3,21 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Calendar extends Model
 {
     public $timestamps = false;
 
     protected $table = 'calendars';
+
+    /**
+     * The holiday settings, when the server makes this calendar's events.
+     *
+     * @return HasOne<HolidayCalendar, $this>
+     */
+    public function holiday(): HasOne
+    {
+        return $this->hasOne(HolidayCalendar::class, 'calendar_id');
+    }
 }

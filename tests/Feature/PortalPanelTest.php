@@ -36,9 +36,22 @@ class PortalPanelTest extends TestCase
         config(['nexusdav.env_set' => []]);
     }
 
+    public function test_the_portal_is_on_by_default_and_a_saved_off_stays_off(): void
+    {
+        // 2.0.0: a fresh install, or an upgrade that never saved the switch.
+        $this->assertTrue(app(SettingsService::class)->get('portal'));
+        $this->assertFalse(app(SettingsService::class)->isSaved('portal'));
+        $this->get('/')->assertRedirect('/login');
+
+        // An install whose Settings page was saved with the portal off in 1.x.
+        app(SettingsService::class)->save(['portal' => false]);
+        $this->assertFalse(app(SettingsService::class)->get('portal'));
+        $this->get('/')->assertRedirect('/admin');
+    }
+
     public function test_switch_off_redirects_every_portal_url_to_the_admin_panel(): void
     {
-        $this->assertFalse(app(SettingsService::class)->get('portal'));
+        app(SettingsService::class)->save(['portal' => false]);
 
         foreach ($this->portalGetUris() as $uri) {
             $this->get($uri)->assertRedirect('/admin');
@@ -53,6 +66,7 @@ class PortalPanelTest extends TestCase
 
     public function test_switch_off_leaves_the_admin_panel_as_in_1_6_0(): void
     {
+        app(SettingsService::class)->save(['portal' => false]);
         $this->get('/admin')->assertRedirect('/admin/login');
         $this->get('/admin/login')->assertOk()->assertSee('Email');
 
@@ -65,6 +79,7 @@ class PortalPanelTest extends TestCase
 
     public function test_switch_off_refuses_the_portal_sign_in(): void
     {
+        app(SettingsService::class)->save(['portal' => false]);
         Filament::setCurrentPanel(Filament::getPanel('portal'));
         $user = User::factory()->create(['email' => 'ada@example.com', 'password' => 'secret-password']);
 
@@ -165,6 +180,7 @@ class PortalPanelTest extends TestCase
     {
         $admin = User::factory()->create(['is_admin' => true]);
         $user = User::factory()->create();
+        app(SettingsService::class)->save(['portal' => false]);
 
         $this->actingAs($admin);
         $this->get('/admin')->assertOk()->assertDontSee('User portal');
@@ -231,7 +247,8 @@ class PortalPanelTest extends TestCase
         $transfer = app(SettingsTransfer::class);
         $settings = $transfer->export()['settings'];
 
-        $this->assertTrue($settings['portal']);
+        // On is the default since 2.0.0, so the file says "use the default".
+        $this->assertNull($settings['portal']);
         $this->assertSame('debug', $settings['portal_log_level']);
         $this->assertSame(600, $settings['portal_session_lifetime']);
         $this->assertSame('User portal', $transfer->label('portal'));
@@ -265,6 +282,7 @@ class PortalPanelTest extends TestCase
         $user = User::factory()->create();
         $disabled = User::factory()->create(['is_active' => false]);
         $noPassword = User::factory()->create(['password' => null]);
+        app(SettingsService::class)->save(['portal' => false]);
 
         $this->get('/admin/users/'.$user->getKey().'/edit')
             ->assertOk()

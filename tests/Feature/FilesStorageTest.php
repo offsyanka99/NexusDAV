@@ -150,7 +150,7 @@ class FilesStorageTest extends TestCase
             ->assertSee('Files storage')
             ->assertSee('Not counted yet')
             ->assertSee('Free space')
-            ->assertSee('The files are counted when you click Refresh.')
+            ->assertSee('The files are counted when you click Refresh, and every week')
             ->assertSee('Refresh');
 
         $this->get('/admin')->assertOk()->assertSee('Not counted yet');

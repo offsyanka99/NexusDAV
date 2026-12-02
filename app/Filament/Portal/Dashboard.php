@@ -33,7 +33,7 @@ class Dashboard extends PortalPage
 
                     return __('Welcome, :name.', ['name' => $user instanceof User ? $user->getFilamentName() : '']);
                 }),
-                Grid::make(['default' => 1, 'lg' => 2])
+                Grid::make(['default' => 1, 'lg' => 2, 'xl' => 3])
                     ->schema(fn (): array => $this->getWidgetsSchemaComponents(app(PortalApps::class)->cards())),
             ]);
     }

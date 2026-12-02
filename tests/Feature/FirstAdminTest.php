@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Principal;
+use App\Models\ScheduledTaskRun;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,9 @@ class FirstAdminTest extends TestCase
 
         $admin = User::query()->sole();
         $before = $admin->getAttributes();
+
+        // The start removes what interrupted work left behind (PR 73).
+        $this->assertSame('start-up', ScheduledTaskRun::query()->where('task', 'clean-temporary-files')->value('trigger'));
 
         $this->assertSame('adminusertag', $admin->username);
         $this->assertSame('Admin.User+tag', $admin->display_name);

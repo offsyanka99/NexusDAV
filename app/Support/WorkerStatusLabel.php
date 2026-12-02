@@ -9,8 +9,8 @@ use Filament\Support\Icons\Heroicon;
 /**
  * The queue worker's state as the panel shows it: on the Dashboard
  * (Services, Needs attention), on Diagnostics and next to the WebDAV-Push
- * switch. Not running is a warning only while push is on, because nothing
- * else needs the worker.
+ * switch. Not running is a warning here only while push is on; the
+ * Scheduled tasks card warns about it for the scheduled tasks.
  */
 final class WorkerStatusLabel
 {

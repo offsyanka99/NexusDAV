@@ -7,7 +7,6 @@ use App\Models\DiagnosticEvent;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Events\Failed;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -140,8 +139,6 @@ final class DiagnosticEventWriter
         string $reason,
         string $summaryReason,
     ): ?array {
-        $this->pruneExpired();
-
         $source = $this->clip($source, 16);
         $ip = $this->clip($ip, 45);
         $username = $this->clip($username, 255);
@@ -207,17 +204,15 @@ final class DiagnosticEventWriter
             ->count() >= $limit;
     }
 
-    private function pruneExpired(): void
+    /**
+     * Deletes the rows older than the retention setting and returns how
+     * many. Run daily by the prune-diagnostics scheduled task (PR 74).
+     */
+    public function pruneExpired(): int
     {
-        $interval = (int) config('nexusdav.diagnostics.prune_interval_seconds', 3600);
+        $days = max(1, (int) config('nexusdav.diagnostics.retention_days', 30));
 
-        if (! Cache::add('nexusdav.diagnostic_events.prune', 1, $interval)) {
-            return;
-        }
-
-        $days = (int) config('nexusdav.diagnostics.retention_days', 30);
-
-        DiagnosticEvent::query()
+        return DiagnosticEvent::query()
             ->where('occurred_at', '<', now()->subDays($days))
             ->delete();
     }

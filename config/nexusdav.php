@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\AuthThrottle;
+use App\Services\Scheduling\ScheduledTasks;
 use App\Services\SettingsService;
 
 /*
@@ -116,12 +117,16 @@ return [
     | Each user's file home is a directory under path, created on first use.
     | The image sets /data/files on the data volume; it is not a panel setting.
     | max_upload_mb limits one upload to /dav/files/ (Settings page).
+    | min_free_mb is the free space a file write or an import must leave on
+    | the volume; below it the write answers 507. 0 turns the check off.
     |
     */
 
     'files' => [
         'path' => env('NEXUSDAV_FILES_PATH', storage_path('app/files')),
         'max_upload_mb' => env('NEXUSDAV_FILES_MAX_UPLOAD_MB', 128),
+
+        'min_free_mb' => env('NEXUSDAV_FILES_MIN_FREE_MB', 1024),
     ],
 
     /*
@@ -157,7 +162,6 @@ return [
 
     'diagnostics' => [
         'retention_days' => env('NEXUSDAV_DIAGNOSTICS_RETENTION_DAYS', 30),
-        'prune_interval_seconds' => 3600,
         'collapse_seconds' => 60,
         'max_rows_per_address' => 10,
     ],
@@ -181,7 +185,7 @@ return [
     | User portal
     |--------------------------------------------------------------------------
     |
-    | docs/design/user-portal.md. enabled is the Portal switch: off, every
+    | docs/design/user-portal.md. enabled is the Portal switch (on since 2.0.0): off, every
     | portal address redirects to /admin. log_level is the lowest level of
     | portal log lines. session_lifetime is the minutes without activity in
     | the portal before the user is signed out. Both panels share one session,
@@ -190,7 +194,7 @@ return [
     */
 
     'portal' => [
-        'enabled' => env('NEXUSDAV_PORTAL', false),
+        'enabled' => env('NEXUSDAV_PORTAL', true),
         'log_level' => env('NEXUSDAV_PORTAL_LOG_LEVEL', 'info'),
         'session_lifetime' => env('NEXUSDAV_PORTAL_SESSION_LIFETIME', 480),
     ],
@@ -214,15 +218,15 @@ return [
     | Sync history
     |--------------------------------------------------------------------------
     |
-    | Change rows for calendars and address books are deleted on a later DAV
-    | write, at most once per prune interval, one batch per table. A client
-    | whose token is older than the rows still kept is told to sync again.
+    | Change rows for calendars and address books older than the retention
+    | are deleted by the prune-sync-history scheduled task, in batches. A
+    | client whose token is older than the rows still kept is told to sync
+    | again.
     |
     */
 
     'sync_history' => [
         'retention_days' => env('NEXUSDAV_SYNC_HISTORY_DAYS', 90),
-        'prune_interval_seconds' => 3600,
         'prune_batch' => 1000,
     ],
 
@@ -238,13 +242,24 @@ return [
     */
 
     'env_set' => array_values(array_filter(
-        array_column(SettingsService::DEFINITIONS, 'env'),
+        array_column(SettingsService::definitions(), 'env'),
         static function (string $name): bool {
             $value = env($name);
 
             return $value !== null && $value !== '';
         },
     )),
+
+    /*
+    | The schedule of each scheduled task (PR 71): a five-field cron
+    | expression in the server time zone, or "off". The keys and variables
+    | (NEXUSDAV_SCHEDULE_<TASK>) are derived from App\Services\Scheduling\
+    | ScheduledTasks; the default is the task's own.
+    */
+    'schedules' => array_map(
+        static fn (array $definition): mixed => env($definition['env']),
+        ScheduledTasks::settingDefinitions(),
+    ),
 
     'settings_cache_store' => env('NEXUSDAV_SETTINGS_CACHE_STORE', 'file'),
 

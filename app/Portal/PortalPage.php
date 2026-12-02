@@ -6,8 +6,6 @@ use App\Services\Portal\PortalErrors;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Text;
-use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
 use Throwable;
 
@@ -89,15 +87,5 @@ abstract class PortalPage extends Page
     protected function notifyFailure(Throwable $exception): void
     {
         PortalErrors::send($exception);
-    }
-
-    /**
-     * The content of an app page that is not built yet.
-     */
-    protected function placeholder(Schema $schema): Schema
-    {
-        return $schema->components([
-            Text::make(__('This part of the portal is not ready yet. Until then, use a calendar, contacts or files app on your device.')),
-        ]);
     }
 }

@@ -3,7 +3,9 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\Diagnostics;
+use App\Filament\Pages\ScheduledTasks;
 use App\Services\DiagnosticsSummary;
+use App\Services\Scheduling\ScheduledTaskRunner;
 use App\Support\DatabaseHealth;
 use App\Support\WorkerStatusLabel;
 use Filament\Infolists\Components\TextEntry;
@@ -72,6 +74,18 @@ class AttentionWidget extends SchemaWidget
                 ->icon(Heroicon::ExclamationTriangle)
                 ->iconColor('warning')
                 ->url($diagnostics);
+        }
+
+        $failedTasks = app(ScheduledTaskRunner::class)->failedLastRuns();
+
+        if ($failedTasks > 0) {
+            $lines[] = TextEntry::make('scheduled_tasks')
+                ->label(__('Scheduled tasks'))
+                ->hiddenLabel()
+                ->state(trans_choice(':count scheduled task failed its last run|:count scheduled tasks failed their last run', $failedTasks, ['count' => Number::format($failedTasks)]))
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('danger')
+                ->url(ScheduledTasks::getUrl());
         }
 
         if ($lines === []) {

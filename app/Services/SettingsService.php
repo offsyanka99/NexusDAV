@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use App\Services\Scheduling\CronSchedule;
+use App\Services\Scheduling\ScheduledTasks;
 use App\Support\LocaleCatalog;
 use App\Support\PanelSessions;
 use Illuminate\Contracts\Cache\Repository;
@@ -27,6 +29,7 @@ final class SettingsService
 
     /**
      * `secret` keeps a setting out of the settings file (SettingsTransfer).
+     * The schedules of scheduled tasks are not listed here: see definitions().
      *
      * @var array<string, array{config: string, env: string, type: string, default?: mixed, min?: int, max?: int, options?: list<string>, secret?: bool}>
      */
@@ -52,16 +55,28 @@ final class SettingsService
         'rate_limit_per_address' => ['config' => 'nexusdav.rate_limit.max_attempts_per_address', 'env' => 'NEXUSDAV_RATE_LIMIT_PER_ADDRESS', 'type' => 'int', 'min' => 1, 'max' => 1000, 'default' => 20],
         'rate_limit_decay_seconds' => ['config' => 'nexusdav.rate_limit.decay_seconds', 'env' => 'NEXUSDAV_RATE_LIMIT_DECAY_SECONDS', 'type' => 'int', 'min' => 10, 'max' => 3600, 'default' => 60],
         'session_lifetime' => ['config' => 'nexusdav.admin.session_lifetime', 'env' => 'SESSION_LIFETIME', 'type' => 'int', 'min' => 5, 'max' => 10080, 'default' => 120],
-        'portal' => ['config' => 'nexusdav.portal.enabled', 'env' => 'NEXUSDAV_PORTAL', 'type' => 'bool', 'default' => false],
+        'portal' => ['config' => 'nexusdav.portal.enabled', 'env' => 'NEXUSDAV_PORTAL', 'type' => 'bool', 'default' => true],
         'portal_log_level' => ['config' => 'nexusdav.portal.log_level', 'env' => 'NEXUSDAV_PORTAL_LOG_LEVEL', 'type' => 'choice', 'options' => self::LOG_LEVELS, 'default' => 'info'],
         'portal_session_lifetime' => ['config' => 'nexusdav.portal.session_lifetime', 'env' => 'NEXUSDAV_PORTAL_SESSION_LIFETIME', 'type' => 'int', 'min' => 5, 'max' => 10080, 'default' => 480],
         'session_secure_cookie' => ['config' => 'session.secure', 'env' => 'SESSION_SECURE_COOKIE', 'type' => 'bool'],
         'diagnostics_retention_days' => ['config' => 'nexusdav.diagnostics.retention_days', 'env' => 'NEXUSDAV_DIAGNOSTICS_RETENTION_DAYS', 'type' => 'int', 'min' => 1, 'max' => 365, 'default' => 30],
+        'files_min_free_mb' => ['config' => 'nexusdav.files.min_free_mb', 'env' => 'NEXUSDAV_FILES_MIN_FREE_MB', 'type' => 'int', 'min' => 0, 'max' => 1048576, 'default' => 1024],
         'notification_seconds' => ['config' => 'nexusdav.notifications.seconds', 'env' => 'NEXUSDAV_NOTIFICATION_SECONDS', 'type' => 'int', 'min' => 0, 'max' => 300, 'default' => 6],
         'sync_history_days' => ['config' => 'nexusdav.sync_history.retention_days', 'env' => 'NEXUSDAV_SYNC_HISTORY_DAYS', 'type' => 'int', 'min' => 1, 'max' => 3650, 'default' => 90],
     ];
 
     private const CACHE_KEY = 'nexusdav.settings.v1';
+
+    /**
+     * DEFINITIONS and the schedule of each scheduled task (type `cron`),
+     * which is derived from the task (ScheduledTasks::settingDefinitions()).
+     *
+     * @return array<string, array{config: string, env: string, type: string, default?: mixed, min?: int, max?: int, options?: list<string>, secret?: bool}>
+     */
+    public static function definitions(): array
+    {
+        return self::DEFINITIONS + ScheduledTasks::settingDefinitions();
+    }
 
     /**
      * @var array<string, mixed>|null
@@ -110,11 +125,11 @@ final class SettingsService
         $writes = [];
 
         foreach ($values as $key => $raw) {
-            if (! isset(self::DEFINITIONS[$key]) || $this->isLocked($key)) {
+            if (! isset(self::definitions()[$key]) || $this->isLocked($key)) {
                 continue;
             }
 
-            $value = $this->normalize(self::DEFINITIONS[$key], $raw);
+            $value = $this->normalize(self::definitions()[$key], $raw);
 
             if ($value === null) {
                 throw new InvalidArgumentException('The value for '.$key.' is not valid.');
@@ -145,7 +160,7 @@ final class SettingsService
         $deletes = [];
 
         foreach ($values as $key => $raw) {
-            if (! isset(self::DEFINITIONS[$key]) || $this->isLocked($key)) {
+            if (! isset(self::definitions()[$key]) || $this->isLocked($key)) {
                 continue;
             }
 
@@ -155,7 +170,7 @@ final class SettingsService
                 continue;
             }
 
-            $value = $this->normalize(self::DEFINITIONS[$key], $raw);
+            $value = $this->normalize(self::definitions()[$key], $raw);
 
             if ($value === null) {
                 throw new InvalidArgumentException('The value for '.$key.' is not valid.');
@@ -214,7 +229,7 @@ final class SettingsService
     {
         $stored = $this->stored();
 
-        foreach (self::DEFINITIONS as $key => $definition) {
+        foreach (self::definitions() as $key => $definition) {
             $value = null;
 
             if (! $this->isLocked($key) && array_key_exists($key, $stored)) {
@@ -341,11 +356,13 @@ final class SettingsService
      */
     private function definition(string $key): array
     {
-        if (! isset(self::DEFINITIONS[$key])) {
+        $definitions = self::definitions();
+
+        if (! isset($definitions[$key])) {
             throw new InvalidArgumentException('Unknown setting '.$key.'.');
         }
 
-        return self::DEFINITIONS[$key];
+        return $definitions[$key];
     }
 
     /**
@@ -387,6 +404,9 @@ final class SettingsService
 
             case 'timezone':
                 return is_string($raw) && in_array($raw, timezone_identifiers_list(), true) ? $raw : null;
+
+            case 'cron':
+                return CronSchedule::normalize($raw);
 
             case 'locale':
                 $locale = is_string($raw) ? trim($raw) : '';

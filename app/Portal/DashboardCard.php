@@ -4,6 +4,7 @@ namespace App\Portal;
 
 use Filament\Widgets\Widget;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 
 /**
  * A card on the portal Dashboard. An app lists its cards in
@@ -29,6 +30,16 @@ abstract class DashboardCard extends Widget
     public function url(): ?string
     {
         return static::portalApp()?->homePage()::getUrl();
+    }
+
+    /**
+     * The card's empty state: an icon, a line, and a link when it helps.
+     *
+     * @param  array{url: string, label: string}|null  $link
+     */
+    protected static function emptyState(string $icon, string $text, ?array $link = null): Htmlable
+    {
+        return new HtmlString(view('filament.portal.cards.empty', ['icon' => $icon, 'text' => $text, 'link' => $link])->render());
     }
 
     public static function portalApp(): ?PortalApp

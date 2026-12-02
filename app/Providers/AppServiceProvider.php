@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Portal\Import\ManagesImports;
 use App\Portal\PortalApps;
 use App\Portal\PortalState;
 use App\Portal\PortalTime;
@@ -84,6 +85,14 @@ class AppServiceProvider extends ServiceProvider
         });
 
         PanelSetup::configureNotifications();
+
+        // The portal's Import ICS and Import VCF (PR 63) pass the file through
+        // Livewire's temporary uploads: up to the import limit, and long
+        // enough for a slow link.
+        config([
+            'livewire.temporary_file_upload.rules' => ['required', 'file', 'max:'.(int) floor(ManagesImports::importLimit() / 1024)],
+            'livewire.temporary_file_upload.max_upload_time' => 30,
+        ]);
 
         $this->configurePanelTime();
     }

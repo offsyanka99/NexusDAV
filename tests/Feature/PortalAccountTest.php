@@ -4,10 +4,14 @@ namespace Tests\Feature;
 
 use App\Filament\Portal\Account;
 use App\Filament\Portal\AppPasswords;
+use App\Filament\Portal\Calendar;
 use App\Models\AppPassword;
 use App\Models\User;
+use App\Portal\Calendar\CalendarGrid;
+use App\Portal\PortalTime;
 use App\Services\AppPasswordService;
 use App\Services\SettingsService;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Exceptions\ActionNotResolvableException;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -53,6 +57,39 @@ class PortalAccountTest extends TestCase
 
         $this->get('/account')->assertOk()->assertSee('Time zone')->assertSee('Show week numbers')->assertSee('Change password');
         $this->get('/app-passwords')->assertOk()->assertSee('Generate app password');
+    }
+
+    public function test_working_hours_default_to_9_to_17_and_are_saved_per_user(): void
+    {
+        $this->assertSame([9, 17], PortalTime::workHours($this->ada));
+
+        Livewire::test(Account::class)
+            ->assertFormSet(['work_hours_start' => 9, 'work_hours_end' => 17])
+            ->fillForm(['work_hours_start' => 7, 'work_hours_end' => 24])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame([7, 24], PortalTime::workHours($this->ada->refresh()));
+
+        Livewire::test(Account::class)->fillForm(['work_hours_start' => 12, 'work_hours_end' => 12])->call('save')->assertHasFormErrors(['work_hours_start', 'work_hours_end']);
+        $this->assertSame([7, 24], PortalTime::workHours($this->ada->refresh()));
+
+        // Back to the default stores nothing; another user is not affected.
+        Livewire::test(Account::class)->fillForm(['work_hours_start' => 9, 'work_hours_end' => 17])->call('save')->assertHasNoFormErrors();
+        $this->assertNull($this->ada->refresh()->work_hours_start);
+        $this->assertSame([9, 17], PortalTime::workHours(User::factory()->create()));
+    }
+
+    public function test_the_calendar_shades_the_hours_outside_the_users_working_hours(): void
+    {
+        $monday = CarbonImmutable::parse('2026-11-02', 'UTC');
+        $this->assertSame([[0, 9], [17, 24]], CalendarGrid::offHours($monday, 9, 17));
+        $this->assertSame([[17, 24]], CalendarGrid::offHours($monday, 0, 17));
+        $this->assertSame([[0, 9]], CalendarGrid::offHours($monday, 9, 24));
+        $this->assertSame([[0, 24]], CalendarGrid::offHours($monday->addDays(5), 9, 17));
+        $this->assertSame([[0, 24]], CalendarGrid::offHours($monday->addDays(6), 9, 17));
+
+        $this->ada->forceFill(['work_hours_start' => 8, 'work_hours_end' => 18])->save();
+        $this->travelTo($monday->setTime(10, 0));
+        Livewire::test(Calendar::class)->call('setView', 'day')->assertSeeHtml('top: 0px; height: 384px')->assertSeeHtml('top: 864px; height: 288px');
     }
 
     public function test_the_time_zone_and_week_numbers_are_saved_and_used(): void
@@ -222,16 +259,27 @@ class PortalAccountTest extends TestCase
         $this->assertNull($foreign->fresh()?->revoked_at);
     }
 
-    public function test_a_generated_app_password_is_shown_once_and_works_on_dav_until_revoked(): void
+    public function test_a_generated_app_password_needs_the_current_password_is_shown_once_and_works_on_dav_until_revoked(): void
     {
-        $component = Livewire::test(AppPasswords::class)
-            ->callTableAction('generate', data: ['name' => 'Laptop'])
-            ->assertHasNoTableActionErrors()
-            ->assertNotified('App password created');
+        // A stolen session alone cannot make a device password (review, issue 4).
+        Livewire::test(AppPasswords::class)
+            ->callTableAction('generate', data: ['current_password' => 'wrong-password', 'name' => 'Laptop'])
+            ->assertHasTableActionErrors(['current_password']);
+        $this->assertSame(0, AppPassword::query()->count());
 
-        $token = $component->get('plainTextToken');
+        $component = Livewire::test(AppPasswords::class)
+            ->callTableAction('generate', data: ['current_password' => 'old-password-1234', 'name' => 'Laptop'])
+            ->assertHasNoTableActionErrors()
+            ->assertMountedActionModalSee('App password created');
+
+        $token = $component->instance()->mountedActions[0]['arguments']['token'] ?? null;
         $this->assertIsString($token);
-        $component->assertSee($token);
+        $component->assertMountedActionModalSee($token);
+
+        // Closed: the secret is no longer in the page state the browser sends back.
+        $component->call('unmountAction');
+        $this->assertStringNotContainsString($token, (string) json_encode($component->snapshot));
+        $component->assertDontSee($token);
 
         $password = AppPassword::query()->where('user_id', $this->ada->getKey())->sole();
         $this->assertSame('Laptop', $password->name);

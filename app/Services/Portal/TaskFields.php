@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Services\Portal;
+
+use Carbon\CarbonImmutable;
+use DateTimeZone;
+use Sabre\VObject\Component;
+use Sabre\VObject\Component\VCalendar;
+use Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
+
+/**
+ * The fields of the portal's task form (PR 56) on a VTODO: title, due date
+ * with or without a time, and description; completion; and the parent of a
+ * subtask (RELATED-TO;RELTYPE=PARENT, as jtx Board writes it). Writing goes
+ * through ItemEditor and keeps every other property.
+ *
+ * Form times are UTC (Filament's DateTimePicker shows them in the user's
+ * zone); a due date without a time is "Y-m-d". A due time already written
+ * with a TZID keeps it, a floating one stays floating.
+ */
+final class TaskFields
+{
+    /**
+     * The task of the object: the master VTODO (not an override).
+     */
+    public static function task(VCalendar $calendar): ?Component
+    {
+        $fallback = null;
+
+        foreach ($calendar->select('VTODO') as $todo) {
+            if (! isset($todo->{'RECURRENCE-ID'})) {
+                return $todo;
+            }
+
+            $fallback ??= $todo;
+        }
+
+        return $fallback;
+    }
+
+    public static function isRecurring(VCalendar $calendar): bool
+    {
+        foreach ($calendar->select('VTODO') as $todo) {
+            if (isset($todo->RRULE) || isset($todo->RDATE) || isset($todo->{'RECURRENCE-ID'})) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The form's values. The zone places a floating due time.
+     *
+     * @return array{title: string, has_time: bool, due: ?string, due_date: ?string, description: string}
+     */
+    public static function read(Component $task, string $timezone): array
+    {
+        $due = $task->DUE ?? null;
+        $values = [
+            'title' => isset($task->SUMMARY) ? (string) $task->SUMMARY : '',
+            'has_time' => false,
+            'due' => null,
+            'due_date' => null,
+            'description' => isset($task->DESCRIPTION) ? (string) $task->DESCRIPTION : '',
+        ];
+
+        if (! $due instanceof DateTimeProperty) {
+            return $values;
+        }
+
+        $moment = CarbonImmutable::instance($due->getDateTime(new DateTimeZone($timezone)));
+
+        if (! $due->hasTime()) {
+            return [...$values, 'due_date' => $moment->format('Y-m-d')];
+        }
+
+        return [...$values, 'has_time' => true, 'due' => $moment->utc()->format('Y-m-d H:i:s'), 'due_date' => $moment->setTimezone($timezone)->format('Y-m-d')];
+    }
+
+    /**
+     * A new object holding one task from the form, a subtask of the parent
+     * UID when one is given. The store gives it its UID.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public static function create(array $data, string $timezone, ?string $parentUid = null): VCalendar
+    {
+        $calendar = new VCalendar(['PRODID' => '-//NexusDAV//User portal//EN']);
+        $calendar->add('VTODO', ['UID' => 'pending']);
+        $editor = ItemEditor::forCalendar($calendar);
+        self::apply($editor, $data, $timezone);
+        $editor->set('STATUS', 'NEEDS-ACTION');
+
+        if ($parentUid !== null) {
+            $editor->set('RELATED-TO', $parentUid, ['RELTYPE' => 'PARENT']);
+        }
+
+        $editor->touch();
+        $editor->set('SEQUENCE', 0);
+        $editor->set('CREATED', $editor->value('DTSTAMP'));
+
+        return $calendar;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function apply(ItemEditor $editor, array $data, string $timezone): void
+    {
+        $task = $editor->component();
+        $editor->set('SUMMARY', trim((string) ($data['title'] ?? '')));
+        $editor->set('DESCRIPTION', trim((string) ($data['description'] ?? '')));
+
+        $hasTime = (bool) ($data['has_time'] ?? false);
+        $value = $hasTime ? ($data['due'] ?? null) : ($data['due_date'] ?? null);
+
+        if (! is_string($value) || trim($value) === '') {
+            $editor->remove('DUE');
+
+            return;
+        }
+
+        // DUE and DURATION may not both be set (RFC 5545, 3.6.2).
+        $editor->remove('DURATION');
+
+        if (! $hasTime) {
+            $editor->set('DUE', CarbonImmutable::parse($value, $timezone)->format('Ymd'), ['VALUE' => 'DATE']);
+
+            return;
+        }
+
+        $style = EventFields::timeStyle($task->DUE ?? null);
+        $editor->set('DUE', ...EventFields::timeValue(CarbonImmutable::parse($value, 'UTC')->setTimezone($timezone), $style));
+    }
+
+    /**
+     * Done or open again: STATUS, COMPLETED and PERCENT-COMPLETE, as task
+     * apps write them.
+     */
+    public static function complete(ItemEditor $editor, bool $done): void
+    {
+        if ($done) {
+            $editor->set('STATUS', 'COMPLETED');
+            $editor->set('COMPLETED', CarbonImmutable::now('UTC'));
+            $editor->set('PERCENT-COMPLETE', 100);
+
+            return;
+        }
+
+        $editor->set('STATUS', 'NEEDS-ACTION');
+        $editor->remove('COMPLETED');
+        $editor->remove('PERCENT-COMPLETE');
+    }
+}

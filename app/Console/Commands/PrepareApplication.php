@@ -2,8 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Models\ScheduledTaskRun;
 use App\Models\User;
 use App\Services\AuthThrottle;
+use App\Services\Scheduling\ScheduledTaskRunner;
+use App\Services\Scheduling\Tasks\CleanTemporaryFilesTask;
 use App\Support\EnvironmentChecker;
 use App\Support\FirstAdminCreator;
 use Illuminate\Console\Command;
@@ -69,6 +72,14 @@ class PrepareApplication extends Command
             $this->call('nexusdav:index-items');
         } catch (Throwable $exception) {
             $this->warn('The item index could not be brought up to date ('.$exception::class.'). It is tried again at the next start.');
+        }
+
+        // What an import, upload or user deletion stopped half way left behind:
+        // the app container's temporary directory is not the worker's.
+        try {
+            app(ScheduledTaskRunner::class)->runNow(new CleanTemporaryFilesTask, ScheduledTaskRun::TRIGGER_START_UP);
+        } catch (Throwable $exception) {
+            $this->warn('Temporary files could not be removed ('.$exception::class.').');
         }
 
         if (AuthThrottle::trustsEveryPeer()) {

@@ -27,6 +27,7 @@ final class CollectionRef
     /**
      * @param  list<string>  $components  VEVENT, VTODO, VJOURNAL the calendar takes now (switches applied); empty for an address book
      * @param  list<string>  $readOnlyReasons  empty when the user may write
+     * @param  ?string  $ownerName  the owner's display name (else username) of a collection shared with the user; null for the user's own
      */
     public function __construct(
         public readonly string $type,
@@ -41,6 +42,7 @@ final class CollectionRef
         public readonly int $access,
         public readonly bool $holiday,
         public readonly array $readOnlyReasons,
+        public readonly ?string $ownerName = null,
     ) {}
 
     public function isCalendar(): bool

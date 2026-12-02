@@ -29,6 +29,7 @@ final class TaskIndexer implements KindIndexer
             'floating' => $due['floating'],
             'completed_at' => IndexValues::format(IndexValues::moment(IndexValues::first($component, 'COMPLETED'))['at']),
             'status' => IndexValues::upper(IndexValues::first($component, 'STATUS')),
+            'percent_complete' => $this->percent($component),
             'parent_uid' => $this->parent($component),
             'recurring' => $recurring,
             'search_text' => IndexValues::search([
@@ -38,6 +39,17 @@ final class TaskIndexer implements KindIndexer
                 ...IndexValues::values($component, ['CATEGORIES']),
             ]),
         ];
+    }
+
+    /**
+     * PERCENT-COMPLETE as a whole number 0 to 100; null when absent or not a
+     * number.
+     */
+    private function percent(Component $component): ?int
+    {
+        $value = trim(IndexValues::string($component, 'PERCENT-COMPLETE'));
+
+        return preg_match('/^\d{1,3}$/', $value) === 1 && (int) $value <= 100 ? (int) $value : null;
     }
 
     private function parent(Component $component): ?string

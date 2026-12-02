@@ -10,7 +10,7 @@ There is no Files feature in Version 1. Calendars, contacts, tasks, and notes do
 
 **Version 1.x.** Each user has a private file home. A WebDAV client can upload, download, rename, move, and delete files and folders there. The admin panel shows that a user's home exists, and turns Files on or off and sets the maximum upload size (Files is off after an upgrade until an admin turns it on). Released in 0.4.0. See the [guide](../guide.md#files) for the URL, the clients and the backup. The user's app passwords also work for the file home; there are no per-service app password scopes. This version does not include sharing a file or a folder with another user.
 
-**Version 2.** The user portal can manage that person's own files. The admin panel remains the operator's view, not a file editor.
+**Version 2.** The user portal can manage that person's own files (built: PR 60): browse with a folder tree, upload (in chunks, up to Maximum upload size, with progress, cancel and retry; built: PR 61), download, create folders, rename and delete, and see how much space the files take. Move is left to a WebDAV client for now. The admin panel remains the operator's view, not a file editor.
 
 **Version 2.x.** User quotas can limit how much a person stores. Quotas are a server setting, described in the [admin panel](admin.md). A trash for files in the user portal, and editing office documents in the browser, are added.
 
@@ -18,8 +18,8 @@ There is no Files feature in Version 1. Calendars, contacts, tasks, and notes do
 
 | Action | WebDAV client | Admin panel | User portal |
 |---|---|---|---|
-| Upload and download files | Version 1.x | No | Version 2 |
-| Create folders, rename, move, delete | Version 1.x | No | Version 2 |
+| Upload and download files | Version 1.x | No | Version 2 (built: PR 60 and PR 61), uploads in chunks up to Maximum upload size |
+| Create folders, rename, move, delete | Version 1.x | No | Version 2 (built: PR 60), without move |
 | See that a user's file home exists | No | Version 1.x | Version 2, their own home only |
 | Set a storage quota | No | Version 2.x | No |
 

@@ -12,7 +12,7 @@ The user portal uses the same stack as the admin panel:
 
 The portal is a **second Filament panel** (id `portal`), beside the `admin` panel, with its own path, sign-in page, navigation, pages and theme. Its pages are Filament pages, its lists are Filament tables, and its dialogs and forms are Filament actions and schemas, so date pickers, tables, dialogs, notifications, the theme switcher and the user menu come from Filament, as in the admin panel.
 
-- **Calendar grid and mini calendar:** Filament has no calendar view. The Day, Week, Workweek and Month grid and the mini calendar are a custom Livewire component on a Filament page (or a vetted FullCalendar plugin for Filament, if one fits the licence and Filament 5).
+- **Calendar grid and mini calendar:** Filament has no calendar view. The Day, Week, Workweek and Month grid and the mini calendar are a custom Livewire view on a Filament page (decided in PR 52: the FullCalendar plugin for Filament 5, `saade/filament-fullcalendar` 5.0, ships FullCalendar's premium, non-MIT code in its one bundle).
 - **Access:** both panels use the same `users` table and guard. `User::canAccessPanel()` today allows only the `admin` panel, for active admins. It changes to: the `portal` panel for every active user with a password, and the `admin` panel for active admins only. A user signed in to the portal never reaches `/admin` unless they are an admin: a signed-in user who is not an admin and opens `/admin` sees an **Access denied** page ("Access denied. The admin panel is for administrators.", status 403) with a link back to the portal, and stays signed in (Decision 20 of the [Version 2 plan](../plans/implementation-plan-v2.md), PR 49).
 - **Shared code:** what both panels need (the language action, the session timeout script, the locale middleware, notification duration) moves out of `AdminPanelProvider` so both panel providers use it.
 - **Translations:** portal text uses `__()` with entries in `lang/en.json` and `lang/ru.json`, and `LocalizationTest` covers the portal pages too.
@@ -195,7 +195,7 @@ The `users.locale` and `users.timezone` columns already exist. A user's settings
 
 These belong on the admin Configuration / Settings pages, not in the user menu:
 
-- **Settings → User portal:** User portal (`NEXUSDAV_PORTAL`, off until 2.0.0) and Portal log level (`NEXUSDAV_PORTAL_LOG_LEVEL`, default Info)
+- **Settings → User portal:** User portal (`NEXUSDAV_PORTAL`, on by default since 2.0.0) and Portal log level (`NEXUSDAV_PORTAL_LOG_LEVEL`, default Info)
 - **Configuration → Sessions:** Portal session lifetime (`NEXUSDAV_PORTAL_SESSION_LIFETIME`, 5 to 10080 minutes, default 480)
 
 As panel settings, they are in `SettingsService::DEFINITIONS`, so the environment can lock them and the settings export picks them up.

@@ -68,6 +68,20 @@ class ItemIndexerTest extends TestCase
         $this->assertIndexed(true, $this->calendar(), 'only.ics', ['title' => 'Invited once', 'starts_at' => '2026-04-02 11:00:00', 'recurring' => true]);
     }
 
+    public function test_percent_complete_is_a_whole_number_from_0_to_100_or_null(): void
+    {
+        foreach (['p40' => '40', 'p0' => '0', 'p100' => '100', 'p101' => '101', 'pneg' => '-5'] as $uid => $value) {
+            $body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VTODO\r\nUID:$uid\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:T\r\nPERCENT-COMPLETE:$value\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+            $this->putDav(self::CALENDAR.$uid.'.ics', $this->ada, $this->token, $body)->assertCreated();
+        }
+
+        $this->putDav(self::CALENDAR.'pnone.ics', $this->ada, $this->token, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VTODO\r\nUID:pnone\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:T\r\nEND:VTODO\r\nEND:VCALENDAR\r\n")->assertCreated();
+
+        foreach (['p40' => 40, 'p0' => 0, 'p100' => 100, 'p101' => null, 'pneg' => null, 'pnone' => null] as $uid => $expected) {
+            $this->assertIndexed(true, $this->calendar(), $uid.'.ics', ['percent_complete' => $expected]);
+        }
+    }
+
     public function test_a_task_with_a_parent_and_a_note(): void
     {
         $task = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nBEGIN:VTODO\r\nUID:child\r\nDTSTAMP:20260101T000000Z\r\nSUMMARY:Buy milk\r\nDUE;VALUE=DATE:20260410\r\nSTATUS:COMPLETED\r\nCOMPLETED:20260409T120000Z\r\nRELATED-TO;RELTYPE=SIBLING:other\r\nRELATED-TO:parent-uid\r\nRRULE:FREQ=WEEKLY\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";

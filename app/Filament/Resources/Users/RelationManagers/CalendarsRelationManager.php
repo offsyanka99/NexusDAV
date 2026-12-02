@@ -7,6 +7,7 @@ use App\Models\CalendarInstance;
 use App\Models\User;
 use App\Services\Dav\CalendarHome;
 use App\Services\Dav\CollectionService;
+use App\Services\Holidays\HolidayCatalog;
 use App\Services\UserService;
 use App\Support\PanelErrorTranslator;
 use Closure;
@@ -45,7 +46,7 @@ class CalendarsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('calendar')->withCount([
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('calendar.holiday')->withCount([
                 'objects as events_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VEVENT'),
                 'objects as tasks_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VTODO'),
                 'objects as notes_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VJOURNAL'),
@@ -57,6 +58,11 @@ class CalendarsRelationManager extends RelationManager
                     ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),
                 TextColumn::make('displayname')
                     ->label(__('Name'))
+                    ->description(function (CalendarInstance $record): ?string {
+                        $holiday = $record->calendar?->holiday;
+
+                        return $holiday === null ? null : __('Holidays: :place', ['place' => app(HolidayCatalog::class)->label($holiday->region)]);
+                    })
                     ->wrap()
                     ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),
                 $this->countColumn('events_count', __('Events'), 'VEVENT'),

@@ -129,6 +129,10 @@ cd /app
 
 as_nexusdav php artisan nexusdav:prepare
 
+# Holiday calendars move forward to three years ahead. A failure is logged and
+# does not stop the start; the next start tries again.
+as_nexusdav php artisan nexusdav:holidays-refresh --start-up || echo "nexusdav: the holiday calendars could not all be refreshed; see the log" >&2
+
 # Cache config, routes, events, views and Filament components (optimize runs
 # filament:optimize) once per start, so each request does not rebuild them.
 # Environment changes need a restart.

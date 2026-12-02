@@ -21,11 +21,19 @@ use Sabre\DAV\Exception\InsufficientStorage;
  *
  * A PUT sets the upload limit and the announced length (expectUpload()); a
  * COPY or a LOCK that writes through the same nodes has neither. A full disk
- * answers 507.
+ * answers 507, and so does a write that would leave less free space than
+ * the Keep this much free space setting (PR 76).
  */
 class FileStorage
 {
     public const UPLOADS = '.uploads';
+
+    private const FREE_SPACE_SECONDS = 5.0;
+
+    /**
+     * @var array{at: float, bytes: ?int}|null
+     */
+    private static ?array $free = null;
 
     /**
      * Bytes, the name limit of ext4, ZFS and most other filesystems.
@@ -191,12 +199,14 @@ class FileStorage
     /**
      * Writes the data to a new file in the uploads directory and renames it
      * over the target, so the target is either the old file or the whole new
-     * one, never a part. The temporary file is removed on any failure.
+     * one, never a part. The temporary file is removed on any failure. $place,
+     * when given, is called with the rename and must call it.
      *
      * @param  resource|string|null  $data
      */
-    public function write(string $target, mixed $data): void
+    public function write(string $target, mixed $data, ?\Closure $place = null): void
     {
+        $this->ensureFreeSpace(is_string($data) ? strlen($data) : 0);
         $directory = $this->uploadsDirectory();
         $this->removeStaleUploads($directory);
 
@@ -217,15 +227,23 @@ class FileStorage
 
         try {
             $this->fill($temporary, $data);
+            // A body of unknown length is checked once it is written.
+            $this->ensureFreeSpace(0, true);
             @chmod($temporary, 0666 & ~umask());
 
-            if (is_link($target)) {
-                throw new Forbidden('This name cannot be used.');
-            }
+            $rename = function () use ($temporary, $target): void {
+                if (is_link($target)) {
+                    throw new Forbidden('This name cannot be used.');
+                }
 
-            if (! @rename($temporary, $target)) {
-                throw new RuntimeException('Could not move an upload into place.');
-            }
+                if (! @rename($temporary, $target)) {
+                    throw new RuntimeException('Could not move an upload into place.');
+                }
+            };
+
+            // The caller may run the rename inside its own check (the portal
+            // checks the DAV lock again right before it).
+            $place === null ? $rename() : $place($rename);
         } finally {
             if (file_exists($temporary)) {
                 @unlink($temporary);
@@ -233,6 +251,223 @@ class FileStorage
         }
 
         clearstatcache(true, $target);
+    }
+
+    /**
+     * A new, empty file for a chunked upload (the portal's large uploads,
+     * PR 61) in the uploads directory. Its name starts with "upload-", so it
+     * is removed with the other stale uploads a day after its last change.
+     */
+    public function startChunkedUpload(string $id): string
+    {
+        if (preg_match('/^[0-9a-f]{32}$/', $id) !== 1) {
+            throw new RuntimeException('Not a valid upload id.');
+        }
+
+        $directory = $this->uploadsDirectory();
+        $this->removeStaleUploads($directory);
+        $path = $this->chunkedUploadPath($id);
+        $out = $this->quietly(fn () => fopen($path, 'xb'));
+
+        if ($out === false) {
+            throw $this->writeFailure('Could not create a file for an upload.');
+        }
+
+        fclose($out);
+
+        return $path;
+    }
+
+    /**
+     * Where a chunked upload of that id is written; null for an id that
+     * cannot be one.
+     */
+    public function chunkedUploadPath(string $id): ?string
+    {
+        return preg_match('/^[0-9a-f]{32}$/', $id) === 1 ? $this->root().'/'.self::UPLOADS.'/upload-chunked-'.$id : null;
+    }
+
+    /**
+     * Writes a chunk at $offset of a chunked upload and returns the bytes it
+     * now holds. A chunk sent again (a retry) replaces what was there from
+     * its offset; an offset past the end is ChunkOffset. The file never holds
+     * more than $max bytes (UploadTooLarge), and a chunk that fails is taken
+     * back, so the file always ends where a chunk ended.
+     *
+     * @param  resource|string  $data
+     */
+    public function appendChunk(string $path, int $offset, mixed $data, int $max): int
+    {
+        $out = is_link($path) ? false : $this->quietly(fn () => fopen($path, 'r+b'));
+
+        if ($out === false) {
+            throw new RuntimeException('Could not open an upload.');
+        }
+
+        flock($out, LOCK_EX);
+
+        try {
+            clearstatcache(true, $path);
+            $size = (int) (fstat($out)['size'] ?? 0);
+
+            if ($offset < 0 || $offset > $size) {
+                throw new ChunkOffset($size);
+            }
+
+            try {
+                $this->ensureFreeSpace(is_string($data) ? strlen($data) : 0);
+                ftruncate($out, $offset);
+                fseek($out, $offset);
+                $written = 0;
+
+                if (is_string($data)) {
+                    $data = [$data];
+                }
+
+                foreach (is_array($data) ? $data : $this->reads($data) as $chunk) {
+                    $written += strlen($chunk);
+
+                    if ($offset + $written > $max) {
+                        throw UploadTooLarge::forLimit($max);
+                    }
+
+                    $this->writeString($out, $chunk);
+                }
+
+                if (! $this->quietly(fn () => fflush($out))) {
+                    throw $this->writeFailure('Could not write an upload.');
+                }
+
+                $this->ensureFreeSpace(0, true);
+            } catch (\Throwable $exception) {
+                @ftruncate($out, $offset);
+
+                throw $exception;
+            }
+
+            return $offset + $written;
+        } finally {
+            flock($out, LOCK_UN);
+            fclose($out);
+        }
+    }
+
+    /**
+     * Moves a finished upload over the target, as write() does with its
+     * temporary file.
+     */
+    /**
+     * Moves a file or folder to a name that must be free, in one step, so
+     * two writers cannot both take the name and the second replace the
+     * first (review, issue 3). A file is hard-linked to the new name (which
+     * fails when the name exists) and then unlinked; where the volume has no
+     * hard links, an empty file is created exclusively and replaced. A
+     * folder renames over an empty folder created exclusively. Returns false
+     * when the name is taken.
+     */
+    public function moveToFreeName(string $from, string $to): bool
+    {
+        if (is_link($from) || ! file_exists($from)) {
+            throw new RuntimeException('Could not move a file or folder.');
+        }
+
+        if (is_dir($from)) {
+            if (! @mkdir($to)) {
+                return false;
+            }
+
+            if (! @rename($from, $to)) {
+                @rmdir($to);
+
+                throw new RuntimeException('Could not move a file or folder.');
+            }
+
+            clearstatcache();
+
+            return true;
+        }
+
+        if (@link($from, $to)) {
+            @unlink($from);
+            clearstatcache();
+
+            return true;
+        }
+
+        if ($this->taken($to)) {
+            return false;
+        }
+
+        $placeholder = @fopen($to, 'xb');
+
+        if ($placeholder === false) {
+            return false;
+        }
+
+        fclose($placeholder);
+
+        if (! @rename($from, $to)) {
+            @unlink($to);
+
+            throw new RuntimeException('Could not move a file or folder.');
+        }
+
+        clearstatcache();
+
+        return true;
+    }
+
+    /**
+     * Moves a file or folder out of the home into the uploads directory, in
+     * one rename, and returns where it is now: the caller deletes it from
+     * there, outside any lock. Left over, it is removed after a day
+     * (TemporaryFiles).
+     */
+    public function discard(string $path): string
+    {
+        $trash = $this->uploadsDirectory().'/deleted-entry-'.bin2hex(random_bytes(8));
+
+        if (! @rename($path, $trash)) {
+            throw new RuntimeException('Could not delete a file or folder.');
+        }
+
+        clearstatcache();
+
+        return $trash;
+    }
+
+    public function adopt(string $upload, string $target): void
+    {
+        if (is_link($target)) {
+            throw new Forbidden('This name cannot be used.');
+        }
+
+        @chmod($upload, 0666 & ~umask());
+
+        if (! @rename($upload, $target)) {
+            throw new RuntimeException('Could not move an upload into place.');
+        }
+
+        clearstatcache(true, $target);
+    }
+
+    /**
+     * @param  resource  $data
+     * @return \Generator<int, string>
+     */
+    private function reads($data): \Generator
+    {
+        while (! feof($data)) {
+            $chunk = @fread($data, self::CHUNK);
+
+            if ($chunk === false || ($chunk === '' && ! feof($data))) {
+                throw new RuntimeException('Could not read an upload.');
+            }
+
+            if ($chunk !== '') {
+                yield $chunk;
+            }
+        }
     }
 
     public function makeDirectory(string $path, bool $parents = false): void
@@ -438,6 +673,54 @@ class FileStorage
         $this->makeDirectory($path);
 
         return $path;
+    }
+
+    /**
+     * Refuses a write that would leave the volume with less free space than
+     * the Keep this much free space setting (PR 76): 507. $incoming is what
+     * is about to be written, 0 when unknown or already written. The free
+     * space is read at most every few seconds, unless $fresh.
+     */
+    public function ensureFreeSpace(int $incoming = 0, bool $fresh = false): void
+    {
+        $keep = max(0, (int) config('nexusdav.files.min_free_mb', 1024)) * 1024 * 1024;
+
+        if ($keep === 0) {
+            return;
+        }
+
+        $free = $this->freeBytes($fresh);
+
+        if ($free !== null && $free - max(0, $incoming) < $keep) {
+            // What is written now is removed again; the next write reads afresh.
+            self::$free = null;
+
+            throw new InsufficientStorage('There is not enough free space on the server.');
+        }
+    }
+
+    private function freeBytes(bool $fresh): ?int
+    {
+        $now = microtime(true);
+
+        if (! $fresh && self::$free !== null && $now - self::$free['at'] < self::FREE_SPACE_SECONDS) {
+            return self::$free['bytes'];
+        }
+
+        try {
+            $bytes = app(DiskSpace::class)->free($this->root());
+        } catch (RuntimeException) {
+            return null;
+        }
+
+        self::$free = ['at' => $now, 'bytes' => $bytes];
+
+        return $bytes;
+    }
+
+    public static function forgetFreeSpace(): void
+    {
+        self::$free = null;
     }
 
     private function removeStaleUploads(string $directory): void

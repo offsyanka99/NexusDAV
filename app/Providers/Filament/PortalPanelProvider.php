@@ -5,6 +5,9 @@ namespace App\Providers\Filament;
 use App\Filament\Auth\PortalLogin;
 use App\Filament\Portal\Account;
 use App\Filament\Portal\AppPasswords;
+use App\Http\Controllers\Portal\CollectionExportController;
+use App\Http\Controllers\Portal\FileDownloadController;
+use App\Http\Controllers\Portal\FileUploadController;
 use App\Http\Middleware\RequirePortal;
 use App\Models\User;
 use App\Portal\PortalApps;
@@ -13,6 +16,7 @@ use Filament\Facades\Filament;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Route;
 
 /**
  * The user portal: a second panel at the root of the server, beside /admin.
@@ -41,6 +45,18 @@ class PortalPanelProvider extends PanelProvider
             ->topNavigation()
             ->viteTheme('resources/css/filament/portal/theme.css')
             ->discoverPages(in: app_path('Filament/Portal'), for: 'App\Filament\Portal')
+            // Files (PR 60 and 61): a streamed download and chunked uploads, outside Livewire.
+            ->authenticatedRoutes(function (): void {
+                Route::get('files/download', FileDownloadController::class)->name('files.download');
+                // Export of a calendar or an address book (PR 62).
+                Route::get('calendar/export', [CollectionExportController::class, 'calendar'])->name('calendar.export');
+                Route::get('contacts/export', [CollectionExportController::class, 'addressBook'])->name('contacts.export');
+                // Chunked uploads (PR 61); the id is the upload's, never a file name.
+                Route::post('files/uploads', [FileUploadController::class, 'start'])->name('files.uploads.start');
+                Route::get('files/uploads/{upload}', [FileUploadController::class, 'status'])->name('files.uploads.status');
+                Route::put('files/uploads/{upload}', [FileUploadController::class, 'chunk'])->name('files.uploads.chunk');
+                Route::delete('files/uploads/{upload}', [FileUploadController::class, 'cancel'])->name('files.uploads.cancel');
+            })
             // The apps' pages (PortalApps), wherever they are; the navigation follows them.
             ->pages(app(PortalApps::class)->pages())
             ->userMenuItems([

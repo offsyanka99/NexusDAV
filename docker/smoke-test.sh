@@ -59,8 +59,9 @@ if docker logs "$NAME" 2>&1 | grep -qi 'permission denied'; then fail "a permiss
 ok "no permission errors at start"
 
 location=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/")
-[ "$location" = "302 $BASE/admin" ] || fail "/ should redirect to /admin, got: $location"
-ok "/ redirects to /admin"
+[ "$location" = "302 $BASE/login" ] || fail "/ should redirect to the portal sign-in, got: $location"
+curl -s "$BASE/login" | grep -q 'Email or username' || fail "/login is not the portal sign-in page"
+ok "/ redirects to the portal sign-in (on by default since 2.0.0)"
 
 headers=$(curl -s -D - -o /dev/null "$BASE/admin/login" | tr -d '\r')
 printf '%s\n' "$headers" | grep -q '^HTTP/[0-9.]* 200' || fail "/admin/login status"
@@ -154,6 +155,16 @@ grep -q 'Admin password reset from the command line' "$reset_err" || fail "the r
 if grep -qF "$new_password" "$reset_err"; then fail "the new password was logged"; fi
 rm -f "$reset_err"
 ok "nexusdav:reset-admin-password works as nexusdav and is logged without the password"
+
+docker logs "$NAME" 2>&1 | grep -q 'Holiday calendars: 0 refreshed, 0 up to date, 0 failed.' \
+    || fail "the start did not run nexusdav:holidays-refresh"
+docker exec -u nexusdav "$NAME" php artisan tinker --execute="\$h = app(App\Services\Holidays\HolidayCalendarService::class)->create(App\Models\User::query()->where('username', 'smoke')->firstOrFail(), 'holidays', 'Holidays', '#B91C1C', 'CA-ON'); \$h->forceFill(['to_year' => \$h->to_year - 1])->save();" >/dev/null \
+    || fail "a holiday calendar could not be created"
+refresh=$(docker exec -u nexusdav "$NAME" php artisan nexusdav:holidays-refresh) || fail "nexusdav:holidays-refresh failed"
+printf '%s\n' "$refresh" | grep -q 'Holiday calendars: 1 refreshed, 0 up to date, 0 failed.' || fail "a holiday calendar behind its range was not refreshed: $refresh"
+refresh=$(docker exec -u nexusdav "$NAME" php artisan nexusdav:holidays-refresh) || fail "nexusdav:holidays-refresh failed"
+printf '%s\n' "$refresh" | grep -q 'Holiday calendars: 0 refreshed, 1 up to date, 0 failed.' || fail "an up-to-date holiday calendar was refreshed again: $refresh"
+ok "nexusdav:holidays-refresh runs at start and extends a holiday calendar's range"
 
 if docker exec "$NAME" sh -c 'ls /app/storage/logs/*.log >/dev/null 2>&1'; then
     fail "a log file was written under storage/logs"

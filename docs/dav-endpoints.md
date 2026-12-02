@@ -97,6 +97,15 @@ An admin shares a calendar in the panel (see [sharing.md](design/sharing.md)). T
 - Clients cannot share: no sharing plugin is loaded, a sharing `POST` (`share-resource`, CalendarServer `share` or `invite-reply`) is **403**, and no property lists other sharees.
 - With **Sharing** off (`NEXUSDAV_SHARING=false`) shared calendars are not listed and their paths answer 404. The shares are kept.
 
+## Holiday calendars
+
+A holiday calendar is a calendar in its owner's home whose events the server makes from a country's or a region's holidays (see [data-model.md](data-model.md#holiday_calendars)). It offers `VEVENT` only. Each holiday is an all-day event with `TRANSP:TRANSPARENT`, so it does not count as busy. Users add them in the user portal (**Calendar → Add holiday calendar**); the web container extends them to three years ahead at every start (`nexusdav:holidays-refresh`).
+
+- **Read only for every client, the owner too.** A `PUT` or `DELETE` of an event, a `PROPPATCH` of an event, a `MOVE` into or out of the calendar and a `COPY` into it are **403**. `current-user-privilege-set` holds `read` and `write-properties` on the calendar and `read` on its events, so DAVx5 and Thunderbird show it as read-only. A `COPY` of a holiday out into another calendar works: it only reads the holiday.
+- The owner can rename it, change its colour and order (`PROPPATCH` of the calendar), and delete it; its holiday settings go with it.
+- It can be shared read only. A read-and-write share is refused.
+- When the server makes the events again (a new language, region or holiday data), only the events that differ are written, so `sync-collection` reports only them and a refresh without a difference leaves the sync token as it was.
+
 ## Shared address books
 
 An admin shares an address book in the panel. The sharee's client finds it in their own address book home, under a name of its own, usually the owner's (`default-<owner>` when the sharee already has that name), and named "<name> (<owner's display name>)".
@@ -120,7 +129,7 @@ Ordinary WebDAV at `/dav/files/<username>/` (0.4.0). It is off until an admin sw
 | Any request, Files off | **403** "Files is turned off on this server." The files are kept |
 | Any request into another user's home | **404**, as for a username that does not exist. A new name there fails like a name under a missing user (404 or 409). This is decided right after sign-in, before lock tokens are checked |
 | `GET`, `HEAD` | The file; `Range` is supported (206, or 416 when the range is past the end). `ETag` and `Last-Modified` come from the file |
-| `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full. A failed upload leaves nothing and keeps the old file |
+| `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full, or when the write would leave less free space than **Keep this much free space** (Settings → Files, 1024 MB by default; checked before the body is written when `Content-Length` gives its size, and again once it is written). A failed upload leaves nothing and keeps the old file |
 | `MKCOL` | 201; 405 when the name exists; 409 when the parent is missing |
 | `PROPFIND` | Depth 0 and 1. Depth `infinity` is answered as depth 1. A folder reports `quota-used-bytes` and `quota-available-bytes` of the whole volume |
 | `COPY`, `MOVE` | Files and folder trees inside the home, with `Overwrite` (412 when it is `F` and the name exists) and `Depth`. A rename is a `MOVE`. A folder into itself is 409. Into another home is 409, into another root (`/dav/calendars/`, `/dav/addressbooks/`) is 403. A copy is not an upload and has no size limit. A move releases the source's locks and moves its properties |

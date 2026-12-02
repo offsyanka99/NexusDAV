@@ -4,6 +4,88 @@ This document collects features planned for Version 2 and beyond. The labels are
 
 Sources: [guide.md](../guide.md), the [apps](../apps/README.md) pages, [admin.md](../apps/admin.md), the design notes under [docs/design](../design), and the items the Version 1.x plan leaves out.
 
+## After 2.0.0: PR 77 to PR 85
+
+These PRs come from the review of PR 51 to PR 63 in the [Version 2 plan](implementation-plan-v2.md#decisions-and-open-questions-from-pr-5163-for-review). They are **after 2.0.0** and are not part of that release. None of them is implemented. Every PR follows the rules of the Version 2 plan: tests on SQLite and PostgreSQL, strings in `lang/en.json` and `lang/ru.json`, and a hand-check section in `docs/testing/portal-testing.md` for what a user sees.
+
+| Order | PR | Milestone | Title | Effort | Needs |
+|---|---|---|---|---|---|
+| 1 | PR 77 | M19 | Move an event, task or note to another calendar | High | 2.0.0 |
+| 2 | PR 78 | M19 | Edit recurring events, tasks and notes | High | 77 |
+| 3 | PR 79 | M19 | Drag and drop and resizing in the calendar | High | 78, 69 |
+| 4 | PR 80 | M19 | Contact photo: add, change, remove | Medium | 68 |
+| 5 | PR 81 | M19 | Files: move, copy and more operations | High | 2.0.0 |
+| 6 | PR 82 | M19 | Resume an upload after a reload | Medium | 61 |
+| 7 | PR 83 | M19 | Queued import with progress | High | 71, 63 |
+| 8 | PR 84 | M19 | Contact groups and duplicates | High | 68 |
+| 9 | PR 85 | M19 | Browser smoke tests in CI | Medium | 2.0.0 |
+
+| # | Milestone | Effort | PRs | Depends on |
+|---|---|---|---|---|
+| M19 | After 2.0.0: editing, files, import and tests | High | 77–85 | 2.0.0 |
+
+## PR 77 — Move an event, task or note to another calendar (Effort: High)
+
+**Scope:** (R3, after 2.0.0)
+- The **Calendar** field of the edit form can be changed. A new service moves the object: it **creates it in the target calendar and deletes it from the source under both write locks** (taken in id order, so two moves cannot deadlock), with the same UID, in one transaction; both calendars push. Clients see a delete and a create, as they would from another client.
+- The user needs write access to **both** calendars; a holiday calendar and a read share are refused as source and target. The target must hold the kind (tasks and notes).
+- A task moves **with its subtasks** (`RELATED-TO` stays valid); a recurring series moves whole, with its exceptions.
+- A conflict (the UID already exists in the target) is refused with that reason.
+
+**Tests:** each kind; a series with exceptions; a task tree; a locked object; a read-only target; another user's calendar; push for both; the index rows move; both databases.
+
+## PR 78 — Edit recurring events, tasks and notes (Effort: High)
+
+**Scope:** (R3, after 2.0.0; Decision 14 is replaced)
+- Editing a recurring item asks **this occurrence only, this and the following, or all** (as Google and Apple do). This occurrence writes an override (`RECURRENCE-ID`); this and the following ends the series with `UNTIL` and starts a new one with a new UID; all edits the master. Deleting asks the same.
+- A **repeat editor** for the rule: daily, weekly (weekdays), monthly (day or weekday), yearly; every N; ends never, on a date, or after N times; exception dates.
+- Tasks and notes use the same editor. Only properties the editor writes are written; everything else is kept (rule 13: no conversion beyond what sabre does).
+- Needs your approval before it starts: it is the biggest change to the item model since PR 53.
+
+**Tests:** each scope on events, tasks and notes; DST; overrides kept; a series split keeps earlier occurrences; the repeat rule round trip with a client's own rule (unknown parts kept); a client reads the result.
+
+## PR 79 — Drag and drop and resizing in the calendar (Effort: High)
+
+**Scope:** (R2, after 2.0.0)
+- **A short spike first:** build the interaction on our own grid (Alpine pointer events, snapping to 15 minutes, touch) or use FullCalendar's MIT packages (`@fullcalendar/core`, `daygrid`, `timegrid`, `interaction`; the scheduler and resource views are paid and stay out). The spike decides on keyboard access, the weight of the dependency, the dark theme and how much glue is left. Adding a dependency needs your approval.
+- Move an event to another time or day, and resize its end, through `EventFields` and `CalendarItemStore` (the ETag check, the read-only rules, push). A recurring event uses PR 78's scope question. Keyboard: move and resize with the keys, as an alternative to dragging.
+
+**Tests:** a drop and a resize reach a client; a conflict with a phone's change; a read-only calendar offers no handles; a recurring event asks the scope; keyboard use.
+
+## PR 80 — Contact photo: add, change, remove (Effort: Medium)
+
+**Scope:** (R12, after 2.0.0) An upload field in the contact form (JPEG, PNG, GIF or WebP, up to 5 MB, checked by its bytes), **Remove photo**, written as an embedded photo in the card's own version. Resizing and re-encoding to a smaller JPEG is a conversion (rule 13): decide whether to do it before this PR starts.
+
+**Tests:** add, change and remove on vCard 3.0 and 4.0; the comma fix holds; a refused type and size; the photo in a client.
+
+## PR 81 — Files: move, copy and more operations (Effort: High)
+
+**Scope:** (R14, after 2.0.0) **Move** and **Copy** (a folder into another, never into itself; the name rules; locks; one push per change) with a **Move to…** dialog and drag and drop onto the folder tree. After that, in separate PRs when asked for: multi-select with bulk actions, a preview of images and PDFs, and search in file names. `FileStore::move()` exists and is tested.
+
+**Tests:** as PR 50a for move, plus copy (dead properties follow the file, as in the security review's COPY and MOVE fix), a folder tree copy, a locked source or target, and the push topics.
+
+## PR 82 — Resume an upload after a reload (Effort: Medium)
+
+**Scope:** (Q4, after 2.0.0) The browser keeps the upload id with the file's name, size and last-modified time in `localStorage`; choosing the same file again asks the server (`GET`) and continues. A name taken by another client is checked again every tenth chunk.
+
+**Tests:** a reload in the middle and a resume; a different file with the same name does not resume; an upload older than a day is gone.
+
+## PR 83 — Queued import with progress (Effort: High)
+
+**Scope:** (Q5, after 2.0.0) For a file over about 20 MB, store the upload, queue an import job on the worker (the scheduler's job pattern), and show progress and the result on the page and in a notification; a smaller file keeps the in-request import. Job state needs a table or a cache record; it is reset and pruned like the scheduler's history.
+
+**Tests:** a large import in the background with progress; the page can be closed; a cancelled import; a worker restart in the middle; the result dialog; both databases.
+
+## PR 84 — Contact groups and duplicates (Effort: High)
+
+**Scope:** (Q11, after 2.0.0, with the duplicate detection and merge that the design note already moves to Version 2.x) Groups and categories (`CATEGORIES`, Apple's group cards) shown and editable; duplicates found by name, email and phone, and merged with a choice per field.
+
+## PR 85 — Browser smoke tests in CI (Effort: Medium)
+
+**Scope:** (Q12, after 2.0.0) A small Playwright run in CI on SQLite: sign in, the calendar `...` menu, the upload, the import dialog, and the Dashboard. The image build already has Node.
+
+**With M6 (the translation milestone), not in this list:** Ukrainian holiday text and its test expectations (R1), and more holiday languages (R6).
+
 ## Version 2 and 2.x
 
 ### User portal

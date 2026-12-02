@@ -81,7 +81,7 @@ class CollectionSharesTable extends Component implements HasActions, HasSchemas,
                     ->searchable(query: fn (Builder $query, string $search): Builder => $this->searchSharees($query, $search)),
                 SelectColumn::make('access')
                     ->label(CollectionShareAction::accessLabel())
-                    ->options(CollectionShareAction::accessOptions())
+                    ->options(fn (): array => CollectionShareAction::accessOptions($this->collection()))
                     ->selectablePlaceholder(false)
                     ->updateStateUsing(function (Model $record, mixed $state): int {
                         $access = CollectionShareAction::accessValue($state);
@@ -96,7 +96,7 @@ class CollectionSharesTable extends Component implements HasActions, HasSchemas,
             ->filters([
                 SelectFilter::make('access')
                     ->label(__('Access'))
-                    ->options(CollectionShareAction::accessOptions()),
+                    ->options(fn (): array => CollectionShareAction::accessOptions($this->collection())),
             ])
             ->recordActions([
                 Action::make('remove')
@@ -120,7 +120,7 @@ class CollectionSharesTable extends Component implements HasActions, HasSchemas,
                             Select::make('access')
                                 ->label(CollectionShareAction::accessLabel())
                                 ->validationAttribute(__('Access'))
-                                ->options(CollectionShareAction::accessOptions())
+                                ->options(fn (): array => CollectionShareAction::accessOptions($this->collection()))
                                 ->default(SharingService::READ)
                                 ->selectablePlaceholder(false)
                                 // The info icon is the first focusable element, and its tooltip opens on focus.

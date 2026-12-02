@@ -6,8 +6,10 @@ use App\Models\AppPassword;
 use App\Models\User;
 use App\Portal\PortalPage;
 use App\Services\AppPasswordService;
+use App\Services\Portal\CurrentPassword;
 use App\Services\Portal\PortalLog;
 use App\Support\PanelErrorTranslator;
+use Closure;
 use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -16,7 +18,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\EmbeddedTable;
-use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Exceptions\Halt;
@@ -30,18 +31,14 @@ use InvalidArgumentException;
 /**
  * The signed-in user's own app passwords, one per device, for DAV. The list
  * and every action are limited to this user's rows, whatever id the browser
- * sends.
+ * sends. Generate asks for the current password, and the new password is
+ * shown once in a dialog, never kept in the page state.
  */
 class AppPasswords extends PortalPage implements HasTable
 {
     use InteractsWithTable;
 
     protected static ?string $slug = 'app-passwords';
-
-    /**
-     * Shown once, right after Generate; never stored.
-     */
-    public ?string $plainTextToken = null;
 
     public function getTitle(): string
     {
@@ -50,21 +47,7 @@ class AppPasswords extends PortalPage implements HasTable
 
     public function content(Schema $schema): Schema
     {
-        return $schema
-            ->components([
-                Section::make(__('New app password'))
-                    ->description(__('Copy this password now. It is shown once and is not stored.'))
-                    ->visible(fn (): bool => filled($this->plainTextToken))
-                    ->schema([
-                        TextEntry::make('plain_text_token')
-                            ->label(__('Password'))
-                            ->state(fn (): ?string => $this->plainTextToken)
-                            ->copyable()
-                            ->wrap()
-                            ->fontFamily(FontFamily::Mono),
-                    ]),
-                EmbeddedTable::make(),
-            ]);
+        return $schema->components([EmbeddedTable::make()]);
     }
 
     public function table(Table $table): Table
@@ -98,6 +81,18 @@ class AppPasswords extends PortalPage implements HasTable
                     ->label(__('Generate app password'))
                     ->icon(Heroicon::OutlinedKey)
                     ->schema([
+                        TextInput::make('current_password')
+                            ->label(__('Current password'))
+                            ->password()
+                            ->revealable()
+                            ->required()
+                            ->autocomplete('current-password')
+                            ->dehydrated(false)
+                            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                                if (! app(CurrentPassword::class)->matches($this->user(), is_string($value) ? $value : '')) {
+                                    $fail(__('The current password is not correct.'));
+                                }
+                            }),
                         TextInput::make('name')
                             ->label(__('Name'))
                             ->required()
@@ -123,16 +118,11 @@ class AppPasswords extends PortalPage implements HasTable
                             throw new Halt;
                         }
 
-                        $this->plainTextToken = $issued['token'];
-
                         PortalLog::info('Portal app password created', ['username' => $user->username, 'public_id' => $issued['app_password']->public_id]);
 
-                        Notification::make()
-                            ->success()
-                            ->title(__('App password created'))
-                            ->body(__('Copy the password shown on this page. It will not be shown again.'))
-                            ->persistent()
-                            ->send();
+                        // Shown in a dialog of its own: the secret is in the page
+                        // state only while that dialog is open (review, issue 4).
+                        $this->replaceMountedAction('showAppPassword', ['token' => $issued['token']]);
                     }),
             ])
             ->recordActions([
@@ -158,6 +148,27 @@ class AppPasswords extends PortalPage implements HasTable
                             ->send();
                     }),
             ]);
+    }
+
+    /**
+     * The new app password, once. Closing the dialog drops it from the page.
+     */
+    public function showAppPasswordAction(): Action
+    {
+        return Action::make('showAppPassword')
+            ->modalHeading(__('App password created'))
+            ->modalDescription(__('Copy this password now. It is shown once and is not stored.'))
+            ->schema(fn (array $arguments): array => [
+                TextEntry::make('plain_text_token')
+                    ->label(__('Password'))
+                    ->state(is_string($arguments['token'] ?? null) ? $arguments['token'] : '')
+                    ->copyable()
+                    ->wrap()
+                    ->fontFamily(FontFamily::Mono),
+            ])
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('Done'))
+            ->closeModalByClickingAway(false);
     }
 
     private function user(): User

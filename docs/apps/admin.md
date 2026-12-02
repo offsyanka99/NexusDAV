@@ -12,7 +12,7 @@ Sign-in lands on the **Dashboard**. The Dashboard shows the server at a glance: 
 
 A menu links to the other admin pages. The items include **Settings**, **Configuration**, **Users** and **Diagnostics**, plus the other pages described below as they arrive. Whether that menu sits on the left or along the top is not decided yet.
 
-The user menu (top right) has a **User portal** link while the portal is switched on (Version 2, in development), and a **Language** item (since 0.1.2). Each admin chooses English or Russian there, or **Server default** to follow the Configuration page. The menu item shows the language in use. A language chosen there always wins over the Configuration page. The login page uses the server default.
+The user menu (top right) has a **User portal** link while the portal is switched on (released in 2.0.0, on by default), and a **Language** item (since 0.1.2). Each admin chooses English or Russian there, or **Server default** to follow the Configuration page. The menu item shows the language in use. A language chosen there always wins over the Configuration page. The login page uses the server default.
 
 ### Settings
 
@@ -31,7 +31,7 @@ The Settings page holds system-level controls for services and related options. 
 - Maximum upload size for Files (Settings, `NEXUSDAV_FILES_MAX_UPLOAD_MB`, 128 MB by default; released in 0.4.0). Per-user disk space limits (quotas) are Version 2.x.
 
 **Version 2.**
-- **User portal** section (in development): the **User portal** switch (`NEXUSDAV_PORTAL`, off until 2.0.0; off, `/` and every portal address open the admin panel) and **Portal log level** (`NEXUSDAV_PORTAL_LOG_LEVEL`, Info), shown while the portal is on.
+- **User portal** section (released in 2.0.0): the **User portal** switch (`NEXUSDAV_PORTAL`, on by default; off, `/` and every portal address open the admin panel) and **Portal log level** (`NEXUSDAV_PORTAL_LOG_LEVEL`, Info), shown while the portal is on.
 - Enable or disable on-server Scheduling.
 
 **Version 2.x.**
@@ -92,6 +92,10 @@ The Diagnostics page shows operational status and recent problems. Its heading g
 - Mail queue (messages in failed or retrying state)
 - User log filter (filter server logs by username or principal)
 - Backups (last successful backup, size, errors)
+
+### Scheduled tasks (Version 2)
+
+The **Scheduled tasks** page lists the server's maintenance tasks: each one's schedule in words (for example "Every month on day 1 at 03:00"), its last run (result, time, duration and a short summary) and its next run, in the server time zone. **Edit schedule** sets Off, Daily, Weekly, Monthly (day 1 to 28) or a custom cron expression and shows the next run it makes; a schedule set by `NEXUSDAV_SCHEDULE_<TASK>` is locked. **Run now** queues a run for the worker, and **History** shows the last 30 runs. The Dashboard's **Scheduled tasks** card shows the next task due, the last result of each task and a warning when the queue worker is not running; **Needs attention** lists a task whose last run failed. See [design/admin-scheduled-tasks.md](../design/admin-scheduled-tasks.md).
 
 ## What each version includes
 

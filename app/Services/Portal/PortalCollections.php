@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Dav\AddressBookBackend;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Portal\Exceptions\NotFound;
+use Illuminate\Support\Facades\DB;
 use Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet;
 use Sabre\CardDAV\Plugin as CardDavPlugin;
 
@@ -21,10 +22,9 @@ use Sabre\CardDAV\Plugin as CardDavPlugin;
 final class PortalCollections
 {
     /**
-     * The calendar info key a holiday calendar carries (PR 41 and PR 51:
-     * CalendarBackend::HOLIDAY).
+     * The calendar info key a holiday calendar carries.
      */
-    public const HOLIDAY = 'nexusdav-holiday';
+    public const HOLIDAY = CalendarBackend::HOLIDAY;
 
     private const COMPONENTS = '{urn:ietf:params:xml:ns:caldav}supported-calendar-component-set';
 
@@ -39,7 +39,13 @@ final class PortalCollections
 
         $refs = [];
 
-        foreach (app(CalendarBackend::class)->getCalendarsForUser($user->principal_uri) as $info) {
+        $infos = app(CalendarBackend::class)->getCalendarsForUser($user->principal_uri);
+        $owners = $this->owners(
+            array_map(static fn (array $info): int => (int) $info['id'][0], array_filter($infos, static fn (array $info): bool => (int) ($info['share-access'] ?? CollectionRef::OWNER) !== CollectionRef::OWNER)),
+            true,
+        );
+
+        foreach ($infos as $info) {
             $components = $info[self::COMPONENTS] ?? null;
             $access = (int) ($info['share-access'] ?? CollectionRef::OWNER);
             $holiday = ($info[self::HOLIDAY] ?? false) === true;
@@ -59,6 +65,7 @@ final class PortalCollections
                 access: $access,
                 holiday: $holiday,
                 readOnlyReasons: self::reasons($access, $holiday),
+                ownerName: $access === CollectionRef::OWNER ? null : ($owners[(int) $info['id'][0]] ?? null),
             );
         }
 
@@ -76,7 +83,13 @@ final class PortalCollections
 
         $refs = [];
 
-        foreach (app(AddressBookBackend::class)->getAddressBooksForUser($user->principal_uri) as $info) {
+        $infos = app(AddressBookBackend::class)->getAddressBooksForUser($user->principal_uri);
+        $owners = $this->owners(
+            array_map(static fn (array $info): int => (int) $info['id'], array_filter($infos, static fn (array $info): bool => (int) ($info['share-access'] ?? CollectionRef::OWNER) !== CollectionRef::OWNER)),
+            false,
+        );
+
+        foreach ($infos as $info) {
             $access = (int) ($info['share-access'] ?? CollectionRef::OWNER);
 
             $refs[] = new CollectionRef(
@@ -92,6 +105,7 @@ final class PortalCollections
                 access: $access,
                 holiday: false,
                 readOnlyReasons: self::reasons($access, false),
+                ownerName: $access === CollectionRef::OWNER ? null : ($owners[(int) $info['id']] ?? null),
             );
         }
 
@@ -157,6 +171,36 @@ final class PortalCollections
         }
 
         return $reasons;
+    }
+
+    /**
+     * The owners of shared collections: the display name (else the username)
+     * of each collection's owner, by the collection's id.
+     *
+     * @param  list<int>  $ids
+     * @return array<int, string>
+     */
+    private function owners(array $ids, bool $calendars): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $principals = $calendars
+            ? DB::table('calendarinstances')->whereIn('calendarid', $ids)->where('access', CollectionRef::OWNER)->pluck('principaluri', 'calendarid')
+            : DB::table('addressbooks')->whereIn('id', $ids)->pluck('principaluri', 'id');
+        $names = User::query()
+            ->whereIn('username', $principals->map(static fn (mixed $principal): string => substr((string) $principal, strlen('principals/')))->unique()->values()->all())
+            ->get(['username', 'display_name'])
+            ->mapWithKeys(static fn (User $owner): array => [$owner->username => filled($owner->display_name) ? $owner->display_name : $owner->username]);
+        $owners = [];
+
+        foreach ($principals as $id => $principal) {
+            $username = substr((string) $principal, strlen('principals/'));
+            $owners[(int) $id] = (string) ($names[$username] ?? $username);
+        }
+
+        return $owners;
     }
 
     private function text(mixed $value): ?string
