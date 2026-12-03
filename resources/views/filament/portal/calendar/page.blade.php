@@ -146,7 +146,8 @@
                         @if (mb_strlen(trim($search)) >= 2)
                             <div class="absolute z-20 mt-1 w-full overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
                                 <ul class="max-h-80 divide-y divide-gray-100 overflow-y-auto dark:divide-white/5">
-                                    @forelse ($results as $result)
+                                    @php($shownResults = $searchPages * Calendar::SEARCH_LIMIT)
+                                    @forelse ($results->take($shownResults) as $result)
                                         @php($resultStart = $this->indexedStart($result))
                                         <li wire:key="result-{{ $result->id }}">
                                             <button type="button" wire:click="openResult({{ $result->id }})" class="block w-full px-3 py-2 text-start text-sm hover:bg-gray-50 focus-visible:bg-gray-50 dark:hover:bg-white/5 dark:focus-visible:bg-white/5">
@@ -159,6 +160,11 @@
                                     @empty
                                         <li class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">{{ __('No events found') }}</li>
                                     @endforelse
+                                    @if ($results->count() > $shownResults && $searchPages < Calendar::SEARCH_MAX_PAGES)
+                                        <li wire:key="result-more">
+                                            <button type="button" wire:click="moreResults" wire:loading.attr="disabled" class="block w-full px-3 py-2 text-center text-sm font-medium text-primary-600 hover:bg-gray-50 focus-visible:bg-gray-50 dark:text-primary-400 dark:hover:bg-white/5 dark:focus-visible:bg-white/5">{{ __('Show more') }}</button>
+                                        </li>
+                                    @endif
                                 </ul>
                             </div>
                         @endif
@@ -192,6 +198,8 @@
                             <div class="py-2">{{ $name }}</div>
                         @endforeach
                     </div>
+                    {{-- Fills the height the time grid has in the other views; rows grow with their events --}}
+                    <div class="grid" style="min-height: calc(70vh - 2.5rem); grid-template-rows: repeat({{ count($weeks) }}, minmax(7rem, 1fr))">
                     @foreach ($weeks as $week)
                         <div class="grid border-b border-gray-100 last:border-b-0 dark:border-white/5" style="grid-template-columns: {{ $weekNumbers ? '2rem ' : '' }}repeat(7, minmax(0, 1fr))">
                             @if ($weekNumbers)
@@ -233,11 +241,15 @@
                             @endforeach
                         </div>
                     @endforeach
+                    </div>
                 </div>
             @else
                 {{-- Day, Week, Workweek --}}
                 @php($template = '3.5rem repeat('.count($columns).', minmax(0, 1fr))')
                 <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
+                    {{-- One scroll box for the day headers, the all-day row and the hours, so their columns line up beside the scrollbar --}}
+                    <div class="max-h-[70vh] overflow-y-auto" x-data x-init="$el.scrollTop = {{ 7 * $hourHeight }}">
+                    <div class="sticky top-0 z-10 bg-white dark:bg-gray-900">
                     <div class="grid border-b border-gray-200 dark:border-white/10" style="grid-template-columns: {{ $template }}">
                         <div class="flex items-end justify-center pb-1 text-[10px] text-gray-400">
                             @if ($weekNumbers)
@@ -268,9 +280,10 @@
                             </ul>
                         @endforeach
                     </div>
+                    </div>
 
                     {{-- Hours --}}
-                    <div class="max-h-[70vh] overflow-y-auto" x-data x-init="$el.scrollTop = {{ 7 * $hourHeight }}">
+                    <div>
                         <div class="grid" style="grid-template-columns: {{ $template }}; height: {{ 24 * $hourHeight }}px">
                             <div class="relative">
                                 @for ($hour = 1; $hour < 24; $hour++)
@@ -302,6 +315,7 @@
                                 </div>
                             @endforeach
                         </div>
+                    </div>
                     </div>
                 </div>
             @endif

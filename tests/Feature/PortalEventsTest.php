@@ -221,6 +221,24 @@ class PortalEventsTest extends TestCase
         Livewire::test(Calendar::class)->call('openResult', $cleoRow)->assertActionNotMounted('viewEvent')->assertSet('date', '2026-11-02');
     }
 
+    public function test_search_lists_the_newest_events_first_and_shows_more_on_request(): void
+    {
+        foreach (range(2000, 2000 + Calendar::SEARCH_LIMIT) as $year) {
+            $ics = str_replace('20261102', $year.'0601', $this->event("old$year", "Standup $year"));
+            $this->putDav(self::CALENDAR."old$year.ics", $this->ada, $this->token, $ics)->assertCreated();
+        }
+
+        Livewire::test(Calendar::class)
+            ->set('search', 'standup')
+            ->assertSee(['Standup '.(2000 + Calendar::SEARCH_LIMIT), 'Show more'])
+            ->assertDontSee('Standup 2000')
+            ->call('moreResults')
+            ->assertSee('Standup 2000')
+            ->assertDontSee('Show more')
+            ->set('search', 'standup 20')
+            ->assertSet('searchPages', 1);
+    }
+
     public function test_the_upcoming_events_card_lists_the_next_seven_days_in_the_users_zone(): void
     {
         $this->ada->forceFill(['timezone' => 'Asia/Tokyo'])->save();

@@ -75,6 +75,8 @@ class Calendar extends PortalPage
 
     public const SEARCH_LIMIT = 20;
 
+    public const SEARCH_MAX_PAGES = 50;
+
     protected static ?string $slug = 'calendar';
 
     protected string $view = 'filament.portal.calendar.page';
@@ -92,6 +94,21 @@ class Calendar extends PortalPage
     public string $miniMonth = '';
 
     public string $search = '';
+
+    /**
+     * How many pages of search results the list shows; "Show more" adds one.
+     */
+    public int $searchPages = 1;
+
+    public function updatedSearch(): void
+    {
+        $this->searchPages = 1;
+    }
+
+    public function moreResults(): void
+    {
+        $this->searchPages = min($this->searchPages + 1, self::SEARCH_MAX_PAGES);
+    }
 
     public function mount(): void
     {
@@ -591,7 +608,10 @@ class Calendar extends PortalPage
             return new Collection;
         }
 
-        return $query->search($this->search)->orderBy('starts_at')->limit(self::SEARCH_LIMIT)->get()->toBase();
+        $pages = max(1, min($this->searchPages, self::SEARCH_MAX_PAGES));
+
+        // One row past the shown ones tells the view whether "Show more" has anything to show.
+        return $query->search($this->search)->orderByDesc('starts_at')->orderByDesc('id')->limit($pages * self::SEARCH_LIMIT + 1)->get()->toBase();
     }
 
     /**
