@@ -7,9 +7,6 @@ Related documents:
 - [Architecture](architecture.md) — components and request flow for Version 1
 - [Data model](data-model.md) — tables and relationships
 - [DAV endpoints](dav-endpoints.md) — sabre/dav paths
-- [Client checklist](testing/client-checklist.md) — the hand test with real clients before a release
-- [Implementation plan (v1)](plans/implementation-plan-v1.md) — step-by-step PRs with effort levels
-- [Implementation plan (v1.x)](plans/implementation-plan-v1x.md) — milestones and PRs for the Version 1.x features
 - [Plan for Version 2 and later](plans/version-2-and-later.md) — features for 2.0, 2.x and beyond
 
 Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.1.0` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
