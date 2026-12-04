@@ -4,7 +4,7 @@ This document collects features planned for Version 2 and beyond. The labels are
 
 Sources: [guide.md](../guide.md), the [apps](../apps/README.md) pages, [admin.md](../apps/admin.md), the design notes under [docs/design](../design), and the items the Version 1.x plan leaves out.
 
-The PRs planned after 2.0.0 — **PR 77 to PR 85** (M19) and **PR 86 to PR 101** (M20 to M24) — are in the [Version 2.x.x plan](implementation-plan-v2xx.md), which holds their order, scope, tests and **Done when** checks, as the [Version 1.x.x plan](implementation-plan-v1xx.md) does for 1.6.0. A feature line below names its PR when it has one; those PR numbers are the ones of that plan.
+The PRs planned after 2.0.0 — **PR 77 to PR 85** (M19) and **PR 86 to PR 101** (M20 to M24) — are in the [Version 2.x.x plan](implementation-plan-v2xx.md), which holds their order, scope, tests and **Done when** checks, as the [Version 1.x.x plan](implementation-plan-v1xx.md) does for 1.6.0. A feature line below names its PR when it has one; those PR numbers are the ones of that plan. Read-only file preview and the note markdown toolbar are **PR 104, PR 105, PR 93 and PR 106** (M26) in the [Version 2.1.x plan](implementation-plan-v2.1.x.md). Where that plan restates PR 93, follow it.
 
 ## Version 2 and 2.x
 
@@ -32,12 +32,14 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 ### Files and storage
 - User quotas for files. **Released in 2.1.0:** the admin sets `users.quota_bytes` in GB on the user form, writes over it are refused (507), and the Files page and the Storage card show a bar. Calendars and contacts do not count
 - Trash for files in the user portal (PR 86). **Released in 2.1.0.** Events, tasks, notes and contacts are PR 87
-- **In-browser preview** — view images, PDFs, office documents and common video formats directly in the portal without downloading them first. Office documents are PR 93. Images, PDF and video stay the follow-up named in PR 81
+- **In-browser preview** — view images, PDFs, office documents and common video formats directly in the portal without downloading them first. Read-only: the dialog has Close and Download, and viewing does not write the file. Images, PDFs (PR 104), video (PR 105) and text files are **released in 2.1.2**. Office documents are PR 93, in the [Version 2.1.x plan](implementation-plan-v2.1.x.md)
 - **Bulk operations** — select several files or folders and copy, move or delete them in one action (PR 102). Uploading a folder from the computer, and downloading one folder as a zip, are PR 103. **Released in 2.1.0.** Downloading a selection of files as a zip has no PR number yet.
 - Resume a portal upload after a reload (PR 82). Choosing the same file again continues from the bytes the server kept. **Released in 2.1.1**
 
 ### Notes
 
+- A markdown toolbar at the top of the note's **Text** field on New note and Edit (built: PR 106). **Released in 2.1.2.** Bold, italic, underline, strikethrough, a dotted list, a numbered list, heading 1, heading 2, heading 3, a blockquote, a horizontal line, a checkbox, a link and code (inline or a fenced block). The stored note stays a `VJOURNAL`. The portal renders the source. **Preview** opens the rendered note in a dialog over the note.
+- **Always-on live preview** of a note, under the **Text** field: the rendered note stays visible while the user types or presses a toolbar button, so a mark or a checkbox shows at once, without opening **Preview**. The source stays in the textarea above it, and `DESCRIPTION` still stores that markdown, so nothing changes for jtx Board and no library is added. The HTML still comes only from `NoteMarkdown` on the server: the page asks for it after a short pause in typing (about 300 to 500 ms) and only shows the latest answer. It writes nothing. Open points: the height of the two panes in the dialog on a phone (stacked, or a Source / Preview switch), and whether it replaces the **Preview** dialog or sits beside it. A true WYSIWYG editor that stores markdown (TipTap with a markdown serializer) was considered and left out: it needs a new dependency and rewrites a client's markdown on every save.
 - Extend User portal Notes functionality. Give the user the option to choose how to save Notes - as WebDAV notes or as a CalDav. If as a WebDav Notes - the `folder` should be configured in advance in the User settings.
 - Add support of Apple Notes
 
@@ -67,7 +69,7 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 
 ### Files and data
 
-- Editing office documents in the browser. Viewing them is PR 93; editing stays here
+- Editing office documents in the browser. Viewing them is PR 93 in the [Version 2.1.x plan](implementation-plan-v2.1.x.md); editing stays here
 - Trash and restore of deleted items (files PR 86, **released in 2.1.0**; events, tasks, notes and contacts PR 87)
 - Direct import from Radicale, Baïkal and Nextcloud
 - **File versioning** — keep a limited history of previous versions of a file (for example the last N versions or versions from the last 30 days) so a user can restore an earlier copy after an accidental overwrite (PR 88)

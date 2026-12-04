@@ -92,7 +92,12 @@ final class NoteFields
     {
         $note = $editor->component();
         $editor->set('SUMMARY', trim((string) ($data['title'] ?? '')));
-        $editor->set('DESCRIPTION', rtrim((string) ($data['text'] ?? '')));
+        $text = rtrim((string) ($data['text'] ?? ''));
+
+        // An unchanged text keeps the stored DESCRIPTION as a client wrote it (PR 106).
+        if ($text !== rtrim((string) $editor->value('DESCRIPTION'))) {
+            $editor->set('DESCRIPTION', $text);
+        }
 
         $value = $data['date'] ?? null;
 

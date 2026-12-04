@@ -110,6 +110,19 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | N8 | **Delete** "Ideas" | "Note deleted"; gone from the phone after a sync |
 | N9 | Settings → Notes off | Notes is gone from the navigation and `/notes` answers 404 |
 
+## Notes: markdown toolbar (PR 106)
+
+| ID | Do | Pass |
+|---|---|---|
+| NM1 | **New note**: select a word and press each toolbar button once, then again; repeat in Russian | Each adds its mark (`**`, `*`, `++`, `~~`, `- `, `1. `, `# `, `## `, `### `, `> `, `---`, `- [ ] `, `[label](url)`, `` ` ``) and the second press removes it (a checkbox switches to `[x]` and back); each button has a tooltip in the current language |
+| NM2 | Heading 1 on a `## ` line; Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+K in the text; Ctrl+Z after a button | The line becomes `# `; the keys do bold, italic, underline and open the link field; undo takes the mark back |
+| NM3 | **Link** with `javascript:alert(1)`, then with `https://example.org` and nothing selected | The first is refused with "Only http, https and mailto links can be added." and nothing is inserted; the second inserts `[https://example.org](https://example.org)` |
+| NM4 | A text with a heading, a list, a checkbox, a link, `<b>x</b>` and `![cat](https://example.org/cat.png)`: **Preview** | The heading, the list, the checkbox and the link are rendered; `<b>x</b>` is shown as text; the image is its label and the browser's network log has no request for it; the link opens in a new tab |
+| NM4a | Paste a few lines of indented code, select them all, **Code**, then **Preview**; press **Code** again on the fenced lines | The lines are wrapped in ```` ``` ```` lines; Preview shows a code block with every line and its indentation, `**` inside it stays text; the second press removes the fences |
+| NM5 | **Create**, then sync jtx Board | jtx Board shows the source, including `**` and `++` |
+| NM6 | In jtx Board, write a note with two trailing spaces and a trailing blank line; in the portal change only its title and **Save** | The text on the phone is unchanged |
+| NM7 | A note with marks in bob's read-only shared calendar | It opens rendered, with no toolbar and no Preview |
+
 ## Contacts: address books (PR 58)
 
 | ID | Do | Pass |
@@ -244,6 +257,22 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 | FT6 | **Delete for good** a row | It is gone from **Trash** and the Storage line falls |
 | FT7 | Set **Keep deleted items for** to 1, age a trash item by two days, **Run now** on Empty the trash | The item is removed and the summary counts it |
 | FT8 | Look at the quota bar after deleting a large file | The bar falls; the Trash line shows the size |
+
+## Files: View (PR 104 and PR 105)
+
+| ID | Do | Pass |
+|---|---|---|
+| FV1 | Select a photo (JPEG, PNG, GIF, WebP), **View** | It opens in the dialog; **Close** and Escape close it |
+| FV2 | **View** a multi-page PDF (Chromium, Firefox, Safari) | Every page shows and scrolls; a link in the PDF does nothing |
+| FV3 | Rename an executable or an HTML file to `.png`, select it | No **View**; **Download** works |
+| FV4 | **Download** from the dialog | The file matches the original |
+| FV5 | A PNG over 20 MB, a text file over 1 MB | **View** is disabled with "This file is too large to show here."; **Download** works |
+| FV6 | **View** an MP4 and a WebM (Chromium, Firefox); drag the playhead | It plays and moves to the later moment |
+| FV7 | Select an AVI | **Download** only |
+| FV8 | **View** a `.txt`, a `.json`, an `.html` and an `.svg` in light and dark | Text in a monospace box; JSON indented; HTML and SVG shown as source, nothing runs |
+| FV9 | Lock a file from a WebDAV client, **View** it | It opens; the client keeps the lock; the file is unchanged |
+| FV10 | Select a photo, then a text file, then a folder | The photo shows a thumbnail that opens **View**; each shows **View** or **Open**, **Download** and **⋯** on one row; **⋯** has **Move to…**, **Copy to…**, **Rename** and **Delete** (red) |
+| FV11 | Double-click a photo, a text file, an AVI and a folder | The photo and the text open in **View**; the AVI is only selected; the folder opens |
 
 ## Files: upload list
 

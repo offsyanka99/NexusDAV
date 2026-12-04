@@ -14,6 +14,7 @@ use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\ItemEditor;
 use App\Services\Portal\NoteFields;
+use App\Services\Portal\NoteMarkdown;
 use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use App\Services\Portal\PortalNotes;
@@ -28,16 +29,23 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\VerticalAlignment;
+use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
 use Sabre\VObject\Component as VComponent;
@@ -71,6 +79,11 @@ class Notes extends PortalPage implements HasTable
     public function content(Schema $schema): Schema
     {
         return $schema->components([EmbeddedTable::make()]);
+    }
+
+    public function getFooter(): ?ViewContract
+    {
+        return view('filament.portal.notes.markdown');
     }
 
     public function table(Table $table): Table
@@ -166,7 +179,7 @@ class Notes extends PortalPage implements HasTable
 
                 return $note === null ? [] : NoteFields::read($note, PortalTime::timezone($this->user()));
             })
-            ->schema(fn (): array => $this->noteSchema(false))
+            ->schema(fn (): array => $this->noteSchema(false, editable: false))
             ->disabledSchema();
     }
 
@@ -314,13 +327,35 @@ class Notes extends PortalPage implements HasTable
     }
 
     /**
+     * Preview of the text being edited, over the note's dialog. It reads and writes nothing.
+     */
+    private function previewTextAction(): Action
+    {
+        return Action::make('previewText')
+            ->label(__('Preview'))
+            ->icon('heroicon-m-eye')
+            ->color('gray')
+            ->modalHeading(fn (Get $get): string => filled($get('../title')) ? (string) $get('../title') : __('Preview'))
+            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalContent(fn (Get $get): ViewContract => view('filament.portal.notes.preview', [
+                'html' => app(NoteMarkdown::class)->toHtml((string) $get('../text')),
+            ]))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('Close'));
+    }
+
+    /**
      * @return list<Component>
      */
-    private function noteSchema(bool $withList): array
+    private function noteSchema(bool $withList, bool $editable = true): array
     {
         return [
             TextInput::make('title')->label(__('Title'))->required()->maxLength(255)->autofocus(),
-            Textarea::make('text')->label(__('Text'))->rows(10)->maxLength(100000),
+            $editable
+                ? Textarea::make('text')->label(__('Text'))->rows(12)->maxLength(NoteMarkdown::MAX_LENGTH)
+                    ->extraFieldWrapperAttributes(['x-data' => 'nexusdavNoteMarkdown()'])
+                    ->aboveContent(Flex::make([View::make('filament.portal.notes.toolbar')->grow(false), $this->previewTextAction()])->verticalAlignment(VerticalAlignment::Center)->alignBetween()->grow())
+                : ViewField::make('text')->label(__('Text'))->view('filament.portal.notes.rendered'),
             // Empty: a note; with a date: a journal entry, as jtx Board tells them apart.
             DatePicker::make('date')->label(__('Date'))->helperText(__('Without a date it is a note, with a date a journal entry.')),
             // Another calendar on edit moves the note there (PR 77).

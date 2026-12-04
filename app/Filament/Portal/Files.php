@@ -12,6 +12,7 @@ use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\FileEntry;
+use App\Services\Portal\FilePreview;
 use App\Services\Portal\FileStore;
 use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
@@ -30,7 +31,9 @@ use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Number;
 use Livewire\Attributes\Url;
@@ -48,7 +51,9 @@ use Throwable;
  * FileDownloadController. Move and copy (PR 81) use the same store as a
  * WebDAV client: Move to…, Copy to…, and a drag onto the folder tree.
  * Several checked entries (PR 102) are moved, copied or deleted one by one,
- * each with the same rules; a refused one stays checked.
+ * each with the same rules; a refused one stays checked. View (PR 104 and
+ * 105) shows an image, a PDF, a video or a text file in a dialog and never
+ * writes it.
  */
 class Files extends PortalPage implements HasTable
 {
@@ -97,6 +102,13 @@ class Files extends PortalPage implements HasTable
      */
     private ?array $found = null;
 
+    /**
+     * The selected file's preview for this request, by its path.
+     *
+     * @var array{path: string, preview: array{entry: FileEntry, kind: string, type: string, tooLarge: bool}|null}|null
+     */
+    private ?array $previewed = null;
+
     public function getTitle(): string
     {
         return __('Files');
@@ -133,6 +145,22 @@ class Files extends PortalPage implements HasTable
     {
         $this->selected = null;
         $this->checked = [];
+    }
+
+    /**
+     * A double-click on a row: a folder opens, a file View can show opens in
+     * View, any other file is only selected.
+     */
+    public function openEntry(string $path): void
+    {
+        $this->selectEntry($path);
+        $entry = $this->selectedEntry();
+
+        if ($entry?->folder) {
+            $this->redirect(static::getUrl(['folder' => $entry->path]));
+        } elseif (($this->preview()['tooLarge'] ?? true) === false) {
+            $this->mountAction('preview');
+        }
     }
 
     /**
@@ -274,6 +302,52 @@ class Files extends PortalPage implements HasTable
             });
     }
 
+    public function previewAction(): Action
+    {
+        return Action::make('preview')
+            ->label(__('View'))
+            ->icon('heroicon-o-eye')
+            ->color(fn (): string => ($this->preview()['tooLarge'] ?? false) ? 'gray' : 'primary')
+            ->size('sm')
+            ->extraAttributes(['class' => 'flex-1'])
+            ->visible(fn (): bool => $this->preview() !== null)
+            ->disabled(fn (): bool => $this->preview()['tooLarge'] ?? false)
+            ->tooltip(fn (): ?string => ($this->preview()['tooLarge'] ?? false) ? __('This file is too large to show here.') : null)
+            ->modalHeading(fn (): string => $this->preview()['entry']->name ?? '')
+            ->modalWidth(Width::SevenExtraLarge)
+            ->modalContent(fn (): View => $this->previewContent())
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('Close'))
+            ->extraModalFooterActions(fn (): array => $this->preview() === null ? [] : [
+                Action::make('previewDownload')
+                    ->label(__('Download'))
+                    ->icon('heroicon-m-arrow-down-tray')
+                    ->url(route('filament.portal.files.download', ['path' => $this->preview()['entry']->path])),
+            ]);
+    }
+
+    /**
+     * Move to…, Copy to…, Rename and Delete of the selected entry, under ⋯.
+     */
+    public function moreActions(): ActionGroup
+    {
+        return ActionGroup::make([
+            $this->moveToAction(),
+            $this->copyToAction(),
+            $this->renameAction(),
+            $this->deleteAction(),
+        ])
+            ->label(__('More actions'))
+            ->hiddenLabel()
+            ->tooltip(__('More actions'))
+            ->icon('heroicon-m-ellipsis-horizontal')
+            ->color('gray')
+            ->size('sm')
+            ->button()
+            ->dropdownPlacement('bottom-end')
+            ->livewire($this);
+    }
+
     public function renameAction(): Action
     {
         return Action::make('rename')
@@ -408,6 +482,49 @@ class Files extends PortalPage implements HasTable
         } catch (NotFound) {
             return null;
         }
+    }
+
+    /**
+     * The selected file's kind for View, read again; null for a folder, a
+     * gone file or a file View does not show.
+     *
+     * @return array{entry: FileEntry, kind: string, type: string, tooLarge: bool}|null
+     */
+    private function preview(): ?array
+    {
+        if ($this->previewed !== null && $this->previewed['path'] === $this->selected) {
+            return $this->previewed['preview'];
+        }
+
+        $entry = $this->selectedEntry();
+        $preview = $entry === null ? null : app(FilePreview::class)->of($this->user(), $entry);
+        $this->previewed = [
+            'path' => (string) $this->selected,
+            'preview' => $entry === null || $preview === null ? null : $preview + ['entry' => $entry, 'tooLarge' => FilePreview::tooLarge($preview, (int) $entry->size)],
+        ];
+
+        return $this->previewed['preview'];
+    }
+
+    private function previewContent(): View
+    {
+        $preview = $this->preview();
+        $text = null;
+
+        if ($preview !== null && $preview['kind'] === FilePreview::TEXT && ! $preview['tooLarge']) {
+            try {
+                $text = app(FilePreview::class)->text($this->user(), $preview['entry']);
+            } catch (NotFound) {
+                $preview = null;
+            }
+        }
+
+        return view('filament.portal.files.preview', [
+            'preview' => $preview === null || $preview['tooLarge'] ? null : $preview,
+            'url' => $preview === null ? null : route('filament.portal.files.preview', ['path' => $preview['entry']->path]),
+            'text' => $text,
+            'pdfModule' => $preview !== null && $preview['kind'] === FilePreview::PDF ? Vite::asset('resources/js/portal/pdf.js') : null,
+        ]);
     }
 
     /**
@@ -566,6 +683,8 @@ class Files extends PortalPage implements HasTable
             'entry' => $entry,
             'entryType' => $entry === null || $entry->folder ? null : self::type($entry->name),
             'downloadUrl' => $entry === null ? null : route('filament.portal.files.download', ['path' => $entry->path]),
+            'preview' => $entry === null ? null : $this->preview(),
+            'previewUrl' => $entry === null ? null : route('filament.portal.files.preview', ['path' => $entry->path]),
             'storage' => $storage,
             'trash' => self::trashText(app(FileStore::class)->trashSize($this->user())),
             'trashUrl' => FilesTrash::getUrl(),

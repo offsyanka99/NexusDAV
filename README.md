@@ -10,7 +10,7 @@ Built on top of the [sabre/dav](https://sabre.io/) PHP library.
 
 ## Status
 
-The current release is **2.1.1**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`.
+The current release is **2.1.2**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`.
 
 The admin panel, in English and Russian, creates users and their calendars and address books, and holds the server settings. The user portal is on at the server's address: each person signs in with their account password and works with their own calendars, contacts, tasks, notes, and files, and can share a calendar or an address book with someone else on this server. A client uses an app password and finds its collections from `/dav/`.
 
@@ -28,7 +28,7 @@ Setup, backup, and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.1.1`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.1.2`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git

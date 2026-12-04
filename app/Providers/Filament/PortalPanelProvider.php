@@ -11,6 +11,7 @@ use App\Http\Controllers\Portal\CollectionExportController;
 use App\Http\Controllers\Portal\ContactCardController;
 use App\Http\Controllers\Portal\ContactPhotoController;
 use App\Http\Controllers\Portal\FileDownloadController;
+use App\Http\Controllers\Portal\FilePreviewController;
 use App\Http\Controllers\Portal\FileUploadController;
 use App\Http\Middleware\RequirePortal;
 use App\Models\User;
@@ -53,6 +54,8 @@ class PortalPanelProvider extends PanelProvider
             // Files (PR 60 and 61): a streamed download and chunked uploads, outside Livewire.
             ->authenticatedRoutes(function (): void {
                 Route::get('files/download', FileDownloadController::class)->name('files.download');
+                // View of an image, a PDF or a video (PR 104 and 105).
+                Route::get('files/preview', FilePreviewController::class)->name('files.preview');
                 // Export of a calendar or an address book (PR 62).
                 Route::get('calendar/export', [CollectionExportController::class, 'calendar'])->name('calendar.export');
                 Route::get('contacts/export', [CollectionExportController::class, 'addressBook'])->name('contacts.export');

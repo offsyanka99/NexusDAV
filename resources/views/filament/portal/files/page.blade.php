@@ -2,6 +2,7 @@
 @php
     use App\Filament\Portal\Files;
     use App\Portal\PortalTime;
+    use App\Services\Portal\FilePreview;
     use Carbon\CarbonImmutable;
     use Illuminate\Support\Js;
     use Illuminate\Support\Number;
@@ -10,7 +11,8 @@
 <x-filament-panels::page>
     @include('filament.portal.files.uploader')
     @include('filament.portal.files.drag')
-    <div class="flex flex-col gap-6 lg:flex-row" x-data="nexusdavFileDrag()" x-on:pointerdown="pointerDown($event)" x-on:click.capture="click($event)">
+    @include('filament.portal.files.pdf-viewer')
+    <div class="flex flex-col gap-6 lg:flex-row" x-data="nexusdavFileDrag()" x-on:pointerdown="pointerDown($event)" x-on:click.capture="click($event)" x-on:dblclick="const cell = $event.target.closest('[data-file-path]'); if (cell) { window.getSelection()?.removeAllRanges(); $wire.openEntry(cell.dataset.filePath) }">
         {{-- Sidebar --}}
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Folders') }}">
             <div class="nexusdav-files-new w-full">
@@ -164,9 +166,17 @@
         @elseif ($entry !== null)
             <aside class="w-full shrink-0 lg:w-72" aria-label="{{ __('Details') }}">
                 <x-filament::section>
+                    @php($thumbnail = ($preview['kind'] ?? null) === FilePreview::IMAGE && ! $preview['tooLarge'])
+                    @if ($thumbnail)
+                        <button type="button" wire:click="mountAction('preview')" class="mb-4 block w-full overflow-hidden rounded-lg bg-gray-100 dark:bg-white/5" aria-label="{{ __('View') }}">
+                            <img src="{{ $previewUrl }}" alt="" referrerpolicy="no-referrer" loading="lazy" class="mx-auto max-h-40 object-contain" />
+                        </button>
+                    @endif
                     <div class="flex items-start justify-between gap-2">
                         <div class="flex min-w-0 items-center gap-3">
-                            <x-filament::icon :icon="Files::icon($entry->folder, $entryType)" @class(['h-10 w-10 shrink-0', 'text-primary-500' => $entry->folder, 'text-gray-400' => ! $entry->folder]) />
+                            @unless ($thumbnail)
+                                <x-filament::icon :icon="Files::icon($entry->folder, $entryType)" @class(['h-10 w-10 shrink-0', 'text-primary-500' => $entry->folder, 'text-gray-400' => ! $entry->folder]) />
+                            @endunless
                             <p class="break-all font-semibold text-gray-950 dark:text-white">{{ $entry->name }}</p>
                         </div>
                         <x-filament::icon-button icon="heroicon-m-x-mark" color="gray" size="sm" wire:click="clearSelection" :label="__('Close')" />
@@ -183,18 +193,19 @@
                         <dd>{{ PortalTime::dateTime(CarbonImmutable::createFromTimestamp($entry->modified)) }}</dd>
                     </dl>
 
-                    <div class="mt-4 flex flex-wrap gap-2">
+                    <div class="mt-4 flex items-center gap-2">
                         @if ($entry->folder)
-                            <x-filament::button size="sm" color="gray" icon="heroicon-m-folder-open" tag="a" :href="Files::getUrl(['folder' => $entry->path])">{{ __('Open') }}</x-filament::button>
-                            <x-filament::button size="sm" color="gray" icon="heroicon-m-arrow-down-tray" tag="a" :href="$downloadUrl">{{ __('Download') }}</x-filament::button>
+                            <x-filament::button size="sm" icon="heroicon-m-folder-open" tag="a" :href="Files::getUrl(['folder' => $entry->path])" class="flex-1">{{ __('Open') }}</x-filament::button>
+                            <x-filament::button size="sm" color="gray" icon="heroicon-m-arrow-down-tray" tag="a" :href="$downloadUrl" class="flex-1">{{ __('Download') }}</x-filament::button>
                         @else
-                            <x-filament::button size="sm" icon="heroicon-m-arrow-down-tray" tag="a" :href="$downloadUrl">{{ __('Download') }}</x-filament::button>
+                            {{ $this->previewAction }}
+                            <x-filament::button size="sm" :color="$preview === null || $preview['tooLarge'] ? 'primary' : 'gray'" icon="heroicon-m-arrow-down-tray" tag="a" :href="$downloadUrl" class="flex-1">{{ __('Download') }}</x-filament::button>
                         @endif
-                        {{ $this->moveToAction }}
-                        {{ $this->copyToAction }}
-                        {{ $this->renameAction }}
-                        {{ $this->deleteAction }}
+                        {{ $this->moreActions() }}
                     </div>
+                    @if ($preview['tooLarge'] ?? false)
+                        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ __('This file is too large to show here.') }}</p>
+                    @endif
                 </x-filament::section>
             </aside>
         @endif

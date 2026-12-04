@@ -17,7 +17,9 @@ class SecurityHeaders
         $response = $next($request);
 
         $response->headers->set('X-Frame-Options', 'DENY');
-        $response->headers->set('Content-Security-Policy', "frame-ancestors 'none'");
+        // A policy the response set itself (the Files preview's sandbox) is kept.
+        $policy = $response->headers->get('Content-Security-Policy');
+        $response->headers->set('Content-Security-Policy', ($policy === null || $policy === '' ? '' : $policy.'; ')."frame-ancestors 'none'");
         $response->headers->set('Referrer-Policy', 'same-origin');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
 

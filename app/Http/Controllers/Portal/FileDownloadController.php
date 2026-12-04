@@ -98,7 +98,7 @@ final class FileDownloadController
      * The name for browsers that do not read filename*: printable ASCII
      * without the characters the header may not hold.
      */
-    private static function fallback(string $name): string
+    public static function fallback(string $name): string
     {
         $ascii = (string) preg_replace('/[^\x20-\x7E]|[%\/\\\\"]/', '_', Str::ascii($name));
 

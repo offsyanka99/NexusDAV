@@ -12,7 +12,7 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 
 **Version 2.** Import and export of `.ics` files includes notes. The user portal can edit that person's own notes (built: PR 57): a list of the notes of every calendar that holds them, with a calendar filter and search; create, edit and delete a note with a title, text and an optional date. This is the first NexusDAV screen that edits a note. The admin panel still does not.
 
-**Version 2.x.** No note-specific mail. Trash and restore of a deleted note is added.
+**Version 2.x.** No note-specific mail. Trash and restore of a deleted note is added. The **Text** field of a new or edited note gains a markdown toolbar (built: PR 106, released in 2.1.2, in the [Version 2.1.x plan](../plans/implementation-plan-v2.1.x.md)): bold, italic, underline, strikethrough, lists, headings, a quote, a line, a checkbox, a link and code (inline or a block), and **Preview**. The stored note stays a `VJOURNAL` whose `DESCRIPTION` is the markdown source; the portal renders it, and a read-only note opens rendered.
 
 ## Who does what
 
@@ -22,6 +22,7 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 | Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 (built: PR 57), in calendars the person may change; recurring ones since PR 78, for one occurrence, the following ones or all |
 | Move a note to another calendar | Depends on the client | No | Version 2.x (built: PR 77), from the edit |
 | Show the note | The client, when it supports `VJOURNAL` | No | Version 2 (built: PR 57) |
+| Format the note text with markdown | The client shows the stored description, marks included | No | Version 2.x (built: PR 106, released in 2.1.2), a toolbar at the top of the Text field. The description stores the source |
 
 The client that is expected to show notes is DAVx⁵ together with jtx Board. Other clients are best effort. Automated tests with vdirsyncer and the python caldav client pass, and DAVx⁵ with jtx Board passed the [client checklist](../testing/client-checklist.md) by hand on 0.1.3 and 0.1.4. See [Client compatibility](../guide.md#client-compatibility).
 
