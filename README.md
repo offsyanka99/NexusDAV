@@ -10,17 +10,21 @@ Built on top of the [sabre/dav](https://sabre.io/) PHP library.
 
 ## Status
 
-Version 1 is built, and all five Version 1.x milestones are out (multilingual admin panel, reliable sync, sharing of calendars and address books, Files, WebDAV file storage that an admin switches on, and WebDAV-Push, sent by an optional queue worker). 1.6.0 added the export and import of the server settings and a factory reset. **2.0.0 adds the user portal** at the server's address, on by default: every user signs in with their main password and manages their own calendars and events, tasks, notes, contacts, files, shares and app passwords, with search, import and export of ICS and VCF, and holiday calendars. It also adds scheduled server tasks (maintenance an admin times on the **Scheduled tasks** page) and a free-space limit for uploads. **2.1.0** adds repeating events in the portal (one occurrence, the following ones, or the whole series), drag on the calendar, a color on one event, birthday calendars, contact photos and duplicate merge, a file quota, and a Trash for deleted files. Several files can be moved, copied or deleted together, and a folder can be uploaded or downloaded as a zip. The current release is `2.1.0` (first release `0.1.0`). The repository contains a FrankenPHP container, `/health`, the first admin, and user, principal, and app-password management. `/dav/` accepts an app password and serves only that user's own data. Creating a user also creates that user's calendar home (`/dav/calendars/<username>/`) and address book home (`/dav/addressbooks/<username>/`), each with a default collection (`default`). The admin panel lists, creates, edits, and deletes calendars and address books for a user. A client discovers them from `/dav/`. The panel also has a Dashboard, Settings and Configuration pages (DAV services, time, rate limits, sessions), and a Diagnostics page with failed logins, DAV errors and every app password. The panel is available in English and Russian: each admin picks a language in the user menu, and the Configuration page sets the server default. Every request is logged with an ID that also appears on Diagnostics. Images for amd64 and arm64 are published to `ghcr.io/offsyanka99/nexusdav`, and tested reverse-proxy configurations for Caddy, nginx and Traefik are in [docs/proxy](docs/proxy/). Sync passes automated tests with vdirsyncer and the python caldav client. DAVx5 and Thunderbird were tested by hand on 0.1.3 with the [client checklist](docs/testing/client-checklist.md). 0.1.4 fixes the one failure found, a calendar deleted and created again with the same name. Apple clients have not been tried yet.
+The current release is **2.1.0**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`.
 
-NexusDAV is built for homelabs and small teams. It is not a mail, chat or office-document suite, and it is not a hosted multi-tenant service.
+The admin panel, in English and Russian, creates users and their calendars and address books, and holds the server settings. The user portal is on at the server's address: each person signs in with their account password and works with their own calendars, contacts, tasks, notes, and files, and can share a calendar or an address book with someone else on this server. A client uses an app password and finds its collections from `/dav/`.
+
+NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
-- No email before Version 2.x. Emailed replies to invitations are never read.
-- The database is chosen before the first start and cannot be switched afterwards in Version 1.
-- Notes (VJOURNAL) show up only in a few clients.
+- PostgreSQL or SQLite is chosen at the first start and stays that way.
+- Files stay off until an admin turns them on under **Settings → Files**.
+- The server does not send email.
+- Notes show up in few clients. The one the project uses is DAVx⁵ with jtx Board.
+- DAVx⁵, Thunderbird, and Apple Calendar and Contacts have been used with it. The client table is in the [guide](docs/guide.md#client-compatibility).
 
-Details, versions and the full roadmap are in the [guide](docs/guide.md).
+Setup, backup, and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
