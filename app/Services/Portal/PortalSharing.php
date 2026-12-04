@@ -7,6 +7,7 @@ use App\Models\AddressBookInstance;
 use App\Models\CalendarInstance;
 use App\Models\User;
 use App\Services\Dav\SharingService;
+use App\Services\Mail\ShareMail;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\TooManySearches;
@@ -47,6 +48,7 @@ final class PortalSharing
     public function __construct(
         private PortalCollections $collections,
         private SharingService $sharing,
+        private ShareMail $shareMail,
     ) {}
 
     /**
@@ -167,6 +169,7 @@ final class PortalSharing
             }
 
             $this->call(fn () => $this->sharing->share($owned, $sharee, $access));
+            $this->shareMail->shared($owned, $sharee, $access);
             $count++;
         }
 

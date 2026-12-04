@@ -6,6 +6,7 @@ use App\Exceptions\ResetBusyException;
 use App\Models\User;
 use App\Services\FactoryReset;
 use App\Services\FileUsage;
+use App\Services\Mail\OutboundMail;
 use App\Services\SettingsService;
 use App\Services\SettingsTransfer;
 use App\Support\LocaleCatalog;
@@ -24,6 +25,7 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Http\UploadedFile;
@@ -36,7 +38,8 @@ use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Server-wide preferences: time, rate limiting, sessions and diagnostics.
+ * Server-wide preferences: time, rate limiting, sessions, diagnostics and
+ * outbound email.
  * DAV services are on the Settings page. Below the form, the settings of
  * both pages are exported to and imported from a JSON file, and the Danger
  * Zone resets the server to a fresh install (FactoryReset) after two
@@ -87,6 +90,16 @@ class Configuration extends SettingsPage
             'session_secure_cookie',
             'diagnostics_retention_days',
             'notification_seconds',
+            'mail',
+            'smtp_host',
+            'smtp_port',
+            'smtp_encryption',
+            'smtp_username',
+            'smtp_password',
+            'mail_from_address',
+            'mail_from_name',
+            'mail_login',
+            'mail_lockout',
         ];
     }
 
@@ -193,8 +206,139 @@ class Configuration extends SettingsPage
                         $this->lockable($this->number('diagnostics_retention_days', __('Keep failed logins and DAV errors for'))
                             ->suffix(__('days')), 'diagnostics_retention_days'),
                     ]),
+                $this->emailSection(),
             ])
             ->statePath('data');
+    }
+
+    private function emailSection(): Section
+    {
+        $mailOn = fn (Get $get): bool => (bool) $get('mail');
+
+        return Section::make(__('Email'))
+            ->description(__('One SMTP account sends every mail of this server, through the queue worker. A change applies to the next mail.'))
+            ->columns(2)
+            ->schema([
+                $this->lockable(
+                    Toggle::make('mail')
+                        ->label(__('Outbound email'))
+                        ->helperText(__('Off: nothing is queued or sent, and the rest of the server works as before.'))
+                        ->live()
+                        ->columnSpanFull(),
+                    'mail',
+                ),
+                $this->lockable(
+                    TextInput::make('smtp_host')
+                        ->label(__('SMTP server'))
+                        ->maxLength(255)
+                        ->required($mailOn),
+                    'smtp_host',
+                ),
+                $this->lockable($this->number('smtp_port', __('Port')), 'smtp_port'),
+                $this->lockable(
+                    Select::make('smtp_encryption')
+                        ->label(__('Encryption'))
+                        ->options(OutboundMail::encryptions())
+                        ->required()
+                        ->selectablePlaceholder(false)
+                        ->helperText(__('STARTTLS usually uses port 587, TLS port 465. None sends the password and the mail unencrypted.')),
+                    'smtp_encryption',
+                ),
+                $this->lockable(
+                    TextInput::make('smtp_username')
+                        ->label(__('Username'))
+                        ->maxLength(255)
+                        ->autocomplete(false)
+                        ->helperText(__('Empty: the server is used without signing in.')),
+                    'smtp_username',
+                ),
+                $this->lockable(
+                    TextInput::make('smtp_password')
+                        ->label(__('Password'))
+                        ->password()
+                        ->revealable()
+                        ->maxLength(255)
+                        ->autocomplete('new-password')
+                        ->helperText(fn (): string => app(SettingsService::class)->isSaved('smtp_password')
+                            ? __('A password is saved, encrypted. Leave this empty to keep it.')
+                            : __('Stored encrypted. It is never shown again and is not in the settings file.')),
+                    'smtp_password',
+                ),
+                $this->lockable(
+                    TextInput::make('mail_from_address')
+                        ->label(__('From address'))
+                        ->email()
+                        ->maxLength(255)
+                        ->required($mailOn),
+                    'mail_from_address',
+                ),
+                $this->lockable(
+                    TextInput::make('mail_from_name')
+                        ->label(__('From name'))
+                        ->maxLength(100),
+                    'mail_from_name',
+                ),
+                $this->lockable(
+                    Toggle::make('mail_login')
+                        ->label(__('Sign-in notices'))
+                        ->helperText(__('One mail to the user on each sign-in to the admin panel or the portal. Not for devices that sync.')),
+                    'mail_login',
+                ),
+                $this->lockable(
+                    Toggle::make('mail_lockout')
+                        ->label(__('Lockout notices'))
+                        ->helperText(__('One mail to the user when too many wrong passwords block sign-ins to the account.')),
+                    'mail_lockout',
+                ),
+                Actions::make([
+                    Action::make('sendTestMail')
+                        ->label(__('Send a test message'))
+                        ->icon(Heroicon::OutlinedPaperAirplane)
+                        ->color('gray')
+                        ->tooltip(__('Uses the saved settings. Sends one message to your own email address.'))
+                        ->action(fn () => $this->sendTestMail()),
+                ])->key('emailActions')->columnSpanFull(),
+            ]);
+    }
+
+    private function sendTestMail(): void
+    {
+        $user = Filament::auth()->user();
+        $mail = app(OutboundMail::class);
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        if (! $mail->enabled()) {
+            Notification::make()
+                ->warning()
+                ->title(__('Outbound email is off'))
+                ->body(__('Turn it on, fill in the SMTP server and the From address, and save first.'))
+                ->send();
+
+            return;
+        }
+
+        $failure = $mail->sendTest($user);
+
+        if ($failure === null) {
+            Notification::make()
+                ->success()
+                ->title(__('Test message sent'))
+                ->body(__('Sent to :address. Check that it arrived.', ['address' => $user->email]))
+                ->send();
+
+            return;
+        }
+
+        [$title, $body] = match ($failure) {
+            OutboundMail::SIGN_IN => [__('The mail server refused the sign-in'), __('Check the username and the password.')],
+            OutboundMail::ADDRESS => [__('The mail server refused the address'), __('Check the From address and your own email address.')],
+            default => [__('Could not connect to the mail server'), __('Check the server, the port and the encryption.')],
+        };
+
+        Notification::make()->danger()->title($title)->body($body)->send();
     }
 
     /**

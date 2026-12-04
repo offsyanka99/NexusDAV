@@ -3,6 +3,8 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Auth\PortalLogin;
+use App\Filament\Auth\RequestPasswordLink;
+use App\Filament\Auth\SetPassword;
 use App\Filament\Portal\Account;
 use App\Filament\Portal\AppPasswords;
 use App\Http\Controllers\Portal\CollectionExportController;
@@ -42,6 +44,7 @@ class PortalPanelProvider extends PanelProvider
                 // Before the session: with the switch off nothing of the portal runs.
                 ->middleware([RequirePortal::class], isPersistent: true)
                 ->login(PortalLogin::class)
+                ->passwordReset(RequestPasswordLink::class, SetPassword::class)
                 ->brandName('NexusDAV'),
         )
             ->topNavigation()

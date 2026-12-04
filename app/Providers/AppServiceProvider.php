@@ -13,6 +13,8 @@ use App\Services\Dav\AddressBookBackend;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\DavAuthBackend;
 use App\Services\DiagnosticEventWriter;
+use App\Services\Mail\AccountMail;
+use App\Services\Mail\Invitations;
 use App\Services\Portal\PortalLog;
 use App\Services\Push\PushChanges;
 use App\Services\Push\PushKeys;
@@ -56,6 +58,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(PushKeys::class);
         $this->app->scoped(PushChanges::class);
         $this->app->scoped(ResetGate::class);
+        $this->app->scoped(Invitations::class);
         $this->app->bind(PushSender::class, WebPushSender::class);
         $this->app->bind(PushResolver::class, SystemPushResolver::class);
     }
@@ -81,6 +84,10 @@ class AppServiceProvider extends ServiceProvider
 
             if ($panel === 'portal' && $event->user instanceof User) {
                 PortalLog::info('Portal sign-in', ['username' => $event->user->username]);
+            }
+
+            if ($event->user instanceof User) {
+                app(AccountMail::class)->signedIn($event->user, $panel);
             }
         });
 

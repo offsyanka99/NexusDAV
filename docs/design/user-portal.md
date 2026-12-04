@@ -212,7 +212,7 @@ As panel settings, they are in `SettingsService::DEFINITIONS`, so the environmen
 - Copy / Move and folder upload
 - Quotas (built in Version 2.x: the storage card shows the quota bar)
 - Editing recurring events, reminders and invitations (on-server scheduling UI; scheduling itself is a server feature)
-- Email of any kind, including a password reset by email
+- Email of any kind, including a password reset by email (Version 2.x: password links by email are built, PR 96)
 
 ## Settled questions
 

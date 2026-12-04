@@ -4,6 +4,7 @@ namespace App\Portal\Sharing;
 
 use App\Models\User;
 use App\Services\Dav\SharingService;
+use App\Services\Mail\ShareMail;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\Exceptions\TooManySearches;
 use App\Services\Portal\PortalCollections;
@@ -79,7 +80,11 @@ trait ManagesShares
                 }
 
                 PortalLog::info('Portal share added', ['username' => $this->sharingUser()->username, 'count' => $count]);
-                Notification::make()->success()->title(__('Shared'))->send();
+                Notification::make()
+                    ->success()
+                    ->title(__('Shared'))
+                    ->body($count > 0 && ! app(ShareMail::class)->enabled() ? __('No email was sent: outbound email is off.') : null)
+                    ->send();
             });
     }
 

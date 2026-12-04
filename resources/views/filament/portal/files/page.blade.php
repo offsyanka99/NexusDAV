@@ -13,10 +13,8 @@
     <div class="flex flex-col gap-6 lg:flex-row" x-data="nexusdavFileDrag()" x-on:pointerdown="pointerDown($event)" x-on:click.capture="click($event)">
         {{-- Sidebar --}}
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Folders') }}">
-            <div class="flex flex-wrap gap-2">
-                <x-filament::button icon="heroicon-m-arrow-up-tray" x-data x-on:click="$dispatch('nexusdav-choose-files')">{{ __('Upload') }}</x-filament::button>
-                <x-filament::button icon="heroicon-m-folder" color="gray" x-data x-on:click="$dispatch('nexusdav-choose-folder')">{{ __('Upload folder') }}</x-filament::button>
-                {{ $this->newFolderAction }}
+            <div class="nexusdav-files-new w-full">
+                {{ $this->newMenu() }}
             </div>
 
             <nav aria-label="{{ __('My files') }}">

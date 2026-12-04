@@ -58,6 +58,7 @@ One card with a row of status items. Each item has a coloured dot, a label and a
 |---|---|---|---|
 | Application | The page rendering at all | Green, `OK` | Not shown, since the page would not load |
 | Database | The same check as `/health` | Green, `OK`, with the type (`PostgreSQL` or `SQLite`) | Red, `Unavailable` |
+| Email (Version 2.x) | Outbound email settings; **Check** (shown while email is on) opens the SMTP connection and signs in, waiting at most 5 seconds, and sends nothing | Green, `OK`, with `Last sent` and the time, or `No message sent yet`; grey `Off` while email is off | Red, `Unavailable` after a failed Check, with `Could not connect.` or `The sign-in was refused.` |
 | Version | `NexusDAV` plus `NEXUSDAV_VERSION`, set at image build time (a release shows its version and the tagged commit, for example `0.1.6+4f82db8`; CI builds use `ci+<commit>`; a local build without it shows `dev`) | Plain text | |
 
 Rules:
@@ -125,6 +126,7 @@ One card that stays quiet when everything is fine.
   - DAV errors in the last 24 hours: rejected DAV logins (401) and other 4xx and 5xx answers, as on the Diagnostics page. A rejected DAV login therefore appears in both lines;
   - while WebDAV-Push is on and the queue worker is not running (stale for five minutes, or never seen): `WebDAV-Push is on, but the queue worker is not running. Push messages wait until it starts.` (0.5.0);
   - a scheduled task whose last run failed: `N scheduled tasks failed their last run`, linking to **Scheduled tasks** (Version 2);
+  - mail that failed after its last try: `N emails failed to send` (Version 2.x);
   - when the database check fails, the card shows only `The database is unavailable` in red, because the other counts cannot be read.
 - Show counts, not details. Names, IP addresses and reasons stay on Diagnostics.
 - The 24-hour window is fixed in Version 1.

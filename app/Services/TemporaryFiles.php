@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Dav\FileStorage;
+use App\Services\Portal\Import\ImportJobs;
 use FilesystemIterator;
 use SplFileInfo;
 use Throwable;
@@ -12,8 +13,10 @@ use Throwable;
  * in the system temporary directory (an import that stopped half way), and
  * in the file storage's uploads folder the `upload-*` files (uploads and
  * chunked uploads with their `.json`) and `deleted-*` files and folders (a
- * deleted entry or a user's home whose removal stopped). Only entries with these prefixes, at least a day
- * old, are removed. A link is removed as a link, never followed.
+ * deleted entry or a user's home whose removal stopped), and an import
+ * file left under `.meta` a day after its import closed. Only entries with
+ * these prefixes, at least a day old, are removed. A link is removed as a
+ * link, never followed.
  */
 class TemporaryFiles
 {
@@ -37,6 +40,11 @@ class TemporaryFiles
         if ($uploads !== null) {
             $this->sweep($uploads, ['upload-' => 'file', 'deleted-' => 'any'], $cutoff, $counts);
         }
+
+        $imports = app(ImportJobs::class)->cleanLeftovers($now);
+        $counts['files'] += $imports['files'];
+        $counts['folders'] += $imports['folders'];
+        $counts['failed'] += $imports['failed'];
 
         return $counts;
     }

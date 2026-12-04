@@ -26,6 +26,8 @@ final class ScheduledTasks
         Tasks\CleanExpiredRecordsTask::class,
         Tasks\CountFileStorageTask::class,
         Tasks\EmptyTrashTask::class,
+        Tasks\AdminReportTask::class,
+        Tasks\AgendaMailTask::class,
     ];
 
     /**

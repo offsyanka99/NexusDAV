@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Dav\FileStorage;
 use App\Services\FileQuota;
 use App\Services\FileUsage;
+use App\Services\Mail\AccountMail;
 use App\Services\Portal\PortalConfig;
 use App\Services\UserService;
 use App\Support\PanelErrorTranslator;
@@ -208,6 +209,14 @@ class UserResource extends Resource
                                     ->dehydrated(false)
                                     ->required(fn (Get $get): bool => filled($get('password'))),
                                 Text::make(__('At least :count characters. Required for admins. Optional for everyone else. It signs in to the user portal, and admins to the admin panel too; never to DAV, where devices use app passwords.', ['count' => UserService::MIN_PASSWORD_LENGTH]))
+                                    ->columnSpanFull(),
+                                Toggle::make('send_password_link')
+                                    ->label(__('Email a sign-in link'))
+                                    ->visible(fn (string $operation): bool => $operation === 'create' && PortalConfig::enabled())
+                                    ->disabled(fn (): bool => ! app(AccountMail::class)->enabled())
+                                    ->helperText(fn (): string => app(AccountMail::class)->enabled()
+                                        ? __('Only when the password is left empty: the user gets a link to choose one in the portal. It works once, for 60 minutes.')
+                                        : __('Outbound email is off. Set the password here instead.'))
                                     ->columnSpanFull(),
                             ]),
                         Toggle::make('is_admin')

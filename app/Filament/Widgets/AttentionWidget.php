@@ -5,7 +5,9 @@ namespace App\Filament\Widgets;
 use App\Filament\Pages\Diagnostics;
 use App\Filament\Pages\ScheduledTasks;
 use App\Services\DiagnosticsSummary;
+use App\Services\Mail\MailQueue;
 use App\Services\Scheduling\ScheduledTaskRunner;
+use App\Services\ServerHealth;
 use App\Support\DatabaseHealth;
 use App\Support\WorkerStatusLabel;
 use Filament\Infolists\Components\TextEntry;
@@ -63,6 +65,42 @@ class AttentionWidget extends SchemaWidget
                 ->state(trans_choice(':count DAV error in the last 24 hours|:count DAV errors in the last 24 hours', $davErrors, ['count' => Number::format($davErrors)]))
                 ->icon(Heroicon::ExclamationTriangle)
                 ->iconColor('warning')
+                ->url($diagnostics);
+        }
+
+        $health = app(ServerHealth::class);
+
+        if ($health->disk()['state'] === ServerHealth::LOW) {
+            $lines[] = TextEntry::make('disk')
+                ->label(__('Disk'))
+                ->hiddenLabel()
+                ->state(__('Free space is low'))
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('warning')
+                ->url($diagnostics);
+        }
+
+        $failedJobs = (int) $health->queue()['failed'];
+
+        if ($failedJobs > 0) {
+            $lines[] = TextEntry::make('failed_jobs')
+                ->label(__('Failed jobs'))
+                ->hiddenLabel()
+                ->state(trans_choice(':count job failed on the queue|:count jobs failed on the queue', $failedJobs, ['count' => Number::format($failedJobs)]))
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('danger')
+                ->url($diagnostics);
+        }
+
+        $failedMail = app(MailQueue::class)->failedCount();
+
+        if ($failedMail > 0) {
+            $lines[] = TextEntry::make('failed_mail')
+                ->label(__('Mail'))
+                ->hiddenLabel()
+                ->state(trans_choice(':count email failed to send|:count emails failed to send', $failedMail, ['count' => Number::format($failedMail)]))
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('danger')
                 ->url($diagnostics);
         }
 

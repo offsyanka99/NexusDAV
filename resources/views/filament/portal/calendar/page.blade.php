@@ -25,6 +25,7 @@
 @endphp
 
 <x-filament-panels::page>
+    @include('filament.portal.import.progress', ['import' => $this->importActivity()])
     @include('filament.portal.calendar.drag')
     <div class="flex flex-col gap-6 lg:flex-row">
         {{-- Sidebar --}}

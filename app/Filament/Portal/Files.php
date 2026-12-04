@@ -7,6 +7,7 @@ use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\FileQuota;
 use App\Services\FileUsage;
+use App\Services\Portal\ChunkedUploads;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\PortalException;
@@ -16,10 +17,12 @@ use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
@@ -215,6 +218,34 @@ class Files extends PortalPage implements HasTable
             ->body($failed > 0 ? trans_choice(':count file was not uploaded.|:count files were not uploaded.', $failed, ['count' => $failed]) : null)
             ->status($failed > 0 ? 'warning' : 'success')
             ->send();
+    }
+
+    /**
+     * The sidebar control. Upload file and Upload folder open the page's
+     * hidden inputs; New folder is the modal below.
+     */
+    public function newMenu(): ActionGroup
+    {
+        return ActionGroup::make([
+            Action::make('uploadFile')
+                ->label(__('Upload file'))
+                ->icon('heroicon-o-arrow-up-tray')
+                ->alpineClickHandler('$dispatch(\'nexusdav-choose-files\'); close()'),
+            Action::make('uploadFolder')
+                ->label(__('Upload folder'))
+                ->icon('heroicon-o-folder')
+                ->alpineClickHandler('$dispatch(\'nexusdav-choose-folder\'); close()'),
+            $this->newFolderAction(),
+        ])
+            ->label(__('New'))
+            ->icon('heroicon-m-chevron-down')
+            ->iconPosition(IconPosition::After)
+            ->color('primary')
+            ->button()
+            ->extraAttributes(['class' => 'w-full'])
+            ->extraDropdownAttributes(['class' => 'w-full'])
+            ->dropdownPlacement('bottom-start')
+            ->livewire($this);
     }
 
     public function newFolderAction(): Action
@@ -544,6 +575,8 @@ class Files extends PortalPage implements HasTable
                 'start' => route('filament.portal.files.uploads.start'),
                 'upload' => route('filament.portal.files.uploads.chunk', ['upload' => '__UPLOAD__']),
                 'token' => csrf_token(),
+                'user' => (int) $this->user()->getKey(),
+                'chunk' => ChunkedUploads::chunkSize(),
                 'limit' => FileStore::uploadLimit(),
                 'folderLimit' => FileStore::FOLDER_UPLOAD_LIMIT,
                 'text' => [
@@ -559,7 +592,7 @@ class Files extends PortalPage implements HasTable
                     'tooLarge' => __('The file is larger than the maximum upload size of :size MB.', ['size' => intdiv(FileStore::uploadLimit(), 1048576)]),
                     'network' => __('The connection was lost. Retry to go on where it stopped.'),
                     'failed' => __('The upload failed.'),
-                    'unreadable' => __('The dropped files could not be read. Try Upload or Upload folder.'),
+                    'unreadable' => __('The dropped files could not be read. Open New and choose Upload file or Upload folder.'),
                 ],
             ],
         ];

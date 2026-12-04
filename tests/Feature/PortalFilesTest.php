@@ -61,6 +61,30 @@ class PortalFilesTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_new_opens_upload_file_upload_folder_and_new_folder(): void
+    {
+        $html = Livewire::test(Files::class)->html();
+
+        $trigger = strpos($html, 'fi-ac-btn-group');
+        $uploadFile = strpos($html, "\$dispatch('nexusdav-choose-files'); close()");
+        $uploadFolder = strpos($html, "\$dispatch('nexusdav-choose-folder'); close()");
+        $newFolder = strpos($html, "mountAction('newFolder')");
+
+        $this->assertNotFalse($trigger);
+        $this->assertGreaterThan($trigger, $uploadFile);
+        $this->assertGreaterThan($uploadFile, $uploadFolder);
+        $this->assertGreaterThan($uploadFolder, $newFolder);
+        $this->assertStringContainsString('New', substr($html, $trigger, $uploadFile - $trigger));
+        $this->assertStringContainsString('nexusdav-files-new', $html);
+        $this->assertMatchesRegularExpression('/class="[^"]*(?:w-full[^"]*fi-dropdown|fi-dropdown[^"]*w-full)/', $html);
+        $this->assertMatchesRegularExpression('/class="[^"]*(?:w-full[^"]*fi-ac-btn-group|fi-ac-btn-group[^"]*w-full)/', $html);
+        $this->assertStringContainsString('Upload file', $html);
+        $this->assertStringContainsString('Upload folder', $html);
+        $this->assertStringContainsString('New folder', $html);
+        $this->assertStringContainsString('webkitdirectory', $html);
+        $this->assertStringNotContainsString('x-on:click="$dispatch(\'nexusdav-choose-files\')"', $html);
+    }
+
     public function test_new_folder_rename_and_delete_reach_a_webdav_client_and_push(): void
     {
         $topic = $this->subscribe('/dav/files/ada/', 'ada', $this->token)->topic;

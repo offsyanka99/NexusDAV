@@ -28,6 +28,7 @@ use InvalidArgumentException;
  * @property int|null $work_hours_start
  * @property int|null $work_hours_end
  * @property array<string, mixed>|null $portal_state
+ * @property bool $agenda_mail
  */
 #[Fillable([
     'username',
@@ -191,6 +192,20 @@ class User extends Authenticatable implements FilamentUser, HasName
     }
 
     /**
+     * A password link of this panel may set the password (PR 96). Unlike
+     * canAccessPanel(), the portal does not need a password yet: the link
+     * is how a new user chooses one.
+     */
+    public function canSetPasswordOn(string $panel): bool
+    {
+        return match ($panel) {
+            'admin' => $this->is_admin && $this->is_active,
+            'portal' => $this->is_active && PortalConfig::enabled(),
+            default => false,
+        };
+    }
+
+    /**
      * The main password is set. It signs in to the portal and the admin
      * panel, never to DAV.
      */
@@ -256,6 +271,7 @@ class User extends Authenticatable implements FilamentUser, HasName
             'work_hours_start' => 'integer',
             'work_hours_end' => 'integer',
             'portal_state' => 'array',
+            'agenda_mail' => 'boolean',
         ];
     }
 }

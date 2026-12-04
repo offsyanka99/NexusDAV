@@ -17,6 +17,7 @@ final class PanelErrorTranslator
             'Email must be a valid email address.' => __('Email must be a valid email address.'),
             'The email has already been taken.' => __('The email has already been taken.'),
             'An admin must have a password.' => __('An admin must have a password.'),
+            'An import is already running.' => __('An import is already running.'),
             'The storage quota must be a whole number of bytes.' => __('The storage quota must be a whole number of bytes.'),
             'The user could not be deleted.' => __('The user could not be deleted.'),
             'The principal could not be created.' => __('The principal could not be created.'),

@@ -246,6 +246,36 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Outbound email
+    |--------------------------------------------------------------------------
+    |
+    | One SMTP account sends every mail, from the queue worker. Encryption is
+    | "none" (plain, no STARTTLS), "tls" (implicit TLS, usually port 465) or
+    | "starttls" (STARTTLS required, usually port 587). The password set in
+    | the panel is stored encrypted with APP_KEY.
+    |
+    */
+
+    'mail' => [
+        'enabled' => env('NEXUSDAV_MAIL', false),
+        'smtp' => [
+            'host' => env('NEXUSDAV_SMTP_HOST'),
+            'port' => env('NEXUSDAV_SMTP_PORT', 587),
+            'encryption' => env('NEXUSDAV_SMTP_ENCRYPTION', 'starttls'),
+            'username' => env('NEXUSDAV_SMTP_USERNAME'),
+            'password' => env('NEXUSDAV_SMTP_PASSWORD'),
+            'timeout' => 15,
+        ],
+        'from' => [
+            'address' => env('NEXUSDAV_MAIL_FROM_ADDRESS'),
+            'name' => env('NEXUSDAV_MAIL_FROM_NAME', 'NexusDAV'),
+        ],
+        'login' => env('NEXUSDAV_MAIL_LOGIN', false),
+        'lockout' => env('NEXUSDAV_MAIL_LOCKOUT', false),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Panel settings
     |--------------------------------------------------------------------------
     |

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Mail\OutboundMail;
 use App\Services\Scheduling\CronSchedule;
 use App\Services\Scheduling\ScheduledTasks;
 use App\Support\LocaleCatalog;
@@ -229,6 +230,16 @@ final class SettingsTransfer
             'diagnostics_retention_days' => __('Keep failed logins and DAV errors for'),
             'notification_seconds' => __('Close messages after'),
             'sync_history_days' => __('Keep sync history for'),
+            'mail' => __('Outbound email'),
+            'smtp_host' => __('SMTP server'),
+            'smtp_port' => __('Port'),
+            'smtp_encryption' => __('Encryption'),
+            'smtp_username' => __('Username'),
+            'smtp_password' => __('Password'),
+            'mail_from_address' => __('From address'),
+            'mail_from_name' => __('From name'),
+            'mail_login' => __('Sign-in notices'),
+            'mail_lockout' => __('Lockout notices'),
             default => ScheduledTasks::forSetting($key)?->label() ?? $key,
         };
     }
@@ -261,6 +272,7 @@ final class SettingsTransfer
                 default => __('Saturday'),
             },
             'log_level', 'push_log_level', 'portal_log_level' => ucfirst((string) $value),
+            'smtp_encryption' => OutboundMail::encryptions()[(string) $value] ?? (string) $value,
             default => ScheduledTasks::forSetting($key) !== null && is_string($value) ? CronSchedule::describe($value) : (is_scalar($value) ? (string) $value : ''),
         };
     }

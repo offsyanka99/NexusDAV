@@ -3,6 +3,8 @@
 namespace App\Services\Dav;
 
 use App\Models\User;
+use App\Services\Mail\Invitations;
+use App\Services\Mail\Reminders;
 use App\Services\Portal\Index\ItemIndexer;
 use App\Services\Push\PushChanges;
 use Illuminate\Support\Facades\DB;
@@ -365,15 +367,24 @@ class CalendarBackend extends SabreCalendarBackend
         DavLimits::assertName($objectUri, 'The resource name');
 
         $etag = parent::createCalendarObject($calendarId, $objectUri, $calendarData);
-        $this->index($calendarId, (string) $objectUri, $calendarData, (string) $etag);
+        $id = self::calendarIdOf($calendarId);
+        $data = $this->written($id, (string) $objectUri, $calendarData);
+        $this->index($id, (string) $objectUri, $data, (string) $etag);
+        app(Invitations::class)->changed($id, (string) $objectUri, null, $data);
+        app(Reminders::class)->changed($id, (string) $objectUri, null, $data);
 
         return $etag;
     }
 
     public function updateCalendarObject($calendarId, $objectUri, $calendarData)
     {
+        $id = self::calendarIdOf($calendarId);
+        $before = $this->stored($id, (string) $objectUri);
         $etag = parent::updateCalendarObject($calendarId, $objectUri, $calendarData);
-        $this->index($calendarId, (string) $objectUri, $calendarData, (string) $etag);
+        $data = $this->written($id, (string) $objectUri, $calendarData);
+        $this->index($id, (string) $objectUri, $data, (string) $etag);
+        app(Invitations::class)->changed($id, (string) $objectUri, $before, $data);
+        app(Reminders::class)->changed($id, (string) $objectUri, $before, $data);
 
         return $etag;
     }
@@ -384,9 +395,13 @@ class CalendarBackend extends SabreCalendarBackend
      */
     public function deleteCalendarObject($calendarId, $objectUri)
     {
+        $id = self::calendarIdOf($calendarId);
+        $before = $this->stored($id, (string) $objectUri);
         parent::deleteCalendarObject($calendarId, $objectUri);
 
-        app(ItemIndexer::class)->forgetCalendarObject(self::calendarIdOf($calendarId), (string) $objectUri);
+        app(ItemIndexer::class)->forgetCalendarObject($id, (string) $objectUri);
+        app(Invitations::class)->changed($id, (string) $objectUri, $before, null);
+        app(Reminders::class)->changed($id, (string) $objectUri, $before, null);
     }
 
     /**
@@ -394,15 +409,25 @@ class CalendarBackend extends SabreCalendarBackend
      * (a DAV request's, or a store's). It is keyed by the calendar id, not
      * the instance, so a shared calendar has one set of rows.
      */
-    private function index(mixed $calendarId, string $objectUri, mixed $calendarData, string $etag): void
+    private function index(int $id, string $objectUri, string $calendarData, string $etag): void
     {
-        $id = self::calendarIdOf($calendarId);
-
-        if (! is_string($calendarData)) {
-            $calendarData = (string) ($this->getCalendarObject([$id, 0], $objectUri)['calendardata'] ?? '');
-        }
-
         app(ItemIndexer::class)->indexCalendarObject($id, $objectUri, $calendarData, $etag);
+    }
+
+    /**
+     * The body just written, as a string: sabre passes a PUT's body as a
+     * stream.
+     */
+    private function written(int $id, string $objectUri, mixed $calendarData): string
+    {
+        return is_string($calendarData) ? $calendarData : (string) ($this->getCalendarObject([$id, 0], $objectUri)['calendardata'] ?? '');
+    }
+
+    private function stored(int $id, string $objectUri): ?string
+    {
+        $data = DB::table('calendarobjects')->where('calendarid', $id)->where('uri', $objectUri)->value('calendardata');
+
+        return $data === null ? null : BinaryValue::toString($data);
     }
 
     private static function calendarIdOf(mixed $calendarId): int

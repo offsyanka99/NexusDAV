@@ -1,5 +1,6 @@
 {{-- The Contacts app (App\Filament\Portal\Contacts): address books, the contact list, and the open contact. --}}
 <x-filament-panels::page>
+    @include('filament.portal.import.progress', ['import' => $this->importActivity()])
     <div class="nexusdav-contacts flex flex-col gap-6 lg:flex-row">
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Address books') }}">
             <div>

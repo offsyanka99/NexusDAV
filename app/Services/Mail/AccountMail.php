@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Services\Mail;
+
+use App\Models\User;
+use Filament\Facades\Filament;
+use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
+use SensitiveParameter;
+
+/**
+ * Mail about the account itself (PR 96): password links, sign-in notices
+ * and lockout notices. Each goes to the account's own address, in the
+ * user's language, through the queue. At most PER_HOUR of them reach one
+ * user in an hour; the rest are counted in the log and not sent.
+ */
+class AccountMail
+{
+    public const PER_HOUR = 10;
+
+    public const PASSWORD_LINK = 'password-link';
+
+    public const NEW_ACCOUNT = 'new-account';
+
+    public const SIGN_IN = 'sign-in';
+
+    public const LOCKOUT = 'lockout';
+
+    public function __construct(private OutboundMail $mail) {}
+
+    public function enabled(): bool
+    {
+        return $this->mail->enabled();
+    }
+
+    /**
+     * Makes a new password link of $panel for the user and mails it. False
+     * when nothing was sent: email is off, the user may not set a password
+     * there, a link went out in the last minute, or the hourly cap.
+     */
+    public function sendPasswordLink(User $user, string $panel, bool $newAccount = false): bool
+    {
+        if (! $this->enabled() || ! $user->canSetPasswordOn($panel)) {
+            return false;
+        }
+
+        $sent = false;
+
+        Password::broker()->sendResetLink(
+            ['email' => (string) $user->email],
+            function (CanResetPassword $user, #[SensitiveParameter] string $token) use ($panel, $newAccount, &$sent): void {
+                if ($user instanceof User) {
+                    $sent = $this->passwordLink($user, Filament::getPanel($panel)->getResetPasswordUrl($token, $user), $newAccount);
+                }
+            },
+        );
+
+        if ($sent) {
+            Log::info('Password link sent', ['username' => $user->username]);
+        }
+
+        return $sent;
+    }
+
+    /**
+     * A link that sets a new password. $newAccount words it for a user who
+     * has no password yet.
+     */
+    public function passwordLink(User $user, string $url, bool $newAccount = false): bool
+    {
+        $locale = $user->resolvedLocale();
+        $replace = ['username' => $user->username, 'minutes' => $this->linkMinutes()];
+
+        if ($newAccount) {
+            return $this->send($user, self::NEW_ACCOUNT, __('Your NexusDAV account', [], $locale), self::paragraphs(
+                __('An account was made for you on NexusDAV. Your username is :username.', $replace, $locale),
+                __('To choose your password, open this link within :minutes minutes:', $replace, $locale),
+                $url,
+                __('The link works once. When it has expired, use "Forgot password?" on the sign-in page.', [], $locale),
+            ));
+        }
+
+        return $this->send($user, self::PASSWORD_LINK, __('Reset your NexusDAV password', [], $locale), self::paragraphs(
+            __('A new password was asked for the NexusDAV account :username.', $replace, $locale),
+            __('To choose it, open this link within :minutes minutes:', $replace, $locale),
+            $url,
+            __('The link works once. If you did not ask for it, ignore this message: your password stays as it is.', [], $locale),
+        ));
+    }
+
+    /**
+     * After a sign-in to the admin panel or the portal, while the switch is on.
+     */
+    public function signedIn(User $user, string $panel): bool
+    {
+        if (! (bool) config('nexusdav.mail.login')) {
+            return false;
+        }
+
+        $locale = $user->resolvedLocale();
+        $zone = $user->resolvedTimezone();
+
+        return $this->send($user, self::SIGN_IN, __('New sign-in to NexusDAV', [], $locale), self::paragraphs(
+            __('The account :username signed in to the :panel on :time (:zone).', [
+                'username' => $user->username,
+                'panel' => $panel === 'admin' ? __('admin panel', [], $locale) : __('user portal', [], $locale),
+                'time' => now()->setTimezone($zone)->format('Y-m-d H:i'),
+                'zone' => $zone,
+            ], $locale),
+            __('If this was not you, change your password and tell your administrator.', [], $locale),
+        ));
+    }
+
+    /**
+     * Sign-ins to the account are blocked for $seconds after too many wrong
+     * passwords, while the switch is on.
+     */
+    public function lockedOut(User $user, int $seconds): bool
+    {
+        if (! (bool) config('nexusdav.mail.lockout')) {
+            return false;
+        }
+
+        $locale = $user->resolvedLocale();
+
+        return $this->send($user, self::LOCKOUT, __('Sign-ins to your NexusDAV account are blocked for now', [], $locale), self::paragraphs(
+            __('Too many wrong passwords were tried for the account :username. Sign-ins from that place are blocked for :minutes minutes.', [
+                'username' => $user->username,
+                'minutes' => max(1, (int) ceil($seconds / 60)),
+            ], $locale),
+            __('If this was not you, someone may be guessing your password. Choose a long password, and tell your administrator.', [], $locale),
+        ));
+    }
+
+    private static function paragraphs(string ...$paragraphs): string
+    {
+        return implode("\n\n", $paragraphs);
+    }
+
+    private function send(User $user, string $type, string $subject, string $text): bool
+    {
+        if (! $this->mail->enabled() || $user->email === '') {
+            return false;
+        }
+
+        $key = 'nexusdav-account-mail:'.$user->getKey();
+
+        if (RateLimiter::tooManyAttempts($key, self::PER_HOUR)) {
+            RateLimiter::hit($key, 3600);
+            Log::notice('Mail not sent: hourly limit of account mail', [
+                'type' => $type,
+                'username' => $user->username,
+                'over' => RateLimiter::attempts($key) - self::PER_HOUR,
+            ]);
+
+            return false;
+        }
+
+        RateLimiter::hit($key, 3600);
+
+        return $this->mail->queue(new MailMessage($type, $user->email, $subject, $text));
+    }
+
+    private function linkMinutes(): int
+    {
+        return (int) config('auth.passwords.'.config('auth.defaults.passwords', 'users').'.expire', 60);
+    }
+}

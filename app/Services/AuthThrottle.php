@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\User;
+use App\Services\Mail\AccountMail;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
@@ -22,6 +25,34 @@ final class AuthThrottle
     public function hit(string $source, string $username): void
     {
         RateLimiter::hit($this->key($source, $username), $this->decaySeconds());
+    }
+
+    /**
+     * A sign-in was refused because $limiterKey is over its limit. The first
+     * refusal of each block mails the account named by $login, when there
+     * is one (PR 96); its email and its username count as one block. The
+     * answer to the client does not change.
+     */
+    public function refused(string $source, string $limiterKey, string $login): void
+    {
+        if (! (bool) config('nexusdav.mail.lockout')) {
+            return;
+        }
+
+        $login = mb_strtolower(trim($login));
+        $user = $login === '' ? null : User::query()
+            ->where(str_contains($login, '@') ? 'email' : 'username', $login)
+            ->first();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        $seconds = max(1, RateLimiter::availableIn($limiterKey));
+
+        if (Cache::add('nexusdav-lockout-mail:'.$this->key($source, $user->username), true, $seconds)) {
+            app(AccountMail::class)->lockedOut($user, $seconds);
+        }
     }
 
     public function key(string $source, string $username): string

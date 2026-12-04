@@ -82,6 +82,11 @@ class Contacts extends PortalPage implements HasTable
 
     protected string $view = 'filament.portal.contacts.page';
 
+    public function mount(): void
+    {
+        $this->watchImport();
+    }
+
     public function getTitle(): string
     {
         return __('Contacts');

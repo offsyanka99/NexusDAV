@@ -43,6 +43,23 @@ Before you start: take a database backup of each server, and run the queue worke
 | D11 | Set up DAVx⁵ again with a new app password, with WebDAV-Push on (step 12b of the [client checklist](client-checklist.md#12-webdav-push)), then set Thunderbird up again and change an event in the same calendar | DAVx⁵ subscribes again (new push keys) and gets the change by push |
 | D12 | Repeat D1 to D5 with the panel in Russian | Every text of the section, the dialogs, the errors and the notification is Russian |
 
+## Health and email (PR 94 to PR 101)
+
+Before you start: run the queue worker, have an SMTP account you can sign in to (and a wrong password for it), the portal on, and two users with email addresses, one of them an admin. Watch the container log while you test.
+
+| ID | Do | Pass |
+|---|---|---|
+| H1 | Open the Dashboard | **Server status** shows Database, Disk (OK with free of total), Queue (Running, waiting and failed counts) and Email **Off**. **Diagnostics → Health** shows the same three entries without Email |
+| H2 | Stop the worker; wait five minutes; reload | Queue **Not running**. Start it again: **Running** |
+| H3 | **Configuration → Email**: fill in the SMTP account, save, **Send a test message** | "Test message sent", and the message arrives. The log has `Mail sent` with type `test` and the domain only |
+| H4 | Dashboard → Email | **OK**, "Last sent" a moment ago. **Check**: "The mail server answered and accepted the sign-in" |
+| H5 | Save a wrong SMTP password; Dashboard → **Check** | **Unavailable**, "The sign-in was refused.", with no host or server answer on the page. Set a host that does not answer: "Could not connect." within about 5 seconds |
+| H6 | With the wrong password, request a password link from the portal sign-in page | After the tries (about 1, 5, 15 and 60 minutes; or stop the worker and use `queue:work --once` to speed up) **Diagnostics → Mail** shows the mail **Waiting to try again**, then **Failed**, with type "Password link" and the recipient's domain, never the address. **Needs attention** shows "1 email failed to send" |
+| H7 | Fix the password; **Retry** on the failed row | "The mail is back on the queue"; the mail arrives and the row goes. **Delete** on another failed row asks first, then removes it |
+| H8 | Turn email off; create an event with an email reminder two minutes ahead, and wait for it | **Diagnostics → Mail** shows "Not sent: email is off", type Reminder. Dashboard → Email is **Off**, and **Check** is gone |
+| H9 | `curl -i /health` with SMTP failing | `200 {"status":"ok"}` |
+| H10 | Repeat H1, H4 to H7 with the panel in Russian | Every text is Russian |
+
 ## Results
 
 | Run log | |

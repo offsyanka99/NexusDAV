@@ -46,7 +46,10 @@ final class PanelSetup
                 'info' => Color::Sky,
                 'success' => Color::Emerald,
                 'warning' => Color::Amber,
-                'danger' => Color::Rose,
+                'danger' => array_replace(Color::Rose, [
+                    500 => '#c40c0c',
+                    600 => '#a80808',
+                ]),
                 'gray' => Color::Gray,
             ])
             ->renderHook(PanelsRenderHook::BODY_END, fn (): string => self::sessionTimeout())

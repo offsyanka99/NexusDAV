@@ -54,5 +54,7 @@ The **Scheduled tasks** card (after Needs attention) shows the next task due and
 | `prune-sync-history` | Daily at 02:30 | 74 |
 | `clean-expired-records` | Daily at 02:45 | 74 |
 | `count-file-storage` | Weekly, Sunday at 03:30 | 75 |
+| `agenda-mail` | Daily at 06:30 | 100 of the 2.x.x plan |
+| `admin-report` | Daily at 07:00 | 100 of the 2.x.x plan |
 
 The guide describes what each one does ([Scheduled tasks](../guide.md#scheduled-tasks)).

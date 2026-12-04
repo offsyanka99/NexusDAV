@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Portal\Calendar;
 use App\Filament\Portal\Contacts;
+use App\Models\PortalImport;
 use App\Models\User;
 use App\Services\Dav\BinaryValue;
 use App\Services\Dav\CollectionService;
@@ -232,6 +233,7 @@ class PortalImportTest extends TestCase
             ->assertMountedActionModalSee(['Import into "Calendar" finished', 'Added', 'Refused', 'Item 3', 'Nameless', 'The item has no UID.']);
 
         $this->assertSame(2, DB::table('calendarobjects')->where('calendarid', $this->calendarId($this->ada))->count());
+        $this->assertSame(0, PortalImport::query()->count(), 'A file under the threshold is imported while the page waits.');
 
         Livewire::test(Contacts::class)
             ->mountAction('importCollection', ['type' => CollectionRef::ADDRESS_BOOK, 'id' => $this->addressBookId($this->ada)])

@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Services\FileUsage;
+use App\Services\ServerHealth;
 use App\Services\SettingsService;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -211,17 +212,12 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
 
     private function keepBytes(): int
     {
-        return max(0, (int) app(SettingsService::class)->get('files_min_free_mb')) * 1024 * 1024;
+        return ServerHealth::keepBytes();
     }
 
-    /**
-     * Below twice the space to keep (PR 76).
-     */
     private function spaceIsLow(): bool
     {
-        $volume = app(FileUsage::class)->volume();
-
-        return $this->keepBytes() > 0 && $volume !== null && $volume['free'] < 2 * $this->keepBytes();
+        return app(ServerHealth::class)->disk()['state'] === ServerHealth::LOW;
     }
 
     private function time(int $timestamp): string

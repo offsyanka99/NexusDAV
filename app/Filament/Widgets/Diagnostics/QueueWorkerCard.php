@@ -3,14 +3,15 @@
 namespace App\Filament\Widgets\Diagnostics;
 
 use App\Filament\Widgets\SchemaWidget;
+use App\Services\ServerHealth;
 use App\Support\WorkerStatusLabel;
 use Filament\Infolists\Components\TextEntry;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Number;
 
 /**
- * Whether the queue worker runs, and how many jobs wait for it. Shown on
- * Diagnostics only.
+ * Whether the queue worker runs, and how many jobs wait for it or failed.
+ * Shown on Diagnostics only.
  */
 class QueueWorkerCard extends SchemaWidget
 {
@@ -24,7 +25,8 @@ class QueueWorkerCard extends SchemaWidget
     protected function entries(): array
     {
         $worker = WorkerStatusLabel::describe();
-        $waiting = DB::table('jobs')->count();
+        $waiting = app(ServerHealth::class)->waitingJobs();
+        $failed = DB::table('failed_jobs')->count();
 
         $entries = [
             TextEntry::make('worker')
@@ -35,6 +37,10 @@ class QueueWorkerCard extends SchemaWidget
             TextEntry::make('waiting')
                 ->label(__('Jobs waiting'))
                 ->state(Number::format($waiting)),
+            TextEntry::make('failed')
+                ->label(__('Failed jobs'))
+                ->state(Number::format($failed))
+                ->color($failed > 0 ? 'danger' : null),
         ];
 
         if ($worker['warning']) {

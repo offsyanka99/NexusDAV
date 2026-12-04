@@ -98,7 +98,7 @@ class FactoryResetTest extends TestCase
         $this->assertSame(1, DB::table('addressbooks')->count());
 
         foreach (['calendarobjects', 'calendarchanges', 'calendarsubscriptions', 'schedulingobjects', 'cards', 'addressbookchanges', 'addressbookinstances', 'locks', 'propertystorage',
-            'app_passwords', 'push_subscriptions', 'push_outbox', 'diagnostic_events', 'settings', 'jobs', 'job_batches', 'failed_jobs', 'cache', 'cache_locks'] as $table) {
+            'app_passwords', 'push_subscriptions', 'push_outbox', 'diagnostic_events', 'settings', 'jobs', 'job_batches', 'failed_jobs', 'cache', 'cache_locks', 'password_reset_tokens'] as $table) {
             $this->assertSame(0, DB::table($table)->count(), $table.' is not empty');
         }
 
@@ -361,6 +361,7 @@ class FactoryResetTest extends TestCase
         DB::table('cache_locks')->insert(['key' => 'l', 'owner' => 'o', 'expiration' => time() + 60]);
         DB::table('push_outbox')->insert(['topic' => 't', 'created_at' => $now, 'updated_at' => $now]);
         DB::table('worker_heartbeats')->insert(['worker' => 'w', 'started_at' => $now, 'beat_at' => $now]);
+        DB::table('password_reset_tokens')->insert(['email' => 'ada@example.com', 'token' => 'hashed', 'created_at' => $now]);
 
         foreach (['keep-me' => $this->root_admin, 'admin-phone' => $this->root_admin, 'ada-1' => $this->ada] as $id => $user) {
             DB::table('sessions')->insert(['id' => $id, 'user_id' => $user->getKey(), 'payload' => '', 'last_activity' => time()]);

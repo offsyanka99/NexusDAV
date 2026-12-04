@@ -10,7 +10,7 @@ Built on top of the [sabre/dav](https://sabre.io/) PHP library.
 
 ## Status
 
-The current release is **2.1.0**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`.
+The current release is **2.1.1**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`.
 
 The admin panel, in English and Russian, creates users and their calendars and address books, and holds the server settings. The user portal is on at the server's address: each person signs in with their account password and works with their own calendars, contacts, tasks, notes, and files, and can share a calendar or an address book with someone else on this server. A client uses an app password and finds its collections from `/dav/`.
 
@@ -20,7 +20,7 @@ A few limits matter before you install:
 
 - PostgreSQL or SQLite is chosen at the first start and stays that way.
 - Files stay off until an admin turns them on under **Settings → Files**.
-- The server does not send email.
+- Email is off until an admin sets up an SMTP account under **Configuration → Email**. NexusDAV runs no mail server and reads no incoming mail.
 - Notes show up in few clients. The one the project uses is DAVx⁵ with jtx Board.
 - DAVx⁵, Thunderbird, and Apple Calendar and Contacts have been used with it. The client table is in the [guide](docs/guide.md#client-compatibility).
 
@@ -28,7 +28,7 @@ Setup, backup, and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.1.0`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.1.1`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -66,7 +66,7 @@ Setup, backup, and the roadmap are in the [guide](docs/guide.md).
 
 6. Connect a client with that user's **app password**, not the account password. Client steps and DAV URLs are in the [guide](docs/guide.md#client-setup-and-compatibility).
 
-Lost the admin password? Reset it from the container shell, as described in the [guide](docs/guide.md#resetting-the-admin-password). There is no web page that sets it.
+Lost the admin password? With email on, **Forgot password?** on the sign-in page sends a link. The shell command in the [guide](docs/guide.md#resetting-the-admin-password) works with email off.
 
 ## Documentation
 

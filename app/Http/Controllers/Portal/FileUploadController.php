@@ -56,7 +56,7 @@ final class FileUploadController
         }
 
         return $this->answer(function () use ($request, $upload, $offset): JsonResponse {
-            $result = $this->uploads()->chunk($this->user(), $upload, $offset, $request->getContent(true));
+            $result = $this->uploads()->chunk($this->user(), $upload, $offset, $request->getContent(true), $request->boolean('replace'));
 
             if ($result['done']) {
                 PortalLog::info('Portal file uploaded', ['username' => $this->user()->username]);

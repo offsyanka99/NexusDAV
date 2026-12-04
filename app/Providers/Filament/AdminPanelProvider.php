@@ -3,6 +3,8 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Auth\Login;
+use App\Filament\Auth\RequestPasswordLink;
+use App\Filament\Auth\SetPassword;
 use App\Services\Portal\PortalConfig;
 use Filament\Actions\Action;
 use Filament\Pages\Dashboard;
@@ -20,6 +22,7 @@ class AdminPanelProvider extends PanelProvider
                 ->id('admin')
                 ->path('admin')
                 ->login(Login::class)
+                ->passwordReset(RequestPasswordLink::class, SetPassword::class)
                 ->brandName('NexusDAV'),
         )
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')

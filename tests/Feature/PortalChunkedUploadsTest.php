@@ -201,9 +201,76 @@ class PortalChunkedUploadsTest extends TestCase
         $this->assertSame([], $this->leftovers());
     }
 
+    public function test_the_tenth_chunk_notices_a_name_taken_meanwhile_and_replace_finishes_it(): void
+    {
+        $id = (string) $this->postJson('/files/uploads', ['name' => 'movie.bin', 'size' => 10])->json('id');
+
+        for ($i = 0; $i < 4; $i++) {
+            $this->chunk($id, $i, 'a')->assertOk()->assertJson(['done' => false]);
+        }
+
+        file_put_contents($this->root.'/ada/movie.bin', 'taken');
+
+        // A chunk before the tenth still lands after another client takes the name.
+        $this->chunk($id, 4, 'a')->assertOk()->assertJson(['received' => 5, 'done' => false]);
+
+        for ($i = 5; $i < 9; $i++) {
+            $this->chunk($id, $i, 'a')->assertOk()->assertJson(['done' => false]);
+        }
+
+        // Sending an accepted chunk again does not count as the next one.
+        $this->chunk($id, 8, 'a')->assertOk()->assertJson(['received' => 9, 'done' => false]);
+        $this->chunk($id, 50, 'b')->assertStatus(409)->assertJson(['code' => 'offset', 'received' => 9]);
+
+        $this->chunk($id, 9, 'b')->assertStatus(409)->assertJsonPath('code', 'exists');
+        $this->assertSame('taken', file_get_contents($this->root.'/ada/movie.bin'));
+        $this->assertCount(2, $this->leftovers());
+        $this->getJson('/files/uploads/'.$id)->assertOk()->assertJson(['received' => 9]);
+
+        $this->chunk($id, 9, 'b', true)->assertOk()->assertJson(['done' => true]);
+        $this->assertSame(str_repeat('a', 9).'b', file_get_contents($this->root.'/ada/movie.bin'));
+        $this->assertSame([], $this->leftovers());
+    }
+
+    public function test_a_short_upload_keeps_its_partial_when_the_name_is_taken_as_it_finishes(): void
+    {
+        $id = (string) $this->postJson('/files/uploads', ['name' => 'note.txt', 'size' => 3])->json('id');
+        $this->chunk($id, 0, 'a')->assertOk();
+        $this->chunk($id, 1, 'b')->assertOk();
+        file_put_contents($this->root.'/ada/note.txt', 'taken');
+
+        $this->chunk($id, 2, 'c')->assertStatus(409)->assertJsonPath('code', 'exists');
+        $this->assertSame('taken', file_get_contents($this->root.'/ada/note.txt'));
+        $this->assertCount(2, $this->leftovers());
+        $this->getJson('/files/uploads/'.$id)->assertOk()->assertJson(['received' => 3]);
+
+        $this->chunk($id, 2, 'c', true)->assertOk()->assertJson(['done' => true]);
+        $this->assertSame('abc', file_get_contents($this->root.'/ada/note.txt'));
+        $this->assertSame([], $this->leftovers());
+    }
+
+    public function test_a_lock_on_the_tenth_chunk_removes_the_upload(): void
+    {
+        $id = (string) $this->postJson('/files/uploads', ['name' => 'movie.bin', 'size' => 10])->json('id');
+
+        for ($i = 0; $i < 9; $i++) {
+            $this->chunk($id, $i, 'a')->assertOk();
+        }
+
+        DB::table('locks')->insert(['owner' => 'phone', 'timeout' => 600, 'created' => time(), 'token' => 'opaquelocktoken:'.bin2hex(random_bytes(8)), 'scope' => 1, 'depth' => 0, 'uri' => 'files/ada/movie.bin']);
+
+        $this->chunk($id, 9, 'b')->assertStatus(423);
+        $this->assertSame([], $this->leftovers());
+        $this->getJson('/files/uploads/'.$id)->assertNotFound();
+        $this->assertFileDoesNotExist($this->root.'/ada/movie.bin');
+    }
+
     public function test_the_page_holds_the_uploader_and_reports_finished_uploads(): void
     {
         $this->get('/files')->assertOk()->assertSee('nexusdavFileUploads', false)->assertSee('__UPLOAD__', false)
+            ->assertSee('nexusdav.portal.uploads', false)
+            ->assertSee('\u0022user\u0022:'.$this->ada->getKey(), false)
+            ->assertSee('\u0022chunk\u0022:', false)
             ->assertSee('data-upload-list', false)->assertSee('max-h-64', false)->assertSee('data-upload-summary', false);
 
         Livewire::test(Files::class)
@@ -217,9 +284,11 @@ class PortalChunkedUploadsTest extends TestCase
         $this->postJson('/files/uploads', ['name' => 'x.txt', 'size' => 1])->assertNotFound();
     }
 
-    private function chunk(string $id, int $offset, string $data): TestResponse
+    private function chunk(string $id, int $offset, string $data, bool $replace = false): TestResponse
     {
-        return $this->call('PUT', '/files/uploads/'.$id.'?offset='.$offset, [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], $data);
+        $query = 'offset='.$offset.($replace ? '&replace=1' : '');
+
+        return $this->call('PUT', '/files/uploads/'.$id.'?'.$query, [], [], [], ['CONTENT_TYPE' => 'application/octet-stream', 'HTTP_ACCEPT' => 'application/json'], $data);
     }
 
     /**

@@ -13,6 +13,7 @@ use App\Portal\PortalState;
 use App\Portal\PortalTime;
 use App\Portal\Sharing\ManagesShares;
 use App\Services\Dav\CollectionService;
+use App\Services\Mail\Invitations;
 use App\Services\Portal\CalendarItemReader;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CalendarReader;
@@ -155,6 +156,7 @@ class Calendar extends PortalPage
         }
 
         $this->miniMonth = substr($this->date, 0, 7);
+        $this->watchImport();
     }
 
     public function getTitle(): string
@@ -431,6 +433,7 @@ class Calendar extends PortalPage
 
                 PortalLog::info('Portal event deleted', ['username' => $user->username]);
                 Notification::make()->success()->title(__('Event deleted'))->send();
+                $this->warnUnsentInvitations();
             });
     }
 
@@ -476,6 +479,7 @@ class Calendar extends PortalPage
                 if ($moved) {
                     PortalLog::info('Portal event changed', ['username' => $user->username]);
                     Notification::make()->success()->title(__('Event saved'))->send();
+                    $this->warnUnsentInvitations();
                 }
             });
     }
@@ -871,6 +875,17 @@ class Calendar extends PortalPage
         Notification::make()->success()->title($title)
             ->body($dropped > 0 ? trans_choice(':count changed occurrence was removed.|:count changed occurrences were removed.', $dropped, ['count' => $dropped]) : null)
             ->send();
+        $this->warnUnsentInvitations();
+    }
+
+    /**
+     * After a save that would have mailed external attendees (PR 98).
+     */
+    private function warnUnsentInvitations(): void
+    {
+        if (app(Invitations::class)->takeUnsent() > 0) {
+            Notification::make()->warning()->title(__('Invitations were not sent: outbound email is off.'))->send();
+        }
     }
 
     /**

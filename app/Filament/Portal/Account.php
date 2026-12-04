@@ -5,6 +5,8 @@ namespace App\Filament\Portal;
 use App\Models\User;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
+use App\Services\Mail\AccountMail;
+use App\Services\Mail\OutboundMail;
 use App\Services\Portal\CurrentPassword;
 use App\Services\Portal\PortalLog;
 use App\Services\UserService;
@@ -28,8 +30,8 @@ use InvalidArgumentException;
 use SensitiveParameter;
 
 /**
- * The signed-in user's own settings: time zone, week numbers, and the main
- * password. Every action reads the user from the session again, never from
+ * The signed-in user's own settings: time zone, week numbers, the daily
+ * agenda mail, and the main password. Every action reads the user from the session again, never from
  * the page's state.
  *
  * @property-read Schema $form
@@ -57,6 +59,7 @@ class Account extends PortalPage
             'show_week_numbers' => $user->show_week_numbers,
             'work_hours_start' => PortalTime::workHours($user)[0],
             'work_hours_end' => PortalTime::workHours($user)[1],
+            'agenda_mail' => (bool) $user->agenda_mail,
         ]);
     }
 
@@ -93,6 +96,14 @@ class Account extends PortalPage
                             ->gt('work_hours_start')
                             ->helperText(__('The calendar shades the hours outside working hours, and weekends.')),
                     ]),
+                Section::make(__('Email'))
+                    ->schema([
+                        Toggle::make('agenda_mail')
+                            ->label(__('Daily agenda by email'))
+                            ->helperText(fn (): string => app(OutboundMail::class)->enabled()
+                                ? __('Each morning, your events of the next seven days and your overdue tasks, to your email address.')
+                                : __('Each morning, your events of the next seven days and your overdue tasks, to your email address. Outbound email is off on this server, so nothing is sent now.')),
+                    ]),
             ])
             ->statePath('data');
     }
@@ -127,6 +138,7 @@ class Account extends PortalPage
             'show_week_numbers' => (bool) ($state['show_week_numbers'] ?? false),
             'work_hours_start' => $start === 9 && $end === 17 ? null : $start,
             'work_hours_end' => $start === 9 && $end === 17 ? null : $end,
+            'agenda_mail' => (bool) ($state['agenda_mail'] ?? false),
         ])->save();
 
         PortalLog::info('Portal account settings saved', ['username' => $user->username]);
@@ -179,7 +191,32 @@ class Account extends PortalPage
                 ->action(function (array $data): void {
                     $this->changePassword((string) ($data['password'] ?? ''));
                 }),
+            Action::make('emailPasswordLink')
+                ->label(__('Email me a password link'))
+                ->icon(Heroicon::OutlinedEnvelope)
+                ->color('gray')
+                ->visible(fn (): bool => app(AccountMail::class)->enabled())
+                ->requiresConfirmation()
+                ->modalIcon(Heroicon::OutlinedEnvelope)
+                ->modalDescription(fn (): string => __('For when you do not know the current password. The link goes to :address and works once, for 60 minutes.', ['address' => (string) $this->user()->email]))
+                ->modalSubmitActionLabel(__('Send'))
+                ->action(fn () => $this->emailPasswordLink()),
         ];
+    }
+
+    private function emailPasswordLink(): void
+    {
+        if (app(AccountMail::class)->sendPasswordLink($this->user(), 'portal')) {
+            Notification::make()
+                ->success()
+                ->title(__('Password link sent'))
+                ->body(__('Open it within 60 minutes.'))
+                ->send();
+
+            return;
+        }
+
+        $this->notifyError(__('No password link was sent'), __('A link was sent a moment ago, or too many were sent this hour. Try again later.'));
     }
 
     private function changePassword(#[SensitiveParameter] string $password): void

@@ -3,13 +3,16 @@
 namespace App\Services\Portal;
 
 use App\Models\User;
+use App\Services\Dav\ChunkOffset;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\UploadTooLarge;
 use App\Services\FileQuota;
+use App\Services\Portal\Exceptions\AlreadyExists;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\RequestBody;
 use Sabre\DAV\Exception as DavException;
+use Throwable;
 
 /**
  * Large uploads from the portal's Files page in chunks (PR 61). start()
@@ -18,8 +21,12 @@ use Sabre\DAV\Exception as DavException;
  * beside it; chunk() appends the chunks in order; the last one moves the
  * file into place through FileStore, with the checks again. An upload is
  * the signed-in user's only: another user's id is NotFound, like a missing
- * one. Unfinished uploads are removed by the stale-upload cleanup a day
- * after their last chunk; a refused chunk removes its upload at once.
+ * one. The page can ask again after a reload and go on from the bytes held
+ * (PR 82). Before every tenth chunk, and again before the file is placed,
+ * the name, the lock, the quota and the free space are checked; a name taken
+ * meanwhile leaves the upload in place so the same id can replace it.
+ * Unfinished uploads are removed by the stale-upload cleanup a day after
+ * their last chunk; a refused chunk removes its upload at once.
  */
 final class ChunkedUploads
 {
@@ -68,36 +75,63 @@ final class ChunkedUploads
         $id = bin2hex(random_bytes(16));
         $path = $this->guard(fn (): string => $this->storage->startChunkedUpload($id));
 
-        $meta = json_encode([
-            'user' => (int) $user->getKey(),
-            'folder' => $target['folder'],
-            'name' => $target['name'],
-            'size' => $size,
-            'replace' => $replace,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-
-        if (@file_put_contents($path.'.json', $meta) !== strlen($meta)) {
+        try {
+            $this->saveMeta($path, [
+                'user' => (int) $user->getKey(),
+                'folder' => $target['folder'],
+                'name' => $target['name'],
+                'size' => $size,
+                'replace' => $replace,
+                'chunks' => 0,
+            ]);
+        } catch (InvalidItem $exception) {
             $this->remove($path);
 
-            throw new InvalidItem('There is not enough free space on the server.');
+            throw $exception;
         }
 
         return ['id' => $id, 'chunk' => self::chunkSize()];
     }
 
     /**
-     * Appends a chunk at $offset; the last one places the file.
+     * Appends a chunk at $offset; the last one places the file. $replace is
+     * the page's Replace for a name taken while the upload was running: it is
+     * kept on the upload and the finished file replaces the one that took the
+     * name. A chunk past the bytes held is refused before that check.
      *
      * @param  resource|string  $data
      * @return array{received: int, done: bool, entry: ?FileEntry}
      */
-    public function chunk(User $user, string $id, int $offset, mixed $data): array
+    public function chunk(User $user, string $id, int $offset, mixed $data, bool $replace = false): array
     {
         [$path, $meta] = $this->upload($user, $id);
-        @touch($path.'.json');
+
+        if ($replace) {
+            $meta['replace'] = true;
+            $this->saveMeta($path, $meta);
+        } else {
+            @touch($path.'.json');
+        }
+
+        clearstatcache(true, $path);
+        $held = (int) filesize($path);
+
+        // Before the name is checked again, so a bad offset is not reported as a taken name.
+        if ($offset < 0 || $offset > $held) {
+            throw new ChunkOffset($held);
+        }
+
+        $continuing = $offset === $held;
+        $number = $meta['chunks'] + 1;
+
+        if ($replace || ($continuing && $number % 10 === 0)) {
+            $this->recheck($user, $path, $meta);
+        }
 
         try {
             $received = $this->storage->appendChunk($path, $offset, $data, $meta['size']);
+        } catch (ChunkOffset $exception) {
+            throw $exception;
         } catch (UploadTooLarge) {
             $this->remove($path);
 
@@ -110,15 +144,30 @@ final class ChunkedUploads
             throw new InvalidItem($exception->getMessage(), 0, $exception);
         }
 
+        if ($continuing) {
+            $meta['chunks'] = $number;
+            // A missed count only delays the next check. The bytes stay.
+            $this->saveMeta($path, $meta);
+        } else {
+            @touch($path.'.json');
+        }
+
         if ($received < $meta['size']) {
             return ['received' => $received, 'done' => false, 'entry' => null];
         }
 
         try {
+            $this->recheck($user, $path, $meta);
             $entry = $this->files->placeUpload($user, $meta['folder'], $meta['name'], $path, $meta['replace']);
-        } finally {
+        } catch (AlreadyExists $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
             $this->remove($path);
+
+            throw $exception;
         }
+
+        $this->remove($path);
 
         return ['received' => $received, 'done' => true, 'entry' => $entry];
     }
@@ -143,7 +192,7 @@ final class ChunkedUploads
     /**
      * The upload's file and what start() kept, for its owner only.
      *
-     * @return array{0: string, 1: array{folder: string, name: string, size: int, replace: bool}}
+     * @return array{0: string, 1: array{user: int, folder: string, name: string, size: int, replace: bool, chunks: int}}
      */
     private function upload(User $user, string $id): array
     {
@@ -160,11 +209,54 @@ final class ChunkedUploads
         }
 
         return [$path, [
+            'user' => (int) $meta['user'],
             'folder' => (string) ($meta['folder'] ?? ''),
             'name' => (string) ($meta['name'] ?? ''),
             'size' => (int) ($meta['size'] ?? 0),
             'replace' => (bool) ($meta['replace'] ?? false),
+            'chunks' => (int) ($meta['chunks'] ?? 0),
         ]];
+    }
+
+    /**
+     * The name, the lock, the quota and the free space for the bytes still
+     * to come. A name that is now taken leaves the upload in place.
+     *
+     * @param  array{user: int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
+     */
+    private function recheck(User $user, string $path, array $meta): void
+    {
+        try {
+            $this->files->checkUpload($user, $meta['folder'], $meta['name'], $meta['size'], $meta['replace']);
+            clearstatcache(true, $path);
+            $remaining = max(0, $meta['size'] - (int) filesize($path));
+            $this->guard(fn () => $this->storage->ensureFreeSpace($remaining));
+        } catch (AlreadyExists $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            $this->remove($path);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param  array{user: int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
+     */
+    private function saveMeta(string $path, array $meta): void
+    {
+        $json = json_encode([
+            'user' => $meta['user'],
+            'folder' => $meta['folder'],
+            'name' => $meta['name'],
+            'size' => $meta['size'],
+            'replace' => $meta['replace'],
+            'chunks' => $meta['chunks'],
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+
+        if (@file_put_contents($path.'.json', $json) !== strlen($json)) {
+            throw new InvalidItem('There is not enough free space on the server.');
+        }
     }
 
     private function remove(string $path): void

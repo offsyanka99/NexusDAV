@@ -57,6 +57,10 @@ class PortalFileRaceTest extends TestCase
         $this->assertRefused(AlreadyExists::class, fn () => $uploads->chunk($this->ada, $second, 0, 'second'));
 
         $this->assertSame('first', file_get_contents($this->root.'/ada/report.pdf'));
+
+        // The refused upload stays, so the page's Replace can finish it; Skip removes it.
+        $this->assertSame(['upload-chunked-'.$second, 'upload-chunked-'.$second.'.json'], array_values(array_diff(scandir($this->root.'/'.FileStorage::UPLOADS) ?: [], ['.', '..'])));
+        $uploads->cancel($this->ada, $second);
         $this->assertSame([], array_values(array_diff(scandir($this->root.'/'.FileStorage::UPLOADS) ?: [], ['.', '..'])));
     }
 

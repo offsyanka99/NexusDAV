@@ -88,12 +88,19 @@ class Login extends BaseLogin
             );
         }
 
-        parent::rateLimit(
-            $throttle->maxAttempts(),
-            $throttle->decaySeconds(),
-            $method,
-            $component,
-        );
+        try {
+            parent::rateLimit(
+                $throttle->maxAttempts(),
+                $throttle->decaySeconds(),
+                $method,
+                $component,
+            );
+        } catch (TooManyRequestsException $exception) {
+            $login = $this->data['email'] ?? '';
+            $throttle->refused($this->throttleSource(), (string) $this->getRateLimitKey($method, $component), is_string($login) ? $login : '');
+
+            throw $exception;
+        }
     }
 
     protected function getRateLimitKey($method, $component = null)

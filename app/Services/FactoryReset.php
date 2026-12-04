@@ -40,14 +40,14 @@ final class FactoryReset
      * Emptied, apart from the rows of the admin and the session named in run().
      */
     public const RESET_TABLES = [
-        'users', 'principals', 'sessions',
+        'users', 'principals', 'sessions', 'password_reset_tokens',
         'app_passwords',
-        'item_index', 'holiday_calendars', 'birthday_calendars',
+        'item_index', 'holiday_calendars', 'birthday_calendars', 'calendar_reminders',
         'calendars', 'calendarinstances', 'calendarobjects', 'calendarchanges', 'calendarsubscriptions', 'schedulingobjects',
         'addressbooks', 'addressbookinstances', 'cards', 'addressbookchanges',
         'locks', 'propertystorage',
         'push_subscriptions', 'push_outbox',
-        'diagnostic_events', 'scheduled_task_runs',
+        'diagnostic_events', 'scheduled_task_runs', 'portal_imports',
         'settings',
         'jobs', 'job_batches', 'failed_jobs',
         'cache', 'cache_locks',

@@ -27,14 +27,14 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 - Holidays calendar (the country is selected first)
 - Custom color for a specific event (PR 90). **Released in 2.1.0**
 - Duplicate contact detection and merge (PR 91). **Released in 2.1.0.** Contact groups and categories are PR 84
-- Import / Export of ICS and VCF (calendars, contacts, tasks and notes)
+- Import / Export of ICS and VCF (calendars, contacts, tasks and notes). A file over 20 MB is imported by the queue worker, with progress on the page (PR 83). **Released in 2.1.1**
 
 ### Files and storage
 - User quotas for files. **Released in 2.1.0:** the admin sets `users.quota_bytes` in GB on the user form, writes over it are refused (507), and the Files page and the Storage card show a bar. Calendars and contacts do not count
 - Trash for files in the user portal (PR 86). **Released in 2.1.0.** Events, tasks, notes and contacts are PR 87
 - **In-browser preview** — view images, PDFs, office documents and common video formats directly in the portal without downloading them first. Office documents are PR 93. Images, PDF and video stay the follow-up named in PR 81
 - **Bulk operations** — select several files or folders and copy, move or delete them in one action (PR 102). Uploading a folder from the computer, and downloading one folder as a zip, are PR 103. **Released in 2.1.0.** Downloading a selection of files as a zip has no PR number yet.
-- Resume a portal upload after a reload (PR 82). Choosing the same file again continues from the bytes the server kept.
+- Resume a portal upload after a reload (PR 82). Choosing the same file again continues from the bytes the server kept. **Released in 2.1.1**
 
 ### Notes
 
@@ -45,20 +45,20 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 
 ### Server features
 
-- On-server CalDAV scheduling (invitations and free/busy between users on this server). No outbound email yet. PR 98 mails people who have no account and does not deliver a local invitation, free/busy, or a room booking
+- On-server CalDAV scheduling (invitations and free/busy between users on this server). Outbound email exists (PR 95). PR 98 mails people who have no account and does not deliver a local invitation, free/busy, or a room booking
   - A Scheduling on/off switch on the Settings page
   - Room and resource calendars that can be booked through scheduling
 
 ### Email and notifications
 
-- Outbound email through an external SMTP server (PR 95). The SMTP password is a secret and stays out of the settings file
-  - Invitations to people who are not users of this server (PR 98). Replies are not read
-  - Notifications and reminders (PR 99, `ACTION:EMAIL` on an event)
-  - Calendar and address book share notices (PR 97)
-  - Account notices (login notifications and account-lockout emails, each can be switched off) (PR 96)
-  - System reports (PR 100)
-- Replies to emailed invitations are not read or processed (PR 98)
-- Password reset can also email a link once SMTP is configured (the shell command from Version 1 still works without mail) (PR 96)
+- Outbound email through an external SMTP server (PR 95). The SMTP password is a secret and stays out of the settings file. **Released in 2.1.1**
+  - Invitations to people who are not users of this server (PR 98). Replies are not read. **Released in 2.1.1**
+  - Notifications and reminders (PR 99, `ACTION:EMAIL` on an event). **Released in 2.1.1**
+  - Calendar and address book share notices (PR 97). **Released in 2.1.1**
+  - Account notices (login notifications and account-lockout emails, each can be switched off) (PR 96). **Released in 2.1.1**
+  - System reports (PR 100). **Released in 2.1.1**
+- Replies to emailed invitations are not read or processed (PR 98). **Released in 2.1.1**
+- Password reset can also email a link once SMTP is configured (the shell command from Version 1 still works without mail) (PR 96). **Released in 2.1.1**
 
 ### Attachments and storage
 
@@ -78,10 +78,10 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 ### Admin and operations
 
 - Audit trail of successful logins and admin actions. Failed logins are already recorded on the Diagnostics page since Version 1
-- Fuller health checks (database, disk, queue, SMTP). Database, disk and queue are PR 94. SMTP is PR 101. The WebDAV-Push worker status shipped in 0.5.0 (running or not, last heartbeat, jobs waiting) and PR 94 reuses it
+- Fuller health checks (database, disk, queue, SMTP). Database, disk and queue are PR 94. SMTP is PR 101. The WebDAV-Push worker status shipped in 0.5.0 (running or not, last heartbeat, jobs waiting) and PR 94 reuses it. **Released in 2.1.1**
 - A small browser smoke in CI (PR 85): sign-in, the calendar `...` menu, the import dialog, a small upload and the Dashboard, on SQLite. The image smoke test stays the container check.
 - Automatic backups (local + remote: S3, Backblaze, etc.)
-- Settings that become secrets (the SMTP password) are left out of the settings file, which shipped in 1.6.0. The password itself is PR 95
+- Settings that become secrets (the SMTP password) are left out of the settings file, which shipped in 1.6.0. The password itself is PR 95. **Released in 2.1.1**
 - Optional two-factor authentication for the admin panel
 - **Multi-admin roles** — at least two roles: a full administrator and a user manager who can create and disable users but cannot change server settings, SMTP or backups.
 - **Impersonation** — an administrator can open the user portal as a specific user to reproduce a problem, with a clear audit log entry and a visible banner that impersonation is active.
@@ -97,14 +97,14 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 ### Dashboard
 
 - Storage and quota summary. The storage numbers are PR 89. The file quota is enforced and shown in the Users table. **Released in 2.1.0**
-- Extended health, mail queue and backup status. Health is PR 94, the mail queue is PR 101, and backups stay here
+- Extended health, mail queue and backup status. Health is PR 94 and the mail queue is PR 101, **released in 2.1.1**. Backups stay here
 
 ### Diagnostics
 
 - Collections without recent sync (no requests for a configurable period, for example 30 days)
 - Quotas and usage per user. Usage is PR 89. The file quota is enforced. **Released in 2.1.0**
-- Extended health check (PR 94, and SMTP in PR 101)
-- Mail queue (messages in failed or retrying state) (PR 101)
+- Extended health check (PR 94, and SMTP in PR 101). **Released in 2.1.1**
+- Mail queue (messages in failed or retrying state) (PR 101). **Released in 2.1.1**
 - Server log filter by username or principal. The Diagnostics tables can already be searched by username since Version 1
 - Backups (last successful backup, size, errors)
 
@@ -112,12 +112,12 @@ A basic user portal beside the admin panel. A UI draft is in [docs/design/user-p
 
 - Backup and restore of settings shipped in 1.6.0 (Configuration, export and import of the settings JSON). Backup and restore of the server's data (database and files) is not built yet.
 - Health check settings. PR 94 reuses **Keep this much free space** and the worker status, and adds no new health settings page
-- SMTP settings and the From address used for outbound email (PR 95)
+- SMTP settings and the From address used for outbound email (PR 95). **Released in 2.1.1**
 
 ### Calendar
 - Public read-only calendar links / ICS subscriptions
 - Birthdays calendar generated from contacts (PR 92). **Released in 2.1.0**
-- **Improved VALARM support** — better handling of reminders, including relative alarms and multiple alarms per event. Email alarms (`ACTION:EMAIL`) are PR 99; the rest stays here
+- **Improved VALARM support** — better handling of reminders, including relative alarms and multiple alarms per event. Email alarms (`ACTION:EMAIL`) are PR 99, **released in 2.1.1**; the rest stays here
 
 ## Later / not yet assigned to a version
 

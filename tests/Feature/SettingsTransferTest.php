@@ -45,7 +45,7 @@ class SettingsTransferTest extends TestCase
         $this->assertSame(1, $file['format_version']);
         $this->assertSame('1.6.0', $file['app_version']);
         $this->assertSame('2026-12-01T18:00:00Z', $file['exported_at']);
-        $this->assertSame(array_keys(SettingsService::definitions()), array_keys($file['settings']));
+        $this->assertSame(array_keys($this->exportable()), array_keys($file['settings']));
         $this->assertSame([], array_filter($file['settings'], static fn (mixed $value): bool => $value !== null));
 
         app(SettingsService::class)->save(['files' => true, 'files_max_upload_mb' => 512, 'log_level' => 'warning', 'week_start' => 0]);
@@ -117,7 +117,7 @@ class SettingsTransferTest extends TestCase
         $this->assertIsArray($file);
         $this->assertFalse($file['settings']['sharing']);
 
-        $this->assertContains(['info', 'Settings exported', ['admin' => 'root', 'settings' => count(SettingsService::definitions())]], $logged->lines);
+        $this->assertContains(['info', 'Settings exported', ['admin' => 'root', 'settings' => count($this->exportable())]], $logged->lines);
     }
 
     public function test_export_then_import_gives_the_same_settings_on_another_server(): void
@@ -184,7 +184,7 @@ class SettingsTransferTest extends TestCase
             'log_level' => SettingsTransfer::SKIP_ENVIRONMENT,
             'default_locale' => SettingsTransfer::SKIP_INVALID,
             'files_max_upload_mb' => SettingsTransfer::SKIP_INVALID,
-            'smtp_password' => SettingsTransfer::SKIP_UNKNOWN,
+            'smtp_password' => SettingsTransfer::SKIP_SECRET,
             'session_secure_cookie' => SettingsTransfer::SKIP_HTTPS,
         ], $plan['skipped']);
 
@@ -337,5 +337,13 @@ class SettingsTransferTest extends TestCase
         });
 
         return $logged;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function exportable(): array
+    {
+        return array_filter(SettingsService::definitions(), static fn (array $definition): bool => ! ($definition['secret'] ?? false));
     }
 }

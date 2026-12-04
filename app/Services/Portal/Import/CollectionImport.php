@@ -3,6 +3,7 @@
 namespace App\Services\Portal\Import;
 
 use App\Models\User;
+use App\Services\Mail\Invitations;
 use App\Services\Portal\BatchItem;
 use App\Services\Portal\BatchResult;
 use App\Services\Portal\CalendarItemStore;
@@ -13,6 +14,7 @@ use App\Services\Portal\Exceptions\ReadOnlyCollection;
 use App\Services\Portal\ItemStore;
 use App\Services\Portal\PortalCollections;
 use App\Support\PanelErrorTranslator;
+use Closure;
 
 /**
  * Imports an .ics file into a calendar or a .vcf file into an address book
@@ -34,6 +36,11 @@ final class CollectionImport
     public const MAX_BYTES = 128 * 1048576;
 
     public int $batchSize = self::BATCH;
+
+    /**
+     * Called after each written batch with the result so far (PR 83).
+     */
+    public ?Closure $afterBatch = null;
 
     public function __construct(private PortalCollections $collections) {}
 
@@ -67,7 +74,9 @@ final class CollectionImport
                 }
             })();
 
-            $this->write($user, app(CalendarItemStore::class), $ref, $items, $replace, $result);
+            // An imported file holds events that were sent before: no
+            // invitations (PR 98).
+            app(Invitations::class)->withoutMail(fn () => $this->write($user, app(CalendarItemStore::class), $ref, $items, $replace, $result));
 
             foreach ($splitter->refused as $refused) {
                 $result->refuse($refused['position'], $refused['label'], PanelErrorTranslator::translate($refused['reason']));
@@ -140,6 +149,10 @@ final class CollectionImport
                     $item['error'] === null ? '' : ($item['error']->body() ?? $item['error']->title()),
                 ),
             };
+        }
+
+        if ($this->afterBatch !== null) {
+            ($this->afterBatch)($result);
         }
     }
 

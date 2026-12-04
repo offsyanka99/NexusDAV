@@ -4,6 +4,12 @@
 @source '../../../../app/Portal/**/*';
 @source '../../../../resources/views/filament/portal/**/*';
 
+/* Files: New fills the sidebar, with the label centered and the chevron on the end. */
+.nexusdav-files-new .fi-ac-btn-group > .fi-icon:not(.fi-loading-indicator) {
+    position: absolute;
+    inset-inline-end: 0.75rem;
+}
+
 /* Contact photo: one circle size in Edit, whether or not Remove photo is shown.
    Two control lines (2.75rem) plus the gap between them. */
 .nexusdav-contact-photo .filepond--drop-label {

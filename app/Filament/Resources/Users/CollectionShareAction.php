@@ -9,6 +9,7 @@ use App\Models\HolidayCalendar;
 use App\Models\User;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\SharingService;
+use App\Services\Mail\ShareMail;
 use App\Support\PanelErrorTranslator;
 use Closure;
 use Filament\Actions\Action;
@@ -190,10 +191,12 @@ final class CollectionShareAction
         }
 
         $sharing = app(SharingService::class);
+        $mail = app(ShareMail::class);
 
         try {
             foreach ($users as $user) {
                 $sharing->share($record, $user, $access);
+                $mail->shared($record, $user, $access);
             }
         } catch (InvalidArgumentException $exception) {
             self::halt(PanelErrorTranslator::translate($exception->getMessage()));
@@ -204,6 +207,7 @@ final class CollectionShareAction
         Notification::make()
             ->success()
             ->title(__('Shares saved'))
+            ->body($mail->enabled() ? null : __('No email was sent: outbound email is off.'))
             ->send();
     }
 

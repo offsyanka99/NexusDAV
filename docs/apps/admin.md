@@ -8,7 +8,7 @@ The first admin is created on first start from `ADMIN_EMAIL` and `ADMIN_PASSWORD
 
 ## After sign-in
 
-Sign-in lands on the **Dashboard**. The Dashboard shows the server at a glance: server status, which services are running, and statistics. Later versions add detail to this page, such as storage numbers and fuller health checks. Version 1 still opens here, with the status that exists at that point. A UI draft is kept in [docs/design/admin-dashboard.md](../design/admin-dashboard.md).
+Sign-in lands on the **Dashboard**. The Dashboard shows the server at a glance: server status, which services are running, and statistics. Storage numbers are on the Files storage card (since 0.4.0). Database, disk, queue and email health are on **Server status** (released in 2.1.1). Version 1 still opens here, with the status that exists at that point. A UI draft is kept in [docs/design/admin-dashboard.md](../design/admin-dashboard.md).
 
 A menu links to the other admin pages. The items include **Settings**, **Configuration**, **Users** and **Diagnostics**, plus the other pages described below as they arrive. Whether that menu sits on the left or along the top is not decided yet.
 
@@ -56,7 +56,7 @@ The Configuration page holds server-wide preferences. A UI draft is kept in [doc
 **Version 2.x.**
 - Backup and restore settings for configuration and data.
 - Health check settings.
-- SMTP settings and the From address used for outbound email.
+- SMTP settings and the From address used for outbound email. Built (PR 95): section **Email** with **Outbound email**, SMTP server, port, encryption (STARTTLS, TLS or none), username, password (stored encrypted with `APP_KEY`, never shown again, not exported), From address and From name, each lockable by its `NEXUSDAV_*` variable, and **Send a test message** to the signed-in admin, which reports could not connect, sign-in refused or address refused without the host or the server's answer. **Sign-in notices** and **Lockout notices** (PR 96, `NEXUSDAV_MAIL_LOGIN` and `NEXUSDAV_MAIL_LOCKOUT`, both off) are in the same section.
 
 On the same page, a **Danger Zone** section (1.6.0) contains **Reset to Default**: a factory reset that deletes every other user, all data and files, and the saved settings, and keeps the admin who runs it. It asks twice: a warning with what is deleted and kept, then the server's name and the admin's password (see the guide's [Danger Zone](../guide.md#danger-zone-reset-to-default)).
 
@@ -90,8 +90,8 @@ The Diagnostics page shows operational status and recent problems. Its heading g
 **Version 2.x**
 - Collections without recent sync (no requests for a configurable period, for example 30 days)
 - Quotas and usage per user (size of calendars and contacts; the file quota and file usage are built)
-- Extended health check (database, disk, queue, SMTP, WebDAV-Push worker)
-- Mail queue (messages in failed or retrying state)
+- Extended health check (database, disk, queue, SMTP, WebDAV-Push worker). Database, disk and queue are built: a **Health** card on Diagnostics and the same three entries in the Dashboard's **Server status** (disk OK below twice **Keep this much free space** is Low; queue Running or Not running, with the waiting and failed job counts). **Needs attention** lists low free space (also with Files off) and failed jobs. The queue worker card adds the failed job count. SMTP is built as the Dashboard's **Email** entry (Off, OK with when the last mail went out, or Unavailable after a failed **Check**). `GET /health` stays the database only
+- Mail queue: built. A **Mail** section lists the mail waiting, waiting to try again, failed and not sent while email was off, by type and recipient domain, with **Retry** and **Delete** on a failed one. **Needs attention** counts failed mail
 - User log filter (filter server logs by username or principal)
 - Backups (last successful backup, size, errors)
 
@@ -129,7 +129,7 @@ The **Scheduled tasks** page lists the server's maintenance tasks: each one's sc
 **Version 2.x.**
 
 - Outbound email settings for the external SMTP server: invitations to people without an account, reminders, share notices, account notices, and reports. Login notifications and account-lockout emails can each be switched off. The panel does not read incoming mail.
-- A password reset can also email a link, once SMTP is configured. The shell command from Version 1 still works without mail.
+- A password reset can also email a link, once SMTP is configured. The shell command from Version 1 still works without mail. Built (PR 96): **Forgot password?** on both sign-in pages, and **Email a sign-in link** when a user is created without a password (see the guide's [Email](../guide.md#email)).
 - Storage statistics, an audit log of logins and admin actions, and fuller health checks. (The file quota per user is built.)
 - Optional two-factor authentication for the panel.
 - A layout optimised for mobile. Filament's layout is already responsive, and its light, dark and system theme switcher is already on.

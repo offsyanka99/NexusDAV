@@ -167,11 +167,11 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 
 | ID | Do | Pass |
 |---|---|---|
-| F1 | Open **Files** | The sidebar has Upload, New folder, the folder tree and Storage with a size and "Counted ..."; the list shows the client's files, folders first |
-| F2 | **New folder** "Photos", then click its name | "Folder created"; the breadcrumb reads Files > Photos; the client shows the folder |
-| F3 | **Upload** two files into Photos, one of them a photo of a few MB | Each has a progress bar and reads "Uploaded"; "2 files uploaded"; the client shows both, the photo opens |
-| F4 | **Upload** one of them again; **Skip**; again, **Replace** | "Already there" with Replace and Skip; Skip leaves the file; Replace uploads it |
-| F5 | Settings → Maximum upload size 1 MB; **Upload** a 2 MB file | It is refused in the list before anything is sent |
+| F1 | Open **Files** | The sidebar has **New**, the folder tree and Storage with a size and "Counted ..."; **New** opens Upload file, Upload folder and New folder; the list shows the client's files, folders first |
+| F2 | **New** → **New folder** "Photos", then click its name | "Folder created"; the breadcrumb reads Files > Photos; the client shows the folder |
+| F3 | **New** → **Upload file**: two files into Photos, one of them a photo of a few MB | Each has a progress bar and reads "Uploaded"; "2 files uploaded"; the client shows both, the photo opens |
+| F4 | **New** → **Upload file** for one of them again; **Skip**; again, **Replace** | "Already there" with Replace and Skip; Skip leaves the file; Replace uploads it |
+| F5 | Settings → Maximum upload size 1 MB; **New** → **Upload file** for a 2 MB file | It is refused in the list before anything is sent |
 | F6 | Click a file | The details show type, size and modified, with Download, Move to…, Copy to…, Rename, Delete |
 | F7 | **Download** | The browser saves the file under its name, unchanged |
 | F8 | **Rename** it to "Beach é.jpg" | "Renamed"; the client shows the new name |
@@ -186,14 +186,15 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 
 | ID | Do | Pass |
 |---|---|---|
-| U1 | **Upload** a file of 1 GB (Maximum upload size above it) | The progress bar moves in steps; "Uploaded"; the client's copy has the same checksum (`sha256sum`) |
+| U1 | **New** → **Upload file** for a file of 1 GB (Maximum upload size above it) | The progress bar moves in steps; "Uploaded"; the client's copy has the same checksum (`sha256sum`) |
 | U2 | Start a 500 MB upload, turn Wi-Fi off half way, wait for "The connection was lost", turn it on, **Retry** | It goes on from where it stopped, not from 0; the file arrives whole |
 | U3 | Start a 500 MB upload, **Cancel** half way | "Cancelled"; nothing in the folder; `/data/files/.uploads/` holds no `upload-chunked-` file |
 | U4 | Start an upload, then leave the page | The browser asks before leaving |
-| U5 | Behind Cloudflare (if used): **Upload** a 300 MB file | It arrives, though a WebDAV client could not send it |
+| U5 | Behind Cloudflare (if used): **New** → **Upload file** for a 300 MB file | It arrives, though a WebDAV client could not send it |
 | U6 | Fill the data volume (a test VM), then upload | "There is not enough free space on the server."; nothing is left in `.uploads` |
 | U7 | Start an upload larger than one chunk (about 8 MB). When the browser asks before leaving, reload, then choose that same file again | The progress continues from the bytes already sent; the file arrives whole |
 | U8 | Start an upload, reload, and choose a file with the same name and a different size or a newer modified time | A new upload starts from the beginning |
+| U9 | During an upload of more than ten pieces, a client puts the same name in that folder | Within ten pieces the row offers **Replace** and **Skip**. **Replace** finishes over that file. **Skip** leaves it and removes the partial |
 
 ## Files: move and copy (PR 81)
 
@@ -221,7 +222,7 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 
 | ID | Do | Pass |
 |---|---|---|
-| FU1 | **Upload folder** with a nested folder (Chrome, Firefox, Safari) | Every file arrives under the same folders; the client shows them |
+| FU1 | **New** → **Upload folder** with a nested folder (Chrome, Firefox, Safari) | Every file arrives under the same folders; the client shows them |
 | FU2 | Upload the same folder again | The folders are reused; each file asks Replace or Skip |
 | FU3 | Choose a folder with more than 10,000 files | The limit is shown; nothing is queued |
 | FU4 | Select a folder, **Download** | A `<folder>.zip` with the folders, empty ones included; it opens on Windows and macOS |
@@ -248,7 +249,7 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 
 | ID | Do | Pass |
 |---|---|---|
-| UL1 | **Upload folder** with several hundred files | One summary with an overall bar; the rows scroll in a box of about ten, the file list stays in view |
+| UL1 | **New** → **Upload folder** with several hundred files | One summary with an overall bar; the rows scroll in a box of about ten, the file list stays in view |
 | UL2 | Cancel one row, then let the rest finish | The summary shows the final count and the failed row stays visible |
 
 ## Export (PR 62)
@@ -275,6 +276,7 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 | I6 | **Import VCF** an export of Thunderbird's or Apple's contacts with photos | Every contact with its photo; the version of each card kept |
 | I7 | A calendar shared read only, and a holiday calendar | No Import in their menu |
 | I8 | Import a 100 MB calendar file | It finishes (it may take minutes); the server's memory stays flat |
+| I9 | **Import ICS** or **Import VCF** a file larger than 20 MB, with the queue worker running | The page says the import has started and shows how many items are in so far. Leaving the page is fine. **Cancel** stops it and keeps what was already imported. When it finishes, the result opens on Calendar or Contacts and in a notification. With the worker stopped, it waits until the worker runs |
 
 ## Dashboard (PR 64)
 

@@ -28,6 +28,7 @@ Decisions:
 | show_week_numbers | boolean | default false. The user's Show week numbers setting in the portal (Version 2) |
 | work_hours_start, work_hours_end | tinyint, nullable | The user's working hours in the portal calendar (0–23 and 1–24). Null: the default, 9 to 17 |
 | portal_state | json | nullable. Per-user UI state of the portal, one object of keys named by the app (`App\Portal\PortalState`, at most 64 KB). The Calendar app keeps `calendar.view` (`day`, `week`, `workweek` or `month`), `calendar.date` (`Y-m-d`) and `calendar.hidden` (the ids of the calendars whose checkbox is off). The Contacts app keeps `contacts.hidden` (the ids of the address books whose checkbox is off). A write re-reads the row under a lock and changes one key, so two requests do not drop each other's keys. Settings with a meaning get their own column instead |
+| agenda_mail | boolean | default false. The user's **Daily agenda by email** switch on the portal Account page (PR 100 of the Version 2.x.x plan); the `agenda-mail` task mails only these users |
 | created_at | timestamp | |
 | updated_at | timestamp | |
 
@@ -70,6 +71,16 @@ Values saved on the admin panel's Settings and Configuration pages. Boot setting
 | created_at | timestamp | |
 | updated_at | timestamp | |
 
+### password_reset_tokens
+
+Password links sent by email (PR 96), through Laravel's password broker. One row per address; a new link replaces the row. A link expires after 60 minutes and its row is removed when it is used, when the user's email or password changes, and when the user is deleted. A factory reset empties the table.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| email | string | PK, the user's email (lower case) |
+| token | string | The token, hashed. The link carries the token itself |
+| created_at | timestamp | nullable. A link is refused 60 minutes after this |
+
 ### scheduled_task_runs
 
 One run of a scheduled task (Version 2, PR 71). The last 30 rows of each task are kept; a factory reset empties the table.
@@ -86,16 +97,37 @@ One run of a scheduled task (Version 2, PR 71). The last 30 rows of each task ar
 | started_at, finished_at | timestamp | nullable |
 | duration_ms | int | nullable |
 
+### portal_imports
+
+One queued import of a calendar or an address book (PR 83). A file larger than 20 MB is stored at `.meta/<username>/imports/<id>/body` on the files volume; this table holds the progress. The last 30 finished rows of each user are kept. A row that is still queued or running is kept. A factory reset empties the table. Deleting the user deletes the rows, and the user's `.meta` directory goes with the home.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| user_id | bigint | FK → users, cascade delete. Index with `id` |
+| type | string(32) | `calendar` or `addressbook` |
+| collection_id | bigint | The calendar or address book id. No foreign key: the collection may already be gone |
+| collection_name | string(255) | The name at the time the import was queued |
+| replace | boolean | default false. Replace items whose UID is already there |
+| status | string(16) | `queued`, `running`, `finished`, `failed` or `cancelled` |
+| cancel | boolean | default false. Set when the user asks to stop a running import |
+| bytes | int | Size of the file |
+| processed | int | Items written so far. Default 0 |
+| result | json | nullable. The import counts (`ImportResult`) |
+| summary | string(255) | nullable. A reason code (`stopped`, `never-started`, `timeout`), the exception's class, or a portal message (a translation key). Never a path |
+| queued_at | timestamp | |
+| started_at, finished_at, seen_at | timestamp | nullable. `seen_at` is when the user has been shown the result |
+
 ### diagnostic_events
 
-Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher other than 401 (`kind` `http_error`, source `dav`, reason the HTTP status text). A DAV request with no `Authorization` header is not stored. There is no foreign key: the username may not match an account.
+Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher other than 401 (`kind` `http_error`, source `dav`, reason the HTTP status text). A DAV request with no `Authorization` header is not stored. Mail that was not sent because email is off (`kind` `mail_not_sent`, source `mail`, one row per user, reason and hour, `repeat_count` the number of messages; `ip`, `path` and `method` empty, status 0). There is no foreign key: the username may not match an account.
 
 | Column | Type | Notes |
 |--------|------|-------|
 | id | bigint | PK |
 | occurred_at | timestamp | Time of the first event in this repeat window |
-| source | string | `admin` or `dav` |
-| kind | string | `auth_failed` or `http_error` |
+| source | string | `admin`, `portal`, `dav` or `mail` |
+| kind | string | `auth_failed`, `http_error` or `mail_not_sent` |
 | ip | string | Throttle address. The immediate peer, unless that peer is an explicitly configured proxy, in which case it is the forwarded client. A catch-all trusted-proxy list does not use `X-Forwarded-For`. Empty when the request has no peer |
 | username | string | Canonical username when the account exists, otherwise the attempted login |
 | public_id | string | nullable. App password public id only. The secret is not stored |
@@ -222,6 +254,21 @@ The settings of a calendar whose events the server makes from contacts' birthday
 
 Each contact with a birthday is one all-day yearly event. Its UID is `birthday-<address book id>-<contact UID>@nexusdav`, and its object URI is the SHA-1 of the UID with `.ics`.
 
+### calendar_reminders
+
+The next email reminder of each `ACTION:EMAIL` alarm of an event (PR 99 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)). The calendar backend replaces an event's rows after each write; each row has a delayed `SendReminder` job in `jobs`. The job deletes its row before it mails the calendar's owner, then adds the row of the alarm's next send in a series. A job whose row is gone or has another `fire_at` does nothing. No title, address or event text is stored here.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| calendar_id | bigint | FK to `calendars.id`, deleted with the calendar |
+| object_uri | string(200) | the event's `calendarobjects.uri` |
+| alarm | smallint | the alarm's place among the event's email alarms |
+| fire_at | timestamp | UTC, when the mail is due |
+| starts_at | timestamp | UTC, the start of the occurrence it is for |
+
+Unique on (`calendar_id`, `object_uri`, `alarm`).
+
 ## sabre/dav storage tables
 
 Laravel migrations create these tables. sabre/dav 4.7.1 only ships SQL examples and creates nothing itself. The standard PDO backends read and write them through Laravel's PDO connection.
@@ -275,6 +322,7 @@ calendars 1—— * calendarobjects
 calendars 1—— * calendarchanges
 calendars 1—— 0..1 holiday_calendars
 calendars 1—— 0..1 birthday_calendars
+calendars 1—— * calendar_reminders
 addressbooks 1—— * cards
 addressbooks 1—— * addressbookchanges
 addressbooks 1—— * addressbookinstances

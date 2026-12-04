@@ -80,7 +80,13 @@ abstract class SettingsPage extends Page
 
         foreach ($this->settingKeys() as $key) {
             if (array_key_exists($key, $state) && ! $settings->isLocked($key)) {
-                $values[$key] = $state[$key];
+                // A secret is never sent to the page; left empty, it stays.
+                if ($this->isSecret($key) && ($state[$key] === null || $state[$key] === '')) {
+                    continue;
+                }
+
+                // An emptied text field arrives as null.
+                $values[$key] = $state[$key] ?? (in_array(SettingsService::definitions()[$key]['type'], ['string', 'email'], true) ? '' : null);
             }
         }
 
@@ -140,11 +146,22 @@ abstract class SettingsPage extends Page
         $state = [];
 
         foreach ($this->settingKeys() as $key) {
+            if ($this->isSecret($key)) {
+                $state[$key] = null;
+
+                continue;
+            }
+
             $value = $settings->get($key);
             $state[$key] = is_int($value) && $this->usesStringOptions($key) ? (string) $value : $value;
         }
 
         $this->form->fill($state);
+    }
+
+    protected function isSecret(string $key): bool
+    {
+        return SettingsService::definitions()[$key]['secret'] ?? false;
     }
 
     /**

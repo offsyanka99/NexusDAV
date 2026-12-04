@@ -8,7 +8,9 @@ use App\Services\Scheduling\ScheduledTasks;
 use App\Support\LocaleCatalog;
 use App\Support\PanelSessions;
 use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -28,7 +30,9 @@ final class SettingsService
     public const LOG_LEVELS = ['debug', 'info', 'notice', 'warning', 'error', 'critical', 'alert', 'emergency'];
 
     /**
-     * `secret` keeps a setting out of the settings file (SettingsTransfer).
+     * `secret` keeps a setting out of the settings file (SettingsTransfer),
+     * and its saved value is encrypted with APP_KEY. A `string` or `email`
+     * setting is at most `max` characters (255 by default).
      * The schedules of scheduled tasks are not listed here: see definitions().
      *
      * @var array<string, array{config: string, env: string, type: string, default?: mixed, min?: int, max?: int, options?: list<string>, secret?: bool}>
@@ -64,6 +68,16 @@ final class SettingsService
         'trash_days' => ['config' => 'nexusdav.trash.days', 'env' => 'NEXUSDAV_TRASH_DAYS', 'type' => 'int', 'min' => 1, 'max' => 3650, 'default' => 30],
         'notification_seconds' => ['config' => 'nexusdav.notifications.seconds', 'env' => 'NEXUSDAV_NOTIFICATION_SECONDS', 'type' => 'int', 'min' => 0, 'max' => 300, 'default' => 6],
         'sync_history_days' => ['config' => 'nexusdav.sync_history.retention_days', 'env' => 'NEXUSDAV_SYNC_HISTORY_DAYS', 'type' => 'int', 'min' => 1, 'max' => 3650, 'default' => 90],
+        'mail' => ['config' => 'nexusdav.mail.enabled', 'env' => 'NEXUSDAV_MAIL', 'type' => 'bool', 'default' => false],
+        'smtp_host' => ['config' => 'nexusdav.mail.smtp.host', 'env' => 'NEXUSDAV_SMTP_HOST', 'type' => 'string', 'default' => ''],
+        'smtp_port' => ['config' => 'nexusdav.mail.smtp.port', 'env' => 'NEXUSDAV_SMTP_PORT', 'type' => 'int', 'min' => 1, 'max' => 65535, 'default' => 587],
+        'smtp_encryption' => ['config' => 'nexusdav.mail.smtp.encryption', 'env' => 'NEXUSDAV_SMTP_ENCRYPTION', 'type' => 'choice', 'options' => ['none', 'tls', 'starttls'], 'default' => 'starttls'],
+        'smtp_username' => ['config' => 'nexusdav.mail.smtp.username', 'env' => 'NEXUSDAV_SMTP_USERNAME', 'type' => 'string', 'default' => ''],
+        'smtp_password' => ['config' => 'nexusdav.mail.smtp.password', 'env' => 'NEXUSDAV_SMTP_PASSWORD', 'type' => 'string', 'secret' => true, 'default' => ''],
+        'mail_from_address' => ['config' => 'nexusdav.mail.from.address', 'env' => 'NEXUSDAV_MAIL_FROM_ADDRESS', 'type' => 'email', 'default' => ''],
+        'mail_from_name' => ['config' => 'nexusdav.mail.from.name', 'env' => 'NEXUSDAV_MAIL_FROM_NAME', 'type' => 'string', 'max' => 100, 'default' => 'NexusDAV'],
+        'mail_login' => ['config' => 'nexusdav.mail.login', 'env' => 'NEXUSDAV_MAIL_LOGIN', 'type' => 'bool', 'default' => false],
+        'mail_lockout' => ['config' => 'nexusdav.mail.lockout', 'env' => 'NEXUSDAV_MAIL_LOCKOUT', 'type' => 'bool', 'default' => false],
     ];
 
     private const CACHE_KEY = 'nexusdav.settings.v1';
@@ -140,7 +154,7 @@ final class SettingsService
         }
 
         foreach ($writes as $key => $value) {
-            Setting::query()->updateOrCreate(['key' => $key], ['value' => json_encode($value, JSON_THROW_ON_ERROR)]);
+            Setting::query()->updateOrCreate(['key' => $key], ['value' => $this->encode($key, $value)]);
         }
 
         $this->forget();
@@ -182,7 +196,7 @@ final class SettingsService
 
         DB::transaction(function () use ($writes, $deletes): void {
             foreach ($writes as $key => $value) {
-                Setting::query()->updateOrCreate(['key' => $key], ['value' => json_encode($value, JSON_THROW_ON_ERROR)]);
+                Setting::query()->updateOrCreate(['key' => $key], ['value' => $this->encode($key, $value)]);
             }
 
             if ($deletes !== []) {
@@ -234,7 +248,7 @@ final class SettingsService
             $value = null;
 
             if (! $this->isLocked($key) && array_key_exists($key, $stored)) {
-                $value = $this->normalize($definition, $stored[$key]);
+                $value = $this->normalize($definition, ($definition['secret'] ?? false) ? $this->decrypt($stored[$key]) : $stored[$key]);
             }
 
             if ($value !== null) {
@@ -330,6 +344,35 @@ final class SettingsService
         return $values;
     }
 
+    /**
+     * The stored JSON of a value. A secret is stored encrypted, so the
+     * database, a backup of it and the settings cache never hold it plain.
+     */
+    private function encode(string $key, mixed $value): string
+    {
+        if (self::definitions()[$key]['secret'] ?? false) {
+            $value = Crypt::encryptString((string) $value);
+        }
+
+        return json_encode($value, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Null when the value cannot be read, as after APP_KEY changed.
+     */
+    private function decrypt(mixed $stored): ?string
+    {
+        if (! is_string($stored)) {
+            return null;
+        }
+
+        try {
+            return Crypt::decryptString($stored);
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
     private function cache(): Repository
     {
         $store = config('nexusdav.settings_cache_store', 'file');
@@ -413,6 +456,25 @@ final class SettingsService
                 $locale = is_string($raw) ? trim($raw) : '';
 
                 return app(LocaleCatalog::class)->supports($locale) ? $locale : null;
+
+            case 'string':
+            case 'email':
+                if (! is_string($raw) && ! is_int($raw)) {
+                    return null;
+                }
+
+                // A password keeps its spaces.
+                $raw = ($definition['secret'] ?? false) ? (string) $raw : trim((string) $raw);
+
+                if (preg_match('/[\x00-\x1F\x7F]/', $raw) === 1 || mb_strlen($raw) > ($definition['max'] ?? 255)) {
+                    return null;
+                }
+
+                if ($definition['type'] === 'email' && $raw !== '' && filter_var($raw, FILTER_VALIDATE_EMAIL) === false) {
+                    return null;
+                }
+
+                return $raw;
         }
 
         return null;

@@ -120,6 +120,35 @@ final class DiagnosticEventWriter
     }
 
     /**
+     * Mail that was not sent because email is off: one row per user, reason
+     * and hour, with the number of messages. No address and no item title.
+     */
+    public function recordMailNotSent(string $username, string $reason, int $count): void
+    {
+        $key = [
+            'source' => DiagnosticEvent::SOURCE_MAIL,
+            'kind' => DiagnosticEvent::KIND_MAIL_NOT_SENT,
+            'ip' => '',
+            'username' => $this->clip($username, 255),
+            'path' => '',
+            'reason' => $this->clip($reason, 64),
+            'bucket' => intdiv(now()->getTimestamp(), 3600),
+        ];
+
+        $inserted = DiagnosticEvent::query()->insertOrIgnore([
+            ...$key,
+            'method' => '',
+            'status' => 0,
+            'repeat_count' => $count,
+            'occurred_at' => now(),
+        ]);
+
+        if ($inserted === 0) {
+            DiagnosticEvent::query()->where($key)->increment('repeat_count', $count);
+        }
+    }
+
+    /**
      * Inserts or counts one row. One address gets a bounded number of rows of
      * each kind per window; past that, its events are counted on one summary
      * row. Returns the stored key, or null when the event only added to an

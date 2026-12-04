@@ -46,6 +46,8 @@ final class DiagnosticReason
             'Service Unavailable' => __('Service Unavailable'),
             'Insufficient Storage' => __('Insufficient Storage'),
             'HTTP error' => __('HTTP error'),
+            'invitations: email off' => __('Invitations not sent: email is off'),
+            'reminders: email off' => __('Reminders not sent: email is off'),
             default => $reason,
         };
     }

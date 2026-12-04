@@ -5,6 +5,8 @@ namespace App\Filament\Pages;
 use App\Filament\Widgets\Diagnostics\AppPasswordsTable;
 use App\Filament\Widgets\Diagnostics\DavErrorsTable;
 use App\Filament\Widgets\Diagnostics\FailedLoginsTable;
+use App\Filament\Widgets\Diagnostics\HealthCard;
+use App\Filament\Widgets\Diagnostics\MailQueueTable;
 use App\Filament\Widgets\Diagnostics\PushSubscriptionsTable;
 use App\Filament\Widgets\Diagnostics\QueueWorkerCard;
 use App\Services\DiagnosticsSummary;
@@ -16,9 +18,10 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Number;
 
 /**
- * Read-only view of recent problems: failed logins, DAV errors, every app
- * password and every push subscription (each with revoke), and the queue
- * worker. The 24-hour numbers match the Dashboard.
+ * Read-only view of recent problems: the health of the database, disk and
+ * queue, failed logins, DAV errors, every app
+ * password and every push subscription (each with revoke), the queue
+ * worker, and the mail on the queue. The 24-hour numbers match the Dashboard.
  */
 class Diagnostics extends Page
 {
@@ -56,10 +59,12 @@ class Diagnostics extends Page
     {
         return $schema->components([
             Grid::make(1)->schema(fn (): array => $this->getWidgetsSchemaComponents([
+                HealthCard::class,
                 FailedLoginsTable::class,
                 DavErrorsTable::class,
                 AppPasswordsTable::class,
                 QueueWorkerCard::class,
+                MailQueueTable::class,
                 PushSubscriptionsTable::class,
             ])),
         ]);

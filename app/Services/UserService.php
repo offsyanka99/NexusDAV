@@ -175,6 +175,7 @@ final class UserService
                     }
                 }
 
+                $previousEmail = (string) $user->email;
                 $user->fill($attributes);
 
                 if ($user->is_admin && ! is_string($user->getAttributes()['password'] ?? null)) {
@@ -182,6 +183,11 @@ final class UserService
                 }
 
                 $user->save();
+
+                // A new address or a new password voids a password link sent before.
+                if ($user->wasChanged(['email', 'password'])) {
+                    $this->forgetPasswordLinks([$previousEmail, (string) $user->email]);
+                }
 
                 return $user;
             });
@@ -195,8 +201,20 @@ final class UserService
                 if ($user->delete() === false) {
                     throw new RuntimeException('The user could not be deleted.');
                 }
+
+                $this->forgetPasswordLinks([(string) $user->email]);
             });
         });
+    }
+
+    /**
+     * @param  array<int, string>  $emails
+     */
+    private function forgetPasswordLinks(array $emails): void
+    {
+        DB::table((string) config('auth.passwords.users.table', 'password_reset_tokens'))
+            ->whereIn('email', array_values(array_unique($emails)))
+            ->delete();
     }
 
     /**

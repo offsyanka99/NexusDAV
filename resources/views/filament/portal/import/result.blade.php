@@ -13,6 +13,9 @@
 @endphp
 
 <div class="space-y-4 text-sm">
+    @if (filled($result['note'] ?? null))
+        <p class="text-gray-950 dark:text-white">{{ $result['note'] }}</p>
+    @endif
     <dl class="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
         @foreach ($rows as [$label, $count])
             @if ($count > 0 || $loop->first)

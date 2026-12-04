@@ -83,7 +83,13 @@ final class DavAuthBackend extends AbstractBasic
         $login = (string) $username;
 
         // Over either limit: do not look the token up or store another row.
-        if ($this->throttle->tooManyFromAddress() || $this->throttle->tooMany(DiagnosticEvent::SOURCE_DAV, $login)) {
+        if ($this->throttle->tooManyFromAddress()) {
+            return false;
+        }
+
+        if ($this->throttle->tooMany(DiagnosticEvent::SOURCE_DAV, $login)) {
+            $this->throttle->refused(DiagnosticEvent::SOURCE_DAV, $this->throttle->key(DiagnosticEvent::SOURCE_DAV, $login), $login);
+
             return false;
         }
 
@@ -168,6 +174,8 @@ final class DavAuthBackend extends AbstractBasic
 
         // The email and the username share this bucket once the account is known.
         if ($this->throttle->tooMany(DiagnosticEvent::SOURCE_DAV, $user->username)) {
+            $this->throttle->refused(DiagnosticEvent::SOURCE_DAV, $this->throttle->key(DiagnosticEvent::SOURCE_DAV, $user->username), $user->username);
+
             return null;
         }
 

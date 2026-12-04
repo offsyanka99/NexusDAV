@@ -44,9 +44,21 @@ class DiagnosticEvent extends Model
 
     public const SOURCE_PORTAL = 'portal';
 
+    public const SOURCE_MAIL = 'mail';
+
     public const KIND_AUTH_FAILED = 'auth_failed';
 
     public const KIND_HTTP_ERROR = 'http_error';
+
+    /**
+     * Mail that was not sent because outbound email is off (PR 98): one row
+     * per user, reason and hour, counting the messages.
+     */
+    public const KIND_MAIL_NOT_SENT = 'mail_not_sent';
+
+    public const REASON_INVITATIONS_MAIL_OFF = 'invitations: email off';
+
+    public const REASON_REMINDERS_MAIL_OFF = 'reminders: email off';
 
     /**
      * Summary row for one address once it passed diagnostics.max_rows_per_address in a window.
