@@ -2,13 +2,20 @@
     The Files page's uploader (PR 61): each file is started, sent in chunks in
     order to FileUploadController, and placed by the server when the last chunk
     arrives. A failed chunk is retried from what the server holds; Cancel
-    removes the upload on the server. Defined before Alpine starts.
+    removes the upload on the server. A folder upload (PR 103) sends each
+    file with its folder in the chosen folder; the server makes the folders.
+    Files and folders dropped on the page are uploaded the same way.
+    Defined before Alpine starts.
 --}}
 <script>
     window.nexusdavFileUploads = (config) => ({
         items: [],
         busy: false,
         counter: 0,
+        notice: null,
+        dropping: false,
+        depth: 0,
+        internal: false,
 
         init() {
             window.addEventListener('beforeunload', (event) => {
@@ -19,17 +26,144 @@
         },
 
         add(files) {
-            for (const file of files) {
-                if (file.size > config.limit) {
-                    this.items.push({ key: ++this.counter, file, name: file.name, size: file.size, sent: 0, state: 'failed', message: config.text.tooLarge, retry: false });
-                    continue;
-                }
+            this.notice = null;
 
-                this.items.push({ key: ++this.counter, file, name: file.name, size: file.size, sent: 0, state: 'queued', message: null, id: null, replace: false, retry: false, controller: null });
+            for (const file of Array.from(files)) {
+                this.queue(file, '');
             }
 
             this.$refs.input.value = '';
             this.run();
+        },
+
+        addFolder(files) {
+            const chosen = Array.from(files);
+            this.$refs.folderInput.value = '';
+            this.notice = null;
+
+            if (chosen.length > config.folderLimit) {
+                this.notice = config.text.tooMany;
+
+                return;
+            }
+
+            for (const file of chosen) {
+                const relative = file.webkitRelativePath || file.name;
+                const slash = relative.lastIndexOf('/');
+                this.queue(file, slash === -1 ? '' : relative.slice(0, slash));
+            }
+
+            this.run();
+        },
+
+        carriesFiles(event) {
+            return ! this.internal && Array.from(event.dataTransfer?.types ?? []).includes('Files');
+        },
+
+        dragEnter(event) {
+            if (this.carriesFiles(event)) {
+                this.depth++;
+                this.dropping = true;
+            }
+        },
+
+        dragOver(event) {
+            if (this.carriesFiles(event)) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+            }
+        },
+
+        dragLeave(event) {
+            if (this.carriesFiles(event) && --this.depth <= 0) {
+                this.depth = 0;
+                this.dropping = false;
+            }
+        },
+
+        async drop(event) {
+            this.depth = 0;
+            this.dropping = false;
+
+            if (! this.carriesFiles(event)) {
+                return;
+            }
+
+            event.preventDefault();
+            this.notice = null;
+
+            // The entries can only be taken while the drop event runs.
+            const files = Array.from(event.dataTransfer.files);
+            const entries = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === 'file').map((item) => item.webkitGetAsEntry?.() ?? null);
+
+            if (entries.length === 0 || entries.includes(null)) {
+                this.add(files);
+
+                return;
+            }
+
+            const found = [];
+
+            try {
+                for (const entry of entries) {
+                    if (! await this.collect(entry, '', found)) {
+                        break;
+                    }
+                }
+            } catch (error) {
+                this.notice = config.text.unreadable;
+
+                return;
+            }
+
+            if (entries.some((entry) => entry.isDirectory) && found.length > config.folderLimit) {
+                this.notice = config.text.tooMany;
+
+                return;
+            }
+
+            for (const { file, path } of found) {
+                this.queue(file, path);
+            }
+
+            this.run();
+        },
+
+        async collect(entry, path, found) {
+            if (entry.isFile) {
+                found.push({ file: await new Promise((resolve, reject) => entry.file(resolve, reject)), path });
+
+                return true;
+            }
+
+            const inside = path === '' ? entry.name : path + '/' + entry.name;
+            const reader = entry.createReader();
+            let batch;
+
+            // readEntries answers in batches until an empty one.
+            do {
+                batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+
+                for (const child of batch) {
+                    if (found.length > config.folderLimit || ! await this.collect(child, inside, found)) {
+                        return false;
+                    }
+                }
+            } while (batch.length > 0);
+
+            return true;
+        },
+
+        queue(file, path) {
+            const name = path === '' ? file.name : path + '/' + file.name;
+
+            if (file.size > config.limit) {
+                this.items.push({ key: ++this.counter, file, name, size: file.size, sent: 0, state: 'failed', message: config.text.tooLarge, retry: false });
+
+                return;
+            }
+
+            this.items.push({ key: ++this.counter, file, name, path, size: file.size, sent: 0, state: 'queued', message: null, id: null, replace: false, retry: false, controller: null });
         },
 
         async run() {
@@ -63,7 +197,7 @@
 
             try {
                 if (item.id === null) {
-                    const started = await this.send('POST', config.start, JSON.stringify({ folder: this.$wire.folder, name: item.name, size: item.size, replace: item.replace }), 'application/json', item);
+                    const started = await this.send('POST', config.start, JSON.stringify({ folder: this.$wire.folder, path: item.path, name: item.file.name, size: item.size, replace: item.replace }), 'application/json', item);
 
                     if (started.status === 409 && started.data.code === 'exists') {
                         item.state = 'exists';
@@ -190,6 +324,30 @@
 
         clear() {
             this.items = this.items.filter((item) => ['queued', 'uploading'].includes(item.state));
+        },
+
+        active() {
+            return this.items.filter((item) => ! ['cancelled', 'skipped'].includes(item.state));
+        },
+
+        overall() {
+            const active = this.active();
+            const total = active.reduce((sum, item) => sum + item.size, 0);
+
+            if (total === 0) {
+                return active.length > 0 && active.every((item) => item.state === 'done') ? 100 : 0;
+            }
+
+            return Math.floor(active.reduce((sum, item) => sum + (item.state === 'done' ? item.size : item.sent), 0) * 100 / total);
+        },
+
+        summary() {
+            const active = this.active();
+            const done = active.filter((item) => item.state === 'done').length;
+            const failed = active.filter((item) => item.state === 'failed').length;
+            const text = config.text.summary.replace(':done', done).replace(':total', active.length);
+
+            return failed > 0 ? text + ' · ' + config.text.failedCount.replace(':count', failed) : text;
         },
 
         percent(item) {

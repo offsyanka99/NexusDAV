@@ -56,7 +56,7 @@ final class UpcomingEventsCard extends DashboardCard
             $days[$key]['events'][] = [
                 'time' => $occurrence->allDay || $start->lessThan($today) ? __('All day') : PortalTime::time($occurrence->start),
                 'title' => filled($occurrence->title) ? (string) $occurrence->title : __('(No title)'),
-                'color' => Calendar::color($occurrence->calendar->color),
+                'color' => Calendar::paint($occurrence),
                 'url' => Calendar::getUrl(['day' => $key]),
             ];
         }

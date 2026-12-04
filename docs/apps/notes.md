@@ -19,7 +19,8 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 | Action | CalDAV client | Admin panel | User portal |
 |---|---|---|---|
 | Create the collection that holds notes | Version 1, for that person's own collections | Version 1 | Version 2 (built: PR 54, in Calendar), for that person's own collections |
-| Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 (built: PR 57), single notes in calendars the person may change; recurring ones in a client only |
+| Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 (built: PR 57), in calendars the person may change; recurring ones since PR 78, for one occurrence, the following ones or all |
+| Move a note to another calendar | Depends on the client | No | Version 2.x (built: PR 77), from the edit |
 | Show the note | The client, when it supports `VJOURNAL` | No | Version 2 (built: PR 57) |
 
 The client that is expected to show notes is DAVx⁵ together with jtx Board. Other clients are best effort. Automated tests with vdirsyncer and the python caldav client pass, and DAVx⁵ with jtx Board passed the [client checklist](../testing/client-checklist.md) by hand on 0.1.3 and 0.1.4. See [Client compatibility](../guide.md#client-compatibility).

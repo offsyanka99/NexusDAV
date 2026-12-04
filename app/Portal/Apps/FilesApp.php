@@ -3,6 +3,7 @@
 namespace App\Portal\Apps;
 
 use App\Filament\Portal\Files;
+use App\Filament\Portal\FilesTrash;
 use App\Portal\Cards\StorageCard;
 use App\Portal\PortalApp;
 use Filament\Support\Icons\Heroicon;
@@ -36,7 +37,7 @@ final class FilesApp extends PortalApp
 
     public function pages(): array
     {
-        return [Files::class];
+        return [Files::class, FilesTrash::class];
     }
 
     public function cards(): array

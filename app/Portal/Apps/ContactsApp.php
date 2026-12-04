@@ -3,6 +3,7 @@
 namespace App\Portal\Apps;
 
 use App\Filament\Portal\Contacts;
+use App\Filament\Portal\ContactsDuplicates;
 use App\Portal\PortalApp;
 use Filament\Support\Icons\Heroicon;
 
@@ -35,6 +36,6 @@ final class ContactsApp extends PortalApp
 
     public function pages(): array
     {
-        return [Contacts::class];
+        return [Contacts::class, ContactsDuplicates::class];
     }
 }

@@ -24,6 +24,8 @@ final class CollectionRef
 
     public const REASON_HOLIDAY = 'holiday calendar';
 
+    public const REASON_BIRTHDAY = 'birthday calendar';
+
     /**
      * @param  list<string>  $components  VEVENT, VTODO, VJOURNAL the calendar takes now (switches applied); empty for an address book
      * @param  list<string>  $readOnlyReasons  empty when the user may write
@@ -43,6 +45,7 @@ final class CollectionRef
         public readonly bool $holiday,
         public readonly array $readOnlyReasons,
         public readonly ?string $ownerName = null,
+        public readonly bool $birthday = false,
     ) {}
 
     public function isCalendar(): bool

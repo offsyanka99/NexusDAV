@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Number;
+
 final class PanelErrorTranslator
 {
     public static function translate(string $message): string
@@ -15,6 +17,7 @@ final class PanelErrorTranslator
             'Email must be a valid email address.' => __('Email must be a valid email address.'),
             'The email has already been taken.' => __('The email has already been taken.'),
             'An admin must have a password.' => __('An admin must have a password.'),
+            'The storage quota must be a whole number of bytes.' => __('The storage quota must be a whole number of bytes.'),
             'The user could not be deleted.' => __('The user could not be deleted.'),
             'The principal could not be created.' => __('The principal could not be created.'),
             'Display name is too long.' => __('Display name is too long.'),
@@ -26,6 +29,9 @@ final class PanelErrorTranslator
             'That user has no share of this collection.' => __('That user has no share of this collection.'),
             'Access must be read only or read and write.' => __('Access must be read only or read and write.'),
             'A holiday calendar can only be shared read only.' => __('A holiday calendar can only be shared read only.'),
+            'A birthday calendar can only be shared read only.' => __('A birthday calendar can only be shared read only.'),
+            'Choose at least one address book.' => __('Choose at least one address book.'),
+            'Choose a contact you can change to keep.' => __('Choose a contact you can change to keep.'),
             'That user cannot be chosen.' => __('That user cannot be chosen.'),
             'Add at most 20 people at a time.' => __('Add at most 20 people at a time.'),
             'That country or region has no holiday data.' => __('That country or region has no holiday data.'),
@@ -49,18 +55,32 @@ final class PanelErrorTranslator
             'The item is too large.' => __('The item is too large.'),
             'The resource name is not valid.' => __('The resource name is not valid.'),
             'The UID of an item cannot be changed.' => __('The UID of an item cannot be changed.'),
-            'Recurring events are changed in a calendar app.' => __('Recurring events are changed in a calendar app.'),
-            'Recurring tasks are changed in a task app.' => __('Recurring tasks are changed in a task app.'),
-            'Recurring notes are changed in a notes app.' => __('Recurring notes are changed in a notes app.'),
+            'Complete a recurring task in a task app.' => __('Complete a recurring task in a task app.'),
+            'Only the whole series moves to another calendar.' => __('Only the whole series moves to another calendar.'),
+            'That occurrence is not part of the series.' => __('That occurrence is not part of the series.'),
+            'This series has no main item. Change it in another app.' => __('This series has no main item. Change it in another app.'),
+            'Give the item a date to repeat it.' => __('Give the item a date to repeat it.'),
+            'A subtask moves with its parent task.' => __('A subtask moves with its parent task.'),
             'Give the contact a name, an organisation or an email.' => __('Give the contact a name, an organisation or an email.'),
             'There is not enough free space on the server.' => __('There is not enough free space on the server.'),
+            'Your storage quota is full.' => __('Your storage quota is full.'),
             'The upload is larger than the size it announced.' => __('The upload is larger than the size it announced.'),
             'The upload is not valid.' => __('The upload is not valid.'),
             'The item has no UID.' => __('The item has no UID.'),
             'The file is not an iCalendar file.' => __('The file is not an iCalendar file.'),
             'The file holds no contacts.' => __('The file holds no contacts.'),
             'A folder cannot be moved into itself.' => __('A folder cannot be moved into itself.'),
+            'A folder cannot be copied into itself.' => __('A folder cannot be copied into itself.'),
             'The file or folder could not be moved.' => __('The file or folder could not be moved.'),
+            'The file or folder could not be copied.' => __('The file or folder could not be copied.'),
+            'The folder of the upload is not valid.' => __('The folder of the upload is not valid.'),
+            'A file has the name of a folder of the upload.' => __('A file has the name of a folder of the upload.'),
+            'The folder could not be created.' => __('The folder could not be created.'),
+            'The archive could not be created.' => __('The archive could not be created.'),
+            'The photo must be a JPEG, PNG, GIF or WebP image.' => __('The photo must be a JPEG, PNG, GIF or WebP image.'),
+            'The photo is larger than 6 MB.' => __('The photo is larger than 6 MB.'),
+            'The photo is not a valid image.' => __('The photo is not a valid image.'),
+            'The photo is larger than 25 megapixels. Choose a smaller image.' => __('The photo is larger than 25 megapixels. Choose a smaller image.'),
             'The file home cannot be changed this way.' => __('The file home cannot be changed this way.'),
             'This name is not allowed.' => __('This name is not allowed.'),
             'This name cannot be used.' => __('This name cannot be used.'),
@@ -72,6 +92,10 @@ final class PanelErrorTranslator
 
         if (is_string($translated)) {
             return $translated;
+        }
+
+        if (preg_match('/^The folder holds more than ([\d,]+) files and folders, too many for one download\.$/', $message, $matches) === 1) {
+            return __('The folder holds more than :count files and folders, too many for one download.', ['count' => Number::format((int) str_replace(',', '', $matches[1]))]);
         }
 
         if (preg_match('/^The password must be at least (\d+) characters\.$/', $message, $matches) === 1) {

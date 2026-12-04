@@ -20,4 +20,15 @@ class Calendar extends Model
     {
         return $this->hasOne(HolidayCalendar::class, 'calendar_id');
     }
+
+    /**
+     * The birthday settings, when the server makes this calendar's events
+     * from contacts.
+     *
+     * @return HasOne<BirthdayCalendar, $this>
+     */
+    public function birthday(): HasOne
+    {
+        return $this->hasOne(BirthdayCalendar::class, 'calendar_id');
+    }
 }

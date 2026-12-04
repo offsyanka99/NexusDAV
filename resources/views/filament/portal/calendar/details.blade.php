@@ -10,7 +10,10 @@
         <dl class="space-y-3">
             <div>
                 <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('When') }}</dt>
-                <dd class="text-gray-950 dark:text-white">{{ $details['when'] }}</dd>
+                <dd class="flex items-center gap-2 text-gray-950 dark:text-white">
+                    <span class="h-3 w-3 shrink-0 rounded-full" style="background-color: {{ $details['color'] }}" title="{{ __('Color') }}"></span>
+                    {{ $details['when'] }}
+                </dd>
             </div>
             <div>
                 <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Calendar') }}</dt>
@@ -19,6 +22,8 @@
                     {{ $details['calendar']?->name }}
                     @if ($details['calendar']?->holiday)
                         <span class="text-gray-500 dark:text-gray-400">({{ __('Holiday calendar: read only') }})</span>
+                    @elseif ($details['calendar']?->birthday)
+                        <span class="text-gray-500 dark:text-gray-400">({{ __('Birthday calendar: read only') }})</span>
                     @elseif ($details['calendar'] !== null && ! $details['calendar']->isWritable())
                         <span class="text-gray-500 dark:text-gray-400">({{ __('Read only') }})</span>
                     @endif
@@ -38,7 +43,7 @@
             @endif
         </dl>
         @if ($details['recurring'])
-            <p class="text-gray-500 dark:text-gray-400">{{ __('Recurring: edit in a calendar app.') }}</p>
+            <p class="text-gray-500 dark:text-gray-400">{{ __('Part of a recurring series.') }}</p>
         @endif
     @endif
 </div>

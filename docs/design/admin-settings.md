@@ -27,6 +27,7 @@ A **Save** button stores the values. A change applies from the next request.
 - Enable or disable Files (`NEXUSDAV_FILES`, default off after an upgrade). While Files is off, `/dav/files/` answers 403 and the files are kept. Built in 0.4.0, in its own **Files** section below Services.
   When enabled, the following field becomes available:
   - Maximum upload size (`NEXUSDAV_FILES_MAX_UPLOAD_MB`, default 128, 1 to 102400 MB). It applies to uploads to `/dav/files/` only. A larger upload is refused with 413. Above 128 MB the reverse proxy's body limit has to be raised too (see the guide's [large file uploads](../guide.md#large-file-uploads-files)). The saved value is kept while Files is off.
+  - Keep deleted items for, in days (`NEXUSDAV_TRASH_DAYS`, default `30`, range 1 to 3650; PR 86). A deleted file or folder stays in its owner's Trash for this long, then the daily **Empty the trash** scheduled task removes it. It is shown with the Files settings and is the one retention for every kind of trash.
   - Keep this much free space, in MB (`NEXUSDAV_FILES_MIN_FREE_MB`, default `1024`, `0` is off; Version 2). A file `PUT`, a portal upload or a piece of one, and a portal import that would leave less free space on the volume answer 507 and leave nothing behind.
   Both fields are locked when their variable is set.
 - Enable or disable WebDAV-Push (`NEXUSDAV_PUSH`, default off after an upgrade). Built in 0.5.0, in its own **WebDAV-Push** section below Files. The help under the switch says whether the queue worker, which sends the messages, is running.
@@ -37,7 +38,7 @@ A **Save** button stores the values. A change applies from the next request.
   - Push log level (`NEXUSDAV_PUSH_LOG_LEVEL`, default `info`)
   Each is locked when its variable is set. The saved options are kept while push is off. Push uses the same `/dav/` URLs as sync, so there is no separate push URL setting.
 
-File storage is on the data volume, so it has no path setting. Per-user quotas, trash and deleted-user file retention are not part of Version 1.x; quotas are Version 2.x (see [Files](../apps/files.md)). See also [WebDAV-Push](../guide.md#requirements).
+File storage is on the data volume, so it has no path setting. Per-user quotas, trash and deleted-user file retention are not part of Version 1.x; quotas are Version 2.x and set per user on the user form, not here (see [Files](../apps/files.md)). See also [WebDAV-Push](../guide.md#requirements).
 
 ## Version 2
 

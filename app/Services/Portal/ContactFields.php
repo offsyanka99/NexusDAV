@@ -14,9 +14,10 @@ use Sabre\VObject\Property\Binary;
  * The fields of the portal's contact form (PR 59) on a vCard: names,
  * organisation and title, emails, phones and postal addresses with a type,
  * birthday and note. Writing changes only what the form changed and keeps
- * every other property (Decision 13): a photo, custom fields, and an email,
- * phone or address that was not changed keep their own parameters and
- * group. The card keeps its version; a new card is vCard 3.0.
+ * every other property (Decision 13): custom fields, and an email, phone or
+ * address that was not changed keep their own parameters and group. A photo
+ * is replaced or removed only when the form says so (PR 80); otherwise it
+ * stays byte for byte. The card keeps its version; a new card is vCard 3.0.
  */
 final class ContactFields
 {
@@ -28,7 +29,7 @@ final class ContactFields
 
     private const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
-    private const PHOTO_BYTES = 5 * 1024 * 1024;
+    private const PHOTO_BYTES = 6 * 1024 * 1024;
 
     /**
      * The form's values. A birthday without a year (vCard 4.0 "--MMDD") has
@@ -127,13 +128,45 @@ final class ContactFields
         self::sync($card, 'EMAIL', $emails);
         self::sync($card, 'TEL', self::clean($data['phones'] ?? [], ['value'], self::PHONE_TYPES));
         self::sync($card, 'ADR', self::clean($data['addresses'] ?? [], ['street', 'city', 'region', 'postal_code', 'country'], self::ADDRESS_TYPES));
+        self::photoChange($editor, $card, $data);
+    }
+
+    /**
+     * Writes the portal's JPEG in the card's own version, or removes PHOTO.
+     * Neither key: the stored photo is left as it is, including one a client
+     * uploaded. A vCard 4.0 photo is a data URI, so the comma in "base64,"
+     * stays unescaped (ItemEditor). A vCard 3.0 photo is binary.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function photoChange(ItemEditor $editor, VCard $card, array $data): void
+    {
+        $jpeg = $data['photo_jpeg'] ?? null;
+
+        if (is_string($jpeg) && $jpeg !== '') {
+            if (self::isV3($card)) {
+                $editor->set('PHOTO', $jpeg, ['ENCODING' => 'b', 'TYPE' => 'JPEG']);
+            } else {
+                $editor->set('PHOTO', 'data:image/jpeg;base64,'.base64_encode($jpeg));
+            }
+
+            return;
+        }
+
+        if (filter_var($data['remove_photo'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            $editor->remove('PHOTO');
+        }
     }
 
     /**
      * The contact's own photo as a data URI for an <img>: an embedded JPEG,
      * PNG, GIF or WebP only. A photo on a remote address is not fetched.
      */
-    public static function photo(VCard $card): ?string
+    /**
+     * The embedded photo's bytes, or null when PHOTO is absent or is a remote
+     * address. The bytes are not checked; ContactPhoto decides what can be shown.
+     */
+    public static function photoBytes(VCard $card): ?string
     {
         $photo = $card->PHOTO ?? null;
 
@@ -149,7 +182,14 @@ final class ContactFields
             return null;
         }
 
-        if ($bytes === '' || strlen($bytes) > self::PHOTO_BYTES) {
+        return $bytes === '' ? null : $bytes;
+    }
+
+    public static function photo(VCard $card): ?string
+    {
+        $bytes = self::photoBytes($card);
+
+        if ($bytes === null || strlen($bytes) > self::PHOTO_BYTES) {
             return null;
         }
 

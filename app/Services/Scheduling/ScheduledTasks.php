@@ -18,12 +18,14 @@ final class ScheduledTasks
      */
     public const TASKS = [
         Tasks\HolidaysRefreshTask::class,
+        Tasks\BirthdaysRefreshTask::class,
         Tasks\CleanTemporaryFilesTask::class,
         Tasks\PruneDiagnosticsTask::class,
         Tasks\PrunePushSubscriptionsTask::class,
         Tasks\PruneSyncHistoryTask::class,
         Tasks\CleanExpiredRecordsTask::class,
         Tasks\CountFileStorageTask::class,
+        Tasks\EmptyTrashTask::class,
     ];
 
     /**

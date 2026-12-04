@@ -5,6 +5,7 @@ namespace App\Services\Portal;
 use App\Models\User;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\UploadTooLarge;
+use App\Services\FileQuota;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\RequestBody;
@@ -44,10 +45,24 @@ final class ChunkedUploads
     }
 
     /**
+     * $path is the file's folder in a folder upload (PR 103), relative to
+     * $folder; its folders are made once the size and free space allow it.
+     *
      * @return array{id: string, chunk: int}
      */
-    public function start(User $user, string $folder, string $name, int $size, bool $replace): array
+    public function start(User $user, string $folder, string $name, int $size, bool $replace, string $path = ''): array
     {
+        if ($path !== '') {
+            if ($size < 0 || $size > FileStore::uploadLimit()) {
+                throw FileStore::tooLarge();
+            }
+
+            $this->guard(fn () => $this->storage->ensureFreeSpace($size, true));
+            // Before the folders are made; checkUpload() checks a replaced file.
+            $this->guard(fn () => app(FileQuota::class)->ensureRoom($user, $replace ? 0 : $size));
+            $folder = $this->files->uploadFolder($user, $folder, $path);
+        }
+
         $target = $this->files->checkUpload($user, $folder, $name, $size, $replace);
         $this->guard(fn () => $this->storage->ensureFreeSpace($size, true));
         $id = bin2hex(random_bytes(16));

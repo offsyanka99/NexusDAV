@@ -257,7 +257,7 @@ abstract class ItemStore
      *
      * @param  array<string, true>  $taken
      */
-    private function uriFor(string $uid, array $taken): string
+    protected function uriFor(string $uid, array $taken): string
     {
         $uri = preg_match('/^[A-Za-z0-9][A-Za-z0-9._@+-]{0,180}$/', $uid) === 1 ? $uid.$this->extension() : null;
 
@@ -273,7 +273,7 @@ abstract class ItemStore
      * limit (BadRequest), a recurrence with no instance left, data vobject
      * cannot expand. Those are refusals of this item only.
      */
-    private function writeNew(CollectionRef $ref, string $uri, string $data): string
+    protected function writeNew(CollectionRef $ref, string $uri, string $data): string
     {
         try {
             return $this->backendCreate($ref, $uri, $data);
@@ -282,7 +282,7 @@ abstract class ItemStore
         }
     }
 
-    private function writeExisting(CollectionRef $ref, string $uri, string $data): string
+    protected function writeExisting(CollectionRef $ref, string $uri, string $data): string
     {
         try {
             return $this->backendUpdate($ref, $uri, $data);

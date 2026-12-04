@@ -103,7 +103,7 @@ class PortalNotesTest extends TestCase
         $this->dav('GET', self::LIST.'n.ics', 'ada', $this->token)->assertNotFound();
     }
 
-    public function test_read_only_and_recurring_notes_open_read_only_and_search_and_filter(): void
+    public function test_read_only_notes_open_read_only_and_recurring_ones_open_to_edit_and_search_and_filter(): void
     {
         $bob = $this->portalUser('bob');
         app(CollectionService::class)->createCalendar($bob, 'log', 'Bob log', null, '#3366CC', false, true);
@@ -113,12 +113,12 @@ class PortalNotesTest extends TestCase
         $this->putDav(self::LIST.'m.ics', $this->ada, $this->token, $this->journal('m', 'Shopping', "DESCRIPTION:apples and pears\r\n"))->assertCreated();
 
         $page = Livewire::test(Notes::class)->assertSee(['Bob entry', 'Weekly log', 'Recurring', 'Shopping']);
-
-        foreach (['b.ics', 'r.ics'] as $uri) {
-            $page->assertActionHidden(TestAction::make('editNote')->table($this->recordKey($uri)))
-                ->assertActionHidden(TestAction::make('deleteNote')->table($this->recordKey($uri)))
-                ->assertActionVisible(TestAction::make('viewNote')->table($this->recordKey($uri)));
-        }
+        $page->assertActionHidden(TestAction::make('editNote')->table($this->recordKey('b.ics')))
+            ->assertActionHidden(TestAction::make('deleteNote')->table($this->recordKey('b.ics')))
+            ->assertActionVisible(TestAction::make('viewNote')->table($this->recordKey('b.ics')))
+            ->assertActionVisible(TestAction::make('editNote')->table($this->recordKey('r.ics')))
+            ->assertActionVisible(TestAction::make('deleteNote')->table($this->recordKey('r.ics')))
+            ->assertActionHidden(TestAction::make('viewNote')->table($this->recordKey('r.ics')));
 
         $page->mountAction(TestAction::make('viewNote')->table($this->recordKey('b.ics')))
             ->assertSchemaStateSet(['title' => 'Bob entry']);

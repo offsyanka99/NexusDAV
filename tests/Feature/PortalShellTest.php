@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Filament\Portal\Calendar;
 use App\Filament\Portal\Contacts;
+use App\Filament\Portal\ContactsDuplicates;
 use App\Filament\Portal\Dashboard;
 use App\Filament\Portal\Files;
+use App\Filament\Portal\FilesTrash;
 use App\Filament\Portal\Notes;
 use App\Filament\Portal\Tasks;
 use App\Models\User;
@@ -54,7 +56,7 @@ class PortalShellTest extends TestCase
             [[], ['caldav'], ['carddav'], ['caldav', 'tasks'], ['caldav', 'notes'], ['files']],
             array_map(fn ($app) => $app->switches(), $apps),
         );
-        $this->assertSame([Dashboard::class, Calendar::class, Contacts::class, Tasks::class, Notes::class, Files::class], app(PortalApps::class)->pages());
+        $this->assertSame([Dashboard::class, Calendar::class, Contacts::class, ContactsDuplicates::class, Tasks::class, Notes::class, Files::class, FilesTrash::class], app(PortalApps::class)->pages());
     }
 
     public function test_the_navigation_shows_every_visible_app_in_order(): void
@@ -73,6 +75,22 @@ class PortalShellTest extends TestCase
         $this->get('/notes')->assertOk()->assertSee('No notebooks');
         $this->get('/contacts')->assertOk()->assertSee('My address books');
         $this->get('/files')->assertOk()->assertSee('My files');
+    }
+
+    public function test_every_app_but_the_dashboard_has_one_search_field_in_its_header(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->assertStringNotContainsString('role="search"', $this->get('/')->assertOk()->getContent());
+
+        foreach (['/calendar' => 'Search events', '/contacts' => 'Search contacts', '/tasks' => 'Search tasks', '/notes' => 'Search notes', '/files' => 'Search files'] as $url => $label) {
+            $html = (string) $this->get($url)->assertOk()->getContent();
+            $header = substr($html, (int) strpos($html, '<header class="fi-header">'));
+
+            $this->assertSame(1, substr_count($html, 'role="search"'), $url);
+            $this->assertStringContainsString('aria-label="'.$label.'"', substr($header, 0, (int) strpos($header, '</header>')), $url);
+            $this->assertStringNotContainsString('fi-ta-search-field', $html, $url);
+        }
     }
 
     /**

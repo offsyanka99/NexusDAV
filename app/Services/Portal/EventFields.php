@@ -2,6 +2,8 @@
 
 namespace App\Services\Portal;
 
+use App\Services\Dav\CollectionService;
+use App\Services\Portal\Exceptions\InvalidItem;
 use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Sabre\VObject\Component;
@@ -12,10 +14,12 @@ use Throwable;
 
 /**
  * The fields of the portal's event form (PR 53) on a VEVENT: title, start
- * and end or all-day, location and description. Reading takes the master
- * event (or an override of one occurrence for the details panel); writing
- * changes only these properties through ItemEditor and keeps everything
- * else (alarms, attendees, categories, custom properties).
+ * and end or all-day, location, description and color (PR 90). Reading
+ * takes the master event (or an override of one occurrence for the details
+ * panel); writing changes only these properties through ItemEditor and
+ * keeps everything else (alarms, attendees, categories, custom properties).
+ * COLOR is written only when the form's choice differs from the one it
+ * showed, so a value a client stored stays as stored.
  *
  * Form times are UTC ("Y-m-d H:i:s"): Filament's DateTimePicker shows them
  * in the user's time zone (FilamentTimezone) and keeps them in UTC. All-day
@@ -49,8 +53,7 @@ final class EventFields
     }
 
     /**
-     * A series, or an object that holds overrides of one: edited in a
-     * calendar app only (Decision 14).
+     * A series, or an object that holds overrides of one.
      */
     public static function isRecurring(VCalendar $calendar): bool
     {
@@ -67,12 +70,15 @@ final class EventFields
      * The form's values for an event. The zone is the user's: it places
      * floating times and all-day dates.
      *
-     * @return array{title: string, all_day: bool, start: ?string, end: ?string, start_date: ?string, end_date: ?string, location: string, description: string}
+     * @return array{title: string, all_day: bool, start: ?string, end: ?string, start_date: ?string, end_date: ?string, location: string, description: string, color: string, color_initial: string, use_calendar_color: bool, use_calendar_color_initial: bool, color_custom: bool}
      */
     public static function read(Component $event, string $timezone): array
     {
         $zone = new DateTimeZone($timezone);
         [$start, $end, $allDay] = self::range($event, $zone);
+        $raw = self::rawColor($event);
+        $shown = self::shownHex($raw);
+        $useCalendar = $raw === null;
 
         return [
             'title' => isset($event->SUMMARY) ? (string) $event->SUMMARY : '',
@@ -83,7 +89,29 @@ final class EventFields
             'end_date' => $allDay && $end !== null ? $end->subDay()->max($start)->format('Y-m-d') : null,
             'location' => isset($event->LOCATION) ? (string) $event->LOCATION : '',
             'description' => isset($event->DESCRIPTION) ? (string) $event->DESCRIPTION : '',
+            'color' => $shown ?? '',
+            'color_initial' => $shown ?? '',
+            'use_calendar_color' => $useCalendar,
+            'use_calendar_color_initial' => $useCalendar,
+            // A COLOR that is not #RRGGBB or #RRGGBBAA. The form shows the
+            // calendar color in the picker; saving that same choice leaves
+            // the stored value.
+            'color_custom' => $raw !== null && $shown === null,
         ];
+    }
+
+    /**
+     * The event's COLOR value, or null when the event uses the calendar color.
+     */
+    public static function rawColor(Component $event): ?string
+    {
+        if (! isset($event->COLOR)) {
+            return null;
+        }
+
+        $value = trim((string) $event->COLOR);
+
+        return $value === '' ? null : $value;
     }
 
     /**
@@ -124,7 +152,7 @@ final class EventFields
     public static function create(array $data, string $timezone): VCalendar
     {
         $calendar = new VCalendar(['PRODID' => '-//NexusDAV//User portal//EN']);
-        $calendar->add('VEVENT', ['UID' => 'pending']);
+        $calendar->add($calendar->createComponent('VEVENT', ['UID' => 'pending']));
         $editor = ItemEditor::forCalendar($calendar);
         self::apply($editor, $data, $timezone);
         $editor->touch();
@@ -146,6 +174,7 @@ final class EventFields
     {
         $event = $editor->component();
         $zone = new DateTimeZone($timezone);
+        self::applyColor($editor, $data);
 
         $editor->set('SUMMARY', trim((string) ($data['title'] ?? '')));
         $editor->set('LOCATION', trim((string) ($data['location'] ?? '')));
@@ -167,6 +196,95 @@ final class EventFields
         $editor->remove('DURATION');
         $editor->set('DTSTART', ...self::timeValue($start, $style));
         $editor->set('DTEND', ...self::timeValue($end, $style));
+    }
+
+    /**
+     * Writes COLOR when the form's choice differs from the one it showed.
+     * Use the calendar color removes it. A #RRGGBB writes it. The same
+     * choice leaves the property, including a value the picker cannot show.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function applyColor(ItemEditor $editor, array $data): void
+    {
+        if (! array_key_exists('use_calendar_color', $data) && ! array_key_exists('color', $data)) {
+            return;
+        }
+
+        $use = self::flag($data['use_calendar_color'] ?? false);
+        $hasInitial = array_key_exists('use_calendar_color_initial', $data);
+        $initialUse = $hasInitial && self::flag($data['use_calendar_color_initial']);
+        $color = self::normalizeHex($data['color'] ?? null);
+        $initialColor = array_key_exists('color_initial', $data) ? self::normalizeHex($data['color_initial']) : null;
+
+        if ($hasInitial && $use === $initialUse && ($use || $color === $initialColor)) {
+            return;
+        }
+
+        if ($use) {
+            if (self::rawColor($editor->component()) !== null) {
+                $editor->remove('COLOR');
+            }
+
+            return;
+        }
+
+        if ($color === null) {
+            throw new InvalidItem('Color must be #RRGGBB.');
+        }
+
+        $stored = self::rawColor($editor->component());
+
+        if ($stored !== null && self::sameShown($stored, $color)) {
+            return;
+        }
+
+        $editor->set('COLOR', $color);
+    }
+
+    /**
+     * #RRGGBB from a stored COLOR, ignoring an alpha suffix. Anything else
+     * (a CSS name, an empty value) is null.
+     */
+    private static function shownHex(?string $raw): ?string
+    {
+        if ($raw !== null && preg_match('/^#([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?$/', trim($raw), $matches) === 1) {
+            return '#'.strtoupper($matches[1]);
+        }
+
+        return null;
+    }
+
+    private static function normalizeHex(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = strtoupper(trim($value));
+
+        return preg_match(CollectionService::COLOR_PATTERN, $value) === 1 ? $value : null;
+    }
+
+    /**
+     * The stored value is the color the form is saving: the same #RRGGBB
+     * in any case, or an eight-digit color whose first six digits match.
+     */
+    private static function sameShown(string $stored, string $chosen): bool
+    {
+        $trimmed = trim($stored);
+
+        if (strcasecmp($trimmed, $chosen) === 0) {
+            return true;
+        }
+
+        return preg_match('/^#[0-9A-Fa-f]{6}[0-9A-Fa-f]{2}$/', $trimmed) === 1
+            && strcasecmp(substr($trimmed, 0, 7), $chosen) === 0;
+    }
+
+    private static function flag(mixed $value): bool
+    {
+        return filter_var($value, FILTER_VALIDATE_BOOLEAN) === true;
     }
 
     /**

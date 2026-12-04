@@ -99,6 +99,7 @@ class PortalFileRaceTest extends TestCase
         file_put_contents($this->root.'/ada/Old/f.txt', 'f');
         $store->delete($this->ada, 'Old');
         $this->assertDirectoryDoesNotExist($this->root.'/ada/Old');
-        $this->assertSame([], array_values(array_diff(scandir($this->root.'/'.FileStorage::UPLOADS) ?: [], ['.', '..'])));
+        $this->assertDirectoryDoesNotExist($this->root.'/'.FileStorage::UPLOADS);
+        $this->assertSame(['Old'], array_map(fn ($item) => $item->name(), $store->trashed($this->ada)));
     }
 }

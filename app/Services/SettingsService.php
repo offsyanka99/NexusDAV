@@ -61,6 +61,7 @@ final class SettingsService
         'session_secure_cookie' => ['config' => 'session.secure', 'env' => 'SESSION_SECURE_COOKIE', 'type' => 'bool'],
         'diagnostics_retention_days' => ['config' => 'nexusdav.diagnostics.retention_days', 'env' => 'NEXUSDAV_DIAGNOSTICS_RETENTION_DAYS', 'type' => 'int', 'min' => 1, 'max' => 365, 'default' => 30],
         'files_min_free_mb' => ['config' => 'nexusdav.files.min_free_mb', 'env' => 'NEXUSDAV_FILES_MIN_FREE_MB', 'type' => 'int', 'min' => 0, 'max' => 1048576, 'default' => 1024],
+        'trash_days' => ['config' => 'nexusdav.trash.days', 'env' => 'NEXUSDAV_TRASH_DAYS', 'type' => 'int', 'min' => 1, 'max' => 3650, 'default' => 30],
         'notification_seconds' => ['config' => 'nexusdav.notifications.seconds', 'env' => 'NEXUSDAV_NOTIFICATION_SECONDS', 'type' => 'int', 'min' => 0, 'max' => 300, 'default' => 6],
         'sync_history_days' => ['config' => 'nexusdav.sync_history.retention_days', 'env' => 'NEXUSDAV_SYNC_HISTORY_DAYS', 'type' => 'int', 'min' => 1, 'max' => 3650, 'default' => 90],
     ];

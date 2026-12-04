@@ -172,7 +172,7 @@ trait ManagesShares
     }
 
     /**
-     * A holiday calendar is shared read only.
+     * A holiday or birthday calendar is shared read only.
      *
      * @return array<int, string>
      */
@@ -180,7 +180,7 @@ trait ManagesShares
     {
         $options = [SharingService::READ => __('Read only')];
 
-        if (! $ref->holiday) {
+        if (! $ref->holiday && ! $ref->birthday) {
             $options[SharingService::READ_WRITE] = __('Read and write');
         }
 

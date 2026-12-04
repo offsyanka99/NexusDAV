@@ -227,7 +227,7 @@ final class CalendarGrid
         $names = [];
 
         for ($i = 0; $i < 7; $i++) {
-            $names[] = $start->addDays($i)->isoFormat('dd');
+            $names[] = $start->addDays($i)->isoFormat('ddd');
         }
 
         return $names;

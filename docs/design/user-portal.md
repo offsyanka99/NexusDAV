@@ -61,13 +61,13 @@ A landing page that shows what needs attention.
 
 - Upcoming events
 - Overdue tasks (tasks with a due date in the past that are not completed)
-- **Storage** — the space the user's files take. No quota yet (Version 2.x); the card has room for one later.
+- **Storage** — the space the user's files take, and with a quota a bar ("1% used of 5 GB"; amber from 90%, red when full).
 
 ### Calendars
 
 Three-zone layout:
 
-- **Header**: app icons (Dashboard, Calendar, Contacts, Tasks, Notes, Files), search across events, user menu
+- **Header**: app icons (Dashboard, Calendar, Contacts, Tasks, Notes, Files) and the user menu. The page heading has the app's search field (here **Search events**, over the events), in the same place and size on every app but the Dashboard
 - **Left sidebar**:
   - New event button
   - Mini calendar (month view)
@@ -82,7 +82,7 @@ Three-zone layout:
 
 **Events (basic version):**
 - Create, edit and delete a **single** event: title, start and end, or all-day, location, description, and the calendar it is in.
-- **Recurring events** are shown, with every occurrence, but edited only in a client. Opening one says so.
+- **Recurring events** are shown, with every occurrence. Since PR 78 (Version 2.x.x plan) they are edited and deleted in the portal for one occurrence, the following ones or all.
 - No reminders (`VALARM`) and no invitations in the first version. An event that has them keeps them when the portal edits it.
 
 **Capabilities:**
@@ -99,12 +99,12 @@ Three-zone layout:
   - Each address book has a `...` menu: Edit details (name, description), Share, Import/Export VCF, Delete
   - **Shared with me** — address books shared by others
 - **Main area**:
-  - List of contacts from the selected address books (table or cards)
-  - Search across contacts
+  - Narrow list of contacts from the selected address books: photo or two initials, display name, email
+  - Search across contacts, in the page heading (**Search contacts**)
+  - The open contact on the right: photo or initials, details, and Edit, Delete and Export at the bottom
   - No duplicate detection or merge (Version 2.x)
-  - Click a contact to view, edit or delete it
 
-**Contact fields (basic version):** name, organisation and title, emails, phones, postal addresses, birthday, notes. A field the portal does not edit (a photo, a custom field from a client) is kept when the contact is saved.
+**Contact fields (basic version):** name, organisation and title, emails, phones, postal addresses, birthday, notes, and a photo. The list shows the photo or two initials beside the name and email. The open contact shows the same picture larger, then the details, and Edit, Delete and Export at the bottom. Edit shows the photo at the top of the form, beside Change photo and Remove photo. A photo chosen in the form is stored as a JPEG that fits inside 512 by 512. A photo already on the contact stays as stored when the form does not replace or remove it. A field the portal does not edit (a custom field from a client) is kept when the contact is saved.
 
 **Capabilities:**
 - Create an address book and edit its details: name, description
@@ -135,7 +135,7 @@ Three-zone layout (similar to the calendar view):
 - **Left sidebar**:
   - **New** button (upload file or create folder)
   - **My files** — folder tree
-  - Storage card at the bottom (used space; quota later)
+  - Storage card at the bottom (used space; the quota bar when the user has a quota)
 - **Main area**:
   - Breadcrumb (Files > …)
   - Toolbar for the selected item: rename, delete, download. One item is selected at a time; there is no multi-select
@@ -206,12 +206,11 @@ As panel settings, they are in `SettingsService::DEFINITIONS`, so the environmen
 - File versioning
 - In-browser preview
 - Bulk operations and multi-select in Files
-- Search across files
 - Recently modified files on the Dashboard (like Recent files in Files)
 - Duplicate contact detection and merge (Version 2.x)
 - Per-user week start and time format (the server-wide settings apply)
 - Copy / Move and folder upload
-- Quotas (the storage card shows used space only)
+- Quotas (built in Version 2.x: the storage card shows the quota bar)
 - Editing recurring events, reminders and invitations (on-server scheduling UI; scheduling itself is a server feature)
 - Email of any kind, including a password reset by email
 
@@ -221,7 +220,7 @@ As panel settings, they are in `SettingsService::DEFINITIONS`, so the environmen
 |---|---|---|
 | 1 | Week start and time format | Server-wide, from Configuration, in Version 2.0. Per-user values (beside the time zone) are a later version |
 | 2 | Multi-select in Files | None in the first version: one item is selected at a time |
-| 3 | Search across files | Not in the first version. Search covers events and contacts |
+| 3 | Search across files | Not in the first version. Added in Version 2.x: **Search files** finds files and folders by name anywhere in the user's home, by walking the folders (no index), at most 500 matches or 3 seconds |
 | 4 | Duplicate contact detection and merge | Not in the first version; Version 2.x |
 | 5 | Recently modified files on the Dashboard | Left out, like Recent files in Files |
 

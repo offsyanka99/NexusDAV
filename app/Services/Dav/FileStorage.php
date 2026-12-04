@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Services\FileQuota;
 use FilesystemIterator;
 use Normalizer;
 use RuntimeException;
@@ -23,10 +24,20 @@ use Sabre\DAV\Exception\InsufficientStorage;
  * COPY or a LOCK that writes through the same nodes has neither. A full disk
  * answers 507, and so does a write that would leave less free space than
  * the Keep this much free space setting (PR 76).
+ *
+ * Every write into a home is checked against its owner's quota and every
+ * change is recorded for it (FileQuota); a write into UPLOADS is not, until
+ * it is moved into a home.
  */
 class FileStorage
 {
     public const UPLOADS = '.uploads';
+
+    /**
+     * Beside the homes, outside every WebDAV home: the trash (PR 86) of each
+     * user at .meta/<username>/trash. Like UPLOADS it cannot be a username.
+     */
+    public const META = '.meta';
 
     private const FREE_SPACE_SECONDS = 5.0;
 
@@ -122,18 +133,21 @@ class FileStorage
     public function deleteHome(string $username): void
     {
         $path = $this->homePath($username);
+        $meta = $this->root().'/'.self::META.'/'.$username;
 
-        if (! is_link($path) && ! file_exists($path)) {
-            return;
+        foreach ([$path => 'deleted-', $meta => 'deleted-trash-'] as $entry => $prefix) {
+            if (! is_link($entry) && ! file_exists($entry)) {
+                continue;
+            }
+
+            $trash = $this->uploadsDirectory().'/'.$prefix.$username.'-'.bin2hex(random_bytes(6));
+
+            if (! @rename($entry, $trash)) {
+                throw new RuntimeException('Could not move the file home of '.$username.' out of the way.');
+            }
+
+            $this->deleteTree($trash);
         }
-
-        $trash = $this->uploadsDirectory().'/deleted-'.$username.'-'.bin2hex(random_bytes(6));
-
-        if (! @rename($path, $trash)) {
-            throw new RuntimeException('Could not move the file home of '.$username.' out of the way.');
-        }
-
-        $this->deleteTree($trash);
     }
 
     /**
@@ -206,29 +220,26 @@ class FileStorage
      */
     public function write(string $target, mixed $data, ?\Closure $place = null): void
     {
+        $owner = $this->ownerOf($target);
+        $replaced = $this->fileSize($target);
+        $announced = is_string($data) ? strlen($data) : $this->expectedLength;
+
+        if ($owner !== null && $announced !== null) {
+            $this->quota()->ensureRoomFor($owner, $announced - ($replaced ?? 0));
+        }
+
         $this->ensureFreeSpace(is_string($data) ? strlen($data) : 0);
-        $directory = $this->uploadsDirectory();
-        $this->removeStaleUploads($directory);
-
-        $temporary = $this->quietly(fn () => tempnam($directory, 'upload-'));
-
-        if (! is_string($temporary)) {
-            throw $this->writeFailure('Could not create a temporary file for an upload.');
-        }
-
-        // tempnam() falls back to the system temp directory when it cannot
-        // write here (a full disk); that is outside the data volume.
-        if (dirname($temporary) !== (realpath($directory) ?: $directory)) {
-            $failure = $this->writeFailure('Could not create a temporary file for an upload.');
-            @unlink($temporary);
-
-            throw $failure;
-        }
+        $temporary = $this->temporaryFile('upload-');
 
         try {
-            $this->fill($temporary, $data);
+            $written = $this->fill($temporary, $data);
             // A body of unknown length is checked once it is written.
             $this->ensureFreeSpace(0, true);
+
+            if ($owner !== null && $written !== $announced) {
+                $this->quota()->ensureRoomFor($owner, $written - ($replaced ?? 0));
+            }
+
             @chmod($temporary, 0666 & ~umask());
 
             $rename = function () use ($temporary, $target): void {
@@ -244,6 +255,10 @@ class FileStorage
             // The caller may run the rename inside its own check (the portal
             // checks the DAV lock again right before it).
             $place === null ? $rename() : $place($rename);
+
+            if ($owner !== null) {
+                $this->quota()->record($owner, $written - ($replaced ?? 0), $replaced === null ? 1 : 0);
+            }
         } finally {
             if (file_exists($temporary)) {
                 @unlink($temporary);
@@ -251,6 +266,61 @@ class FileStorage
         }
 
         clearstatcache(true, $target);
+    }
+
+    /**
+     * Streams a file onto a name that must be free. Returns false when that
+     * name is taken. A symbolic link is neither read nor written through.
+     * $place runs the rename, as write() does, so the caller can check a
+     * lock in the same moment the name is taken. The bytes are not held in
+     * memory, and the upload size limit does not apply: the file is already
+     * stored.
+     */
+    public function copyFile(string $from, string $to, ?\Closure $place = null): bool
+    {
+        if (is_link($from) || ! is_file($from)) {
+            throw new RuntimeException('Could not copy a file.');
+        }
+
+        if (is_link($to) || $this->taken($to)) {
+            return false;
+        }
+
+        $size = filesize($from);
+        $owner = $this->ownerOf($to);
+
+        if ($owner !== null) {
+            $this->quota()->ensureRoomFor($owner, $size === false ? 0 : $size);
+        }
+
+        $this->ensureFreeSpace($size === false ? 0 : $size);
+        $in = $this->quietly(fn () => fopen($from, 'rb'));
+
+        if ($in === false) {
+            throw new RuntimeException('Could not copy a file.');
+        }
+
+        $temporary = $this->temporaryFile('copy-');
+
+        try {
+            $this->fill($temporary, $in);
+            $this->ensureFreeSpace(0, true);
+            @chmod($temporary, 0666 & ~umask());
+
+            // moveToFreeName leaves a taken name in place, a symbolic link
+            // included, so the copy never writes through one.
+            $rename = function () use ($temporary, $to): bool {
+                return $this->moveToFreeName($temporary, $to);
+            };
+
+            return $place === null ? $rename() : (bool) $place($rename);
+        } finally {
+            fclose($in);
+
+            if (file_exists($temporary)) {
+                @unlink($temporary);
+            }
+        }
     }
 
     /**
@@ -371,6 +441,25 @@ class FileStorage
             throw new RuntimeException('Could not move a file or folder.');
         }
 
+        // An upload or a copy arriving in a home; a move inside it changes nothing.
+        $owner = $this->ownerOf($to);
+        $arriving = $owner !== null && $this->ownerOf($from) !== $owner ? $this->measure($from) : null;
+
+        if ($owner !== null && $arriving !== null) {
+            $this->quota()->ensureRoomFor($owner, $arriving['bytes']);
+        }
+
+        $moved = $this->moveEntry($from, $to);
+
+        if ($moved && $owner !== null && $arriving !== null) {
+            $this->quota()->record($owner, $arriving['bytes'], $arriving['files']);
+        }
+
+        return $moved;
+    }
+
+    private function moveEntry(string $from, string $to): bool
+    {
         if (is_dir($from)) {
             if (! @mkdir($to)) {
                 return false;
@@ -417,29 +506,18 @@ class FileStorage
         return true;
     }
 
-    /**
-     * Moves a file or folder out of the home into the uploads directory, in
-     * one rename, and returns where it is now: the caller deletes it from
-     * there, outside any lock. Left over, it is removed after a day
-     * (TemporaryFiles).
-     */
-    public function discard(string $path): string
-    {
-        $trash = $this->uploadsDirectory().'/deleted-entry-'.bin2hex(random_bytes(8));
-
-        if (! @rename($path, $trash)) {
-            throw new RuntimeException('Could not delete a file or folder.');
-        }
-
-        clearstatcache();
-
-        return $trash;
-    }
-
     public function adopt(string $upload, string $target): void
     {
         if (is_link($target)) {
             throw new Forbidden('This name cannot be used.');
+        }
+
+        $owner = $this->ownerOf($target);
+        $size = $this->fileSize($upload) ?? 0;
+        $replaced = $this->fileSize($target);
+
+        if ($owner !== null) {
+            $this->quota()->ensureRoomFor($owner, $size - ($replaced ?? 0));
         }
 
         @chmod($upload, 0666 & ~umask());
@@ -449,6 +527,10 @@ class FileStorage
         }
 
         clearstatcache(true, $target);
+
+        if ($owner !== null) {
+            $this->quota()->record($owner, $size - ($replaced ?? 0), $replaced === null ? 1 : 0);
+        }
     }
 
     /**
@@ -484,14 +566,48 @@ class FileStorage
     }
 
     /**
+     * Creates a folder that must not exist yet. False when the name is taken
+     * or the folder could not be created, so a copy does not write into a
+     * folder someone else just made.
+     */
+    public function makeNewDirectory(string $path): bool
+    {
+        return $this->quietly(fn (): bool => mkdir($path, 0750)) === true;
+    }
+
+    /**
      * Deletes a file or a folder with everything in it. A symbolic link is
      * removed itself; what it points to is never touched.
      */
     public function deleteTree(string $path): void
     {
+        $owner = $this->ownerOf($path);
+        $freed = ['bytes' => 0, 'files' => 0];
+
+        try {
+            $this->removeTree($path, $freed);
+        } finally {
+            if ($owner !== null) {
+                $this->quota()->record($owner, -$freed['bytes'], -$freed['files']);
+            }
+        }
+    }
+
+    /**
+     * @param  array{bytes: int, files: int}  $freed
+     */
+    private function removeTree(string $path, array &$freed): void
+    {
         if (is_link($path) || ! is_dir($path)) {
+            $size = $this->fileSize($path);
+
             if ((is_link($path) || file_exists($path)) && ! @unlink($path)) {
                 throw new RuntimeException('Could not delete a file.');
+            }
+
+            if ($size !== null) {
+                $freed['bytes'] += $size;
+                $freed['files']++;
             }
 
             clearstatcache(true, $path);
@@ -501,7 +617,7 @@ class FileStorage
 
         foreach (new FilesystemIterator($path, FilesystemIterator::SKIP_DOTS) as $entry) {
             /** @var \SplFileInfo $entry */
-            $this->deleteTree($entry->getPathname());
+            $this->removeTree($entry->getPathname(), $freed);
         }
 
         if (! @rmdir($path)) {
@@ -519,6 +635,64 @@ class FileStorage
     }
 
     /**
+     * The bytes and files under a path as FileUsage counts them: regular
+     * files, never through a symbolic link.
+     *
+     * @return array{bytes: int, files: int}
+     */
+    public function measure(string $path): array
+    {
+        $size = $this->fileSize($path);
+
+        if ($size !== null || is_link($path) || ! is_dir($path)) {
+            return ['bytes' => $size ?? 0, 'files' => $size === null ? 0 : 1];
+        }
+
+        $total = ['bytes' => 0, 'files' => 0];
+
+        foreach (new FilesystemIterator($path, FilesystemIterator::SKIP_DOTS) as $entry) {
+            /** @var \SplFileInfo $entry */
+            $inside = $this->measure($entry->getPathname());
+            $total['bytes'] += $inside['bytes'];
+            $total['files'] += $inside['files'];
+        }
+
+        return $total;
+    }
+
+    /**
+     * The size of a regular file; null for anything else or nothing.
+     */
+    private function fileSize(string $path): ?int
+    {
+        clearstatcache(true, $path);
+        $size = ! is_link($path) && is_file($path) ? @filesize($path) : false;
+
+        return $size === false ? null : $size;
+    }
+
+    /**
+     * The user whose home holds the path; null for UPLOADS and the root.
+     */
+    private function ownerOf(string $path): ?string
+    {
+        $root = $this->root().'/';
+
+        if (! str_starts_with($path, $root)) {
+            return null;
+        }
+
+        $first = explode('/', substr($path, strlen($root)), 2)[0];
+
+        return preg_match('/^[a-z0-9][a-z0-9_-]*$/', $first) === 1 ? $first : null;
+    }
+
+    private function quota(): FileQuota
+    {
+        return app(FileQuota::class);
+    }
+
+    /**
      * The file an upload is written to. Tests replace it to simulate a full
      * disk.
      *
@@ -531,8 +705,9 @@ class FileStorage
 
     /**
      * @param  resource|string|null  $data
+     * @return int the bytes written
      */
-    private function fill(string $path, mixed $data): void
+    private function fill(string $path, mixed $data): int
     {
         $out = $this->openTemporary($path);
 
@@ -541,10 +716,9 @@ class FileStorage
         }
 
         $done = false;
+        $written = 0;
 
         try {
-            $written = 0;
-
             if (is_resource($data)) {
                 $written = $this->copyStream($data, $out);
             } elseif (is_string($data)) {
@@ -572,6 +746,8 @@ class FileStorage
                 throw $this->writeFailure('Could not write an upload.');
             }
         }
+
+        return $written;
     }
 
     /**
@@ -664,6 +840,41 @@ class FileStorage
         }
 
         return new RuntimeException($message.($error === '' ? '' : ' '.$error));
+    }
+
+    /**
+     * An empty file for a folder download's archive (PR 103) in the uploads
+     * directory. Its name starts with "upload-", so one left behind is
+     * removed with the stale uploads.
+     */
+    public function temporaryArchive(): string
+    {
+        return $this->temporaryFile('upload-archive-');
+    }
+
+    /**
+     * An empty file in the uploads directory. tempnam() falls back to the
+     * system temp directory when it cannot write here (a full disk); that
+     * is outside the data volume and is refused.
+     */
+    private function temporaryFile(string $prefix): string
+    {
+        $directory = $this->uploadsDirectory();
+        $this->removeStaleUploads($directory);
+        $temporary = $this->quietly(fn () => tempnam($directory, $prefix));
+
+        if (! is_string($temporary)) {
+            throw $this->writeFailure('Could not create a temporary file for an upload.');
+        }
+
+        if (dirname($temporary) !== (realpath($directory) ?: $directory)) {
+            $failure = $this->writeFailure('Could not create a temporary file for an upload.');
+            @unlink($temporary);
+
+            throw $failure;
+        }
+
+        return $temporary;
     }
 
     private function uploadsDirectory(): string

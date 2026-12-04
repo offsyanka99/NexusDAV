@@ -121,6 +121,73 @@ final class PropertyStorageBackend extends SabrePropertyBackend
         });
     }
 
+    /**
+     * The dead properties of a path and everything below it, with the path
+     * relative to it ('' for the path itself), for the trash (PR 86). A
+     * value is base64, because it may be any bytes.
+     *
+     * @return list<array{path: string, name: string, valuetype: ?int, value: ?string}>
+     */
+    public function export(string $path): array
+    {
+        $rows = [];
+
+        foreach (array_chunk(PathTree::ids(DB::table($this->tableName), 'path', $path), PathTree::CHUNK) as $ids) {
+            foreach (DB::table($this->tableName)->whereIn('id', $ids)->orderBy('id')->get() as $row) {
+                $rows[] = [
+                    'path' => substr((string) $row->path, strlen($path)),
+                    'name' => (string) $row->name,
+                    'valuetype' => $row->valuetype === null ? null : (int) $row->valuetype,
+                    'value' => $row->value === null ? null : base64_encode(BinaryValue::toString($row->value)),
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Puts rows from export() back under a path, replacing a property of the
+     * same name.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    public function import(string $path, array $rows): void
+    {
+        $this->byParent = [];
+
+        DB::transaction(function () use ($path, $rows): void {
+            $delete = $this->pdo->prepare('DELETE FROM '.$this->tableName.' WHERE path = ? AND name = ?');
+            $insert = $this->pdo->prepare('INSERT INTO '.$this->tableName.' (path, name, valuetype, value) VALUES (?, ?, ?, ?)');
+
+            foreach ($rows as $row) {
+                $relative = (string) ($row['path'] ?? '');
+                $name = (string) ($row['name'] ?? '');
+
+                if ($name === '' || ($relative !== '' && ! str_starts_with($relative, '/')) || str_contains($relative, '..')) {
+                    continue;
+                }
+
+                $target = $path.$relative;
+                $value = isset($row['value']) && is_string($row['value']) ? base64_decode($row['value'], true) : null;
+                $stream = null;
+
+                if (is_string($value)) {
+                    $stream = fopen('php://memory', 'r+');
+                    fwrite($stream, $value);
+                    rewind($stream);
+                }
+
+                $delete->execute([$target, $name]);
+                $insert->bindValue(1, $target);
+                $insert->bindValue(2, $name);
+                $insert->bindValue(3, isset($row['valuetype']) ? (int) $row['valuetype'] : null, isset($row['valuetype']) ? \PDO::PARAM_INT : \PDO::PARAM_NULL);
+                $insert->bindValue(4, $stream, $stream === null ? \PDO::PARAM_NULL : \PDO::PARAM_LOB);
+                $insert->execute();
+            }
+        });
+    }
+
     private function deleteTree(string $path): void
     {
         foreach (array_chunk(PathTree::ids(DB::table($this->tableName), 'path', $path), PathTree::CHUNK) as $ids) {

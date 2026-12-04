@@ -100,11 +100,11 @@ class PortalCalendarViewTest extends TestCase
         $this->assertSame(7, substr_count($html, 'Daily sync</span>'));
         $this->assertStringContainsString('08:00 – 08:30', $html);
         $this->assertStringContainsString('Week 45', $html);
-        $this->assertMatchesRegularExpression('/Mo<\/span>.*Tu<\/span>.*Su<\/span>/s', $html);
+        $this->assertMatchesRegularExpression('/Mon<\/span>.*Tue<\/span>.*Sun<\/span>/s', $html);
 
         config(['nexusdav.week_start' => 0, 'nexusdav.time_format' => '12']);
         $html = Livewire::test(Calendar::class)->html();
-        $this->assertMatchesRegularExpression('/Su<\/span>.*Mo<\/span>.*Sa<\/span>/s', $html);
+        $this->assertMatchesRegularExpression('/Sun<\/span>.*Mon<\/span>.*Sat<\/span>/s', $html);
         $this->assertStringContainsString('8:00 AM – 8:30 AM', $html);
     }
 
@@ -140,14 +140,14 @@ class PortalCalendarViewTest extends TestCase
             ->assertMountedActionModalDontSee('Room 4');
     }
 
-    public function test_a_recurring_event_shows_the_occurrence_opened_and_says_where_to_edit_it(): void
+    public function test_a_recurring_event_shows_the_occurrence_opened_with_edit_and_delete(): void
     {
         $series = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\nUID:weekly\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261102T100000Z\r\nDTEND:20261102T110000Z\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:Weekly\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         $this->putDav('/dav/calendars/ada/default/weekly.ics', $this->ada, $this->token, $series)->assertCreated();
 
         Livewire::test(Calendar::class)
             ->mountAction('viewEvent', ['calendar' => $this->calendarId($this->ada), 'uri' => 'weekly.ics', 'recurrence' => '20261109T100000Z', 'start' => '2026-11-09T10:00:00+00:00', 'end' => '2026-11-09T11:00:00+00:00'])
-            ->assertMountedActionModalSee(['Monday, November 9, 2026, 10:00 – 11:00', 'Recurring: edit in a calendar app.']);
+            ->assertMountedActionModalSee(['Monday, November 9, 2026, 10:00 – 11:00', 'Part of a recurring series.', 'Edit', 'Delete']);
     }
 
     public function test_a_holiday_calendar_is_listed_with_its_mark_and_its_events_in_its_color_without_edit_actions(): void

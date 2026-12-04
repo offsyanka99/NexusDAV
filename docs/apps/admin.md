@@ -27,8 +27,8 @@ The Settings page holds system-level controls for services and related options. 
 - Enable or disable Files (Settings, `NEXUSDAV_FILES`; released in 0.4.0) and WebDAV-Push (Settings, `NEXUSDAV_PUSH`; released in 0.5.0), and configure their options. Both are off after an upgrade until an admin turns them on.
 - WebDAV-Push options, shown while push is on: Include Files in push, Push subscriptions per user (100), Allow private networks (for a push service on the LAN) and Push log level. The help under the switch says whether the queue worker, which sends the messages, is running.
 - Enable or disable Sharing (Settings, `NEXUSDAV_SHARING`; released in 0.3.0).
-- See how much space the files take: a Files storage card on the Dashboard with the total size, the number of files, the users who have files and the free space of the volume. The total is counted when an admin clicks Refresh, because walking every file is slow on a large library; opening the Dashboard never does it.
-- Maximum upload size for Files (Settings, `NEXUSDAV_FILES_MAX_UPLOAD_MB`, 128 MB by default; released in 0.4.0). Per-user disk space limits (quotas) are Version 2.x.
+- See how much space the files take: a Files storage card on the Dashboard with the total size, the number of files, the users who have files and the free space of the volume. The total is counted when an admin clicks Refresh, because walking every file is slow on a large library; opening the Dashboard never does it. The count also adds what users' Trash holds, shown as its own line (PR 86).
+- Maximum upload size for Files (Settings, `NEXUSDAV_FILES_MAX_UPLOAD_MB`, 128 MB by default; released in 0.4.0). Per-user disk space limits (quotas) are set on the user form (Version 2.x, built).
 
 **Version 2.**
 - **User portal** section (released in 2.0.0): the **User portal** switch (`NEXUSDAV_PORTAL`, on by default; off, `/` and every portal address open the admin panel) and **Portal log level** (`NEXUSDAV_PORTAL_LOG_LEVEL`, Info), shown while the portal is on.
@@ -62,7 +62,9 @@ On the same page, a **Danger Zone** section (1.6.0) contains **Reset to Default*
 
 ### Users
 
-The Users page lists all accounts. An administrator can search the list by username, display name or email, create a new user, and edit, enable, disable or delete an existing one.
+The Users page lists all accounts. An administrator can search the list by username, display name or email, create a new user, and edit, enable, disable or delete an existing one. The **Storage** column shows how much the user's files take, and with a quota "906.1 KB / 5 GB" (amber from 90%, red when full); "—" until the user's files have been counted once.
+
+**Storage quota (GB)** on the user form limits the user's files (Version 2.x, built). Decimals are allowed (1.5); empty means no limit. Calendars and contacts do not count. A write that would go over it is refused; deleting and moving always work.
 
 Selecting a user shows their basic information together with the calendars and address books that belong to them. **Portal sign-in** says whether the user can sign in to the user portal: possible, no password, user disabled, or the portal is off. The password help says that the password signs in to the user portal (and admins to the admin panel), never to DAV. From there the administrator can create a new calendar or address book for that user.
 
@@ -87,7 +89,7 @@ The Diagnostics page shows operational status and recent problems. Its heading g
 
 **Version 2.x**
 - Collections without recent sync (no requests for a configurable period, for example 30 days)
-- Quotas and usage per user (size of calendars, contacts and files; remaining space)
+- Quotas and usage per user (size of calendars and contacts; the file quota and file usage are built)
 - Extended health check (database, disk, queue, SMTP, WebDAV-Push worker)
 - Mail queue (messages in failed or retrying state)
 - User log filter (filter server logs by username or principal)
@@ -128,7 +130,7 @@ The **Scheduled tasks** page lists the server's maintenance tasks: each one's sc
 
 - Outbound email settings for the external SMTP server: invitations to people without an account, reminders, share notices, account notices, and reports. Login notifications and account-lockout emails can each be switched off. The panel does not read incoming mail.
 - A password reset can also email a link, once SMTP is configured. The shell command from Version 1 still works without mail.
-- User quotas, storage statistics, an audit log of logins and admin actions, and fuller health checks.
+- Storage statistics, an audit log of logins and admin actions, and fuller health checks. (The file quota per user is built.)
 - Optional two-factor authentication for the panel.
 - A layout optimised for mobile. Filament's layout is already responsive, and its light, dark and system theme switcher is already on.
 

@@ -9,9 +9,23 @@
     $hourHeight = 48;
     $hourLabel = fn (int $hour): string => $twelveHour ? (($hour % 12 ?: 12).' '.($hour < 12 ? 'AM' : 'PM')) : sprintf('%02d:00', $hour);
     $eventLabel = fn ($occurrence): string => ($occurrence->title !== null && trim($occurrence->title) !== '') ? $occurrence->title : __('(No title)');
+    $movable = fn ($occurrence): bool => ! $occurrence->readOnly && $occurrence->etag !== null;
+    $dragConfig = [
+        'scrollTop' => 7 * $hourHeight,
+        'pxPerMinute' => $hourHeight / 60,
+        'step' => Calendar::MOVE_STEP,
+        'messages' => [
+            'move' => __('Moving by :days days and :time. Enter saves, Escape cancels.'),
+            'end' => __('Changing the end by :time. Enter saves, Escape cancels.'),
+            'days' => __('Moving by :days days. Enter saves, Escape cancels.'),
+            'cancelled' => __('Not moved.'),
+        ],
+    ];
+    $dayHint = __('Arrow keys move the event by a day, up and down by a week, Enter saves.');
 @endphp
 
 <x-filament-panels::page>
+    @include('filament.portal.calendar.drag')
     <div class="flex flex-col gap-6 lg:flex-row">
         {{-- Sidebar --}}
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Calendars') }}">
@@ -74,6 +88,7 @@
                             <div class="mb-2 flex flex-col items-start gap-1">
                                 {{ $this->newCalendarAction }}
                                 {{ $this->addHolidayCalendarAction }}
+                                {{ $this->addBirthdayCalendarAction }}
                             </div>
                         @endif
                         <ul class="space-y-1">
@@ -93,6 +108,11 @@
                                         <span title="{{ __('Holiday calendar: read only') }}" class="shrink-0 text-gray-400">
                                             <x-filament::icon icon="heroicon-m-sparkles" class="h-4 w-4" />
                                             <span class="sr-only">{{ __('Holiday calendar: read only') }}</span>
+                                        </span>
+                                    @elseif ($calendar->birthday)
+                                        <span title="{{ __('Birthday calendar: read only') }}" class="shrink-0 text-gray-400">
+                                            <x-filament::icon icon="heroicon-m-cake" class="h-4 w-4" />
+                                            <span class="sr-only">{{ __('Birthday calendar: read only') }}</span>
                                         </span>
                                     @elseif (! $calendar->isWritable())
                                         <span title="{{ __('Read only') }}" class="shrink-0 text-gray-400">
@@ -138,38 +158,6 @@
                 <h2 class="text-lg font-semibold text-gray-950 dark:text-white">{{ $grid->title() }}</h2>
 
                 <div class="ms-auto flex flex-wrap items-center gap-3">
-                    {{-- Search --}}
-                    <div class="relative w-96 max-w-full">
-                        <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
-                            <x-filament::input type="search" wire:model.live.debounce.400ms="search" :placeholder="__('Search events')" :aria-label="__('Search events')" />
-                        </x-filament::input.wrapper>
-                        @if (mb_strlen(trim($search)) >= 2)
-                            <div class="absolute z-20 mt-1 w-full overflow-hidden rounded-lg bg-white shadow-lg ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
-                                <ul class="max-h-80 divide-y divide-gray-100 overflow-y-auto dark:divide-white/5">
-                                    @php($shownResults = $searchPages * Calendar::SEARCH_LIMIT)
-                                    @forelse ($results->take($shownResults) as $result)
-                                        @php($resultStart = $this->indexedStart($result))
-                                        <li wire:key="result-{{ $result->id }}">
-                                            <button type="button" wire:click="openResult({{ $result->id }})" class="block w-full px-3 py-2 text-start text-sm hover:bg-gray-50 focus-visible:bg-gray-50 dark:hover:bg-white/5 dark:focus-visible:bg-white/5">
-                                                <span class="block truncate font-medium text-gray-950 dark:text-white">{{ filled($result->title) ? $result->title : __('(No title)') }}</span>
-                                                @if ($resultStart !== null)
-                                                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ $result->all_day ? $resultStart->isoFormat('ll') : $resultStart->isoFormat('ll').' '.PortalTime::time($resultStart) }}</span>
-                                                @endif
-                                            </button>
-                                        </li>
-                                    @empty
-                                        <li class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">{{ __('No events found') }}</li>
-                                    @endforelse
-                                    @if ($results->count() > $shownResults && $searchPages < Calendar::SEARCH_MAX_PAGES)
-                                        <li wire:key="result-more">
-                                            <button type="button" wire:click="moreResults" wire:loading.attr="disabled" class="block w-full px-3 py-2 text-center text-sm font-medium text-primary-600 hover:bg-gray-50 focus-visible:bg-gray-50 dark:text-primary-400 dark:hover:bg-white/5 dark:focus-visible:bg-white/5">{{ __('Show more') }}</button>
-                                        </li>
-                                    @endif
-                                </ul>
-                            </div>
-                        @endif
-                    </div>
-
                     {{-- View switcher --}}
                     <div class="inline-flex rounded-lg shadow-sm ring-1 ring-gray-950/10 dark:ring-white/20" role="group" aria-label="{{ __('View') }}">
                         @foreach ($views as $key => $label)
@@ -189,7 +177,9 @@
 
             @if ($grid->view === CalendarGrid::MONTH)
                 {{-- Month --}}
-                <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
+                <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)">
+                    <span id="calendar-move-day-hint" class="sr-only">{{ $dayHint }}</span>
+                    <span class="sr-only" aria-live="polite" x-text="announcement"></span>
                     <div class="grid border-b border-gray-200 text-center text-xs font-medium text-gray-500 dark:border-white/10 dark:text-gray-400" style="grid-template-columns: {{ $weekNumbers ? '2rem ' : '' }}repeat(7, minmax(0, 1fr))">
                         @if ($weekNumbers)
                             <div></div>
@@ -207,7 +197,7 @@
                             @endif
                             @foreach ($week['days'] as $cell)
                                 @php($key = $cell['date']->format('Y-m-d'))
-                                <div @class(['min-h-28 border-s border-gray-100 p-1 first:border-s-0 dark:border-white/5', 'bg-gray-50 dark:bg-white/[0.02]' => ! $cell['inMonth']]) wire:key="cell-{{ $key }}">
+                                <div @class(['min-h-28 border-s border-gray-100 p-1 first:border-s-0 dark:border-white/5', 'bg-gray-50 dark:bg-white/[0.02]' => ! $cell['inMonth']]) wire:key="cell-{{ $key }}" data-drop="day" data-drop-date="{{ $key }}">
                                     <button type="button" wire:click="goToDate('{{ $key }}', 'day')" @class([
                                         'mb-1 flex h-6 w-6 items-center justify-center rounded-full text-xs focus-visible:outline-2 focus-visible:outline-primary-500',
                                         'bg-primary-600 font-semibold text-white' => $key === $today,
@@ -216,10 +206,11 @@
                                     ]) aria-label="{{ $cell['date']->isoFormat('LL') }}">{{ $cell['date']->day }}</button>
                                     <ul class="space-y-0.5">
                                         @foreach (array_slice($cell['items'], 0, CalendarGrid::MONTH_CELL_LIMIT) as $occurrence)
-                                            @php($color = Calendar::color($occurrence->calendar->color))
+                                            @php($color = Calendar::paint($occurrence))
                                             <li>
                                                 <button type="button" wire:click="mountAction('viewEvent', {{ Js::from(Calendar::detailsArguments($occurrence)) }})"
-                                                    @class(['flex w-full items-center gap-1 truncate rounded px-1 text-start text-xs focus-visible:outline-2 focus-visible:outline-primary-500', 'text-white' => $occurrence->allDay, 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5' => ! $occurrence->allDay])
+                                                    @if ($movable($occurrence)) data-move="{{ json_encode(Calendar::moveArguments($occurrence)) }}" aria-describedby="calendar-move-day-hint" @endif
+                                                    @class(['flex w-full items-center gap-1 truncate rounded px-1 text-start text-xs focus-visible:outline-2 focus-visible:outline-primary-500', 'relative cursor-move touch-none' => $movable($occurrence), 'text-white' => $occurrence->allDay, 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5' => ! $occurrence->allDay])
                                                     @if ($occurrence->allDay) style="background-color: {{ $color }}" @endif>
                                                     @unless ($occurrence->allDay)
                                                         <span class="h-2 w-2 shrink-0 rounded-full" style="background-color: {{ $color }}" aria-hidden="true"></span>
@@ -248,7 +239,10 @@
                 @php($template = '3.5rem repeat('.count($columns).', minmax(0, 1fr))')
                 <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
                     {{-- One scroll box for the day headers, the all-day row and the hours, so their columns line up beside the scrollbar --}}
-                    <div class="max-h-[70vh] overflow-y-auto" x-data x-init="$el.scrollTop = {{ 7 * $hourHeight }}">
+                    <div class="max-h-[70vh] overflow-y-auto" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)">
+                    <span id="calendar-move-hint" class="sr-only">{{ __('Arrow keys move the event by :minutes minutes or a day, Shift with the up and down arrows changes its end, Enter saves.', ['minutes' => Calendar::MOVE_STEP]) }}</span>
+                    <span id="calendar-move-day-hint" class="sr-only">{{ $dayHint }}</span>
+                    <span class="sr-only" aria-live="polite" x-text="announcement"></span>
                     <div class="sticky top-0 z-10 bg-white dark:bg-gray-900">
                     <div class="grid border-b border-gray-200 dark:border-white/10" style="grid-template-columns: {{ $template }}">
                         <div class="flex items-end justify-center pb-1 text-[10px] text-gray-400">
@@ -259,7 +253,7 @@
                         @foreach ($columns as $column)
                             @php($key = $column['date']->format('Y-m-d'))
                             <button type="button" wire:click="goToDate('{{ $key }}', 'day')" class="border-s border-gray-100 py-2 text-center focus-visible:outline-2 focus-visible:outline-primary-500 dark:border-white/5" aria-label="{{ $column['date']->isoFormat('dddd, LL') }}">
-                                <span class="block text-xs text-gray-500 dark:text-gray-400">{{ $column['date']->isoFormat('dd') }}</span>
+                                <span class="block text-xs text-gray-500 dark:text-gray-400">{{ $column['date']->isoFormat('ddd') }}</span>
                                 <span @class(['mx-auto flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold', 'bg-primary-600 text-white' => $key === $today, 'text-gray-950 dark:text-white' => $key !== $today])>{{ $column['date']->day }}</span>
                             </button>
                         @endforeach
@@ -269,12 +263,13 @@
                     <div class="grid border-b border-gray-200 dark:border-white/10" style="grid-template-columns: {{ $template }}">
                         <div class="flex items-center justify-center text-[10px] text-gray-400">{{ __('All day') }}</div>
                         @foreach ($columns as $column)
-                            <ul class="min-h-8 space-y-0.5 border-s border-gray-100 p-1 dark:border-white/5">
+                            <ul class="min-h-8 space-y-0.5 border-s border-gray-100 p-1 dark:border-white/5" data-drop="day" data-drop-date="{{ $column['date']->format('Y-m-d') }}">
                                 @foreach ($column['allDay'] as $occurrence)
                                     <li>
                                         <button type="button" wire:click="mountAction('viewEvent', {{ Js::from(Calendar::detailsArguments($occurrence)) }})"
-                                            class="block w-full truncate rounded px-1 text-start text-xs text-white focus-visible:outline-2 focus-visible:outline-primary-500"
-                                            style="background-color: {{ Calendar::color($occurrence->calendar->color) }}">{{ $eventLabel($occurrence) }}</button>
+                                            @if ($movable($occurrence)) data-move="{{ json_encode(Calendar::moveArguments($occurrence)) }}" aria-describedby="calendar-move-day-hint" @endif
+                                            @class(['block w-full truncate rounded px-1 text-start text-xs text-white focus-visible:outline-2 focus-visible:outline-primary-500', 'relative cursor-move touch-none' => $movable($occurrence)])
+                                            style="background-color: {{ Calendar::paint($occurrence) }}">{{ $eventLabel($occurrence) }}</button>
                                     </li>
                                 @endforeach
                             </ul>
@@ -291,7 +286,7 @@
                                 @endfor
                             </div>
                             @foreach ($columns as $column)
-                                <div class="relative border-s border-gray-100 dark:border-white/5" wire:key="column-{{ $column['date']->format('Y-m-d') }}">
+                                <div class="relative border-s border-gray-100 dark:border-white/5" wire:key="column-{{ $column['date']->format('Y-m-d') }}" data-drop="timed" data-drop-date="{{ $column['date']->format('Y-m-d') }}">
                                     @foreach (CalendarGrid::offHours($column['date'], $workStart, $workEnd) as [$from, $to])
                                         <div class="absolute inset-x-0 bg-gray-200 dark:bg-gray-950" style="top: {{ $from * $hourHeight }}px; height: {{ ($to - $from) * $hourHeight }}px" aria-hidden="true"></div>
                                     @endforeach
@@ -300,15 +295,21 @@
                                     @endfor
                                     @foreach ($column['timed'] as $placed)
                                         @php($occurrence = $placed['occurrence'])
+                                        @php($canMove = $movable($occurrence))
                                         <button type="button" wire:click="mountAction('viewEvent', {{ Js::from(Calendar::detailsArguments($occurrence)) }})"
-                                            class="absolute overflow-hidden rounded border border-white/60 px-1 text-start text-xs leading-tight text-white focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary-500 dark:border-gray-900/60"
-                                            style="top: {{ $placed['top'] }}%; height: {{ $placed['height'] }}%; left: {{ $placed['left'] }}%; width: {{ $placed['width'] }}%; background-color: {{ Calendar::color($occurrence->calendar->color) }}"
+                                            @if ($canMove) data-move="{{ json_encode(Calendar::moveArguments($occurrence)) }}" aria-describedby="calendar-move-hint" @endif
+                                            @class(['absolute overflow-hidden rounded border border-white/60 px-1 text-start text-xs leading-tight text-white focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary-500 dark:border-gray-900/60', 'cursor-move touch-none' => $canMove])
+                                            style="top: {{ $placed['top'] }}%; height: {{ $placed['height'] }}%; left: {{ $placed['left'] }}%; width: {{ $placed['width'] }}%; background-color: {{ Calendar::paint($occurrence) }}"
                                             title="{{ $eventLabel($occurrence) }}, {{ PortalTime::time($occurrence->start) }} – {{ PortalTime::time($occurrence->end) }}">
                                             @if ($occurrence->start->diffInMinutes($occurrence->end) < 45)
                                                 <span class="block truncate"><span class="font-medium">{{ $eventLabel($occurrence) }}</span> <span class="opacity-90">{{ PortalTime::time($occurrence->start) }}</span></span>
                                             @else
                                                 <span class="block truncate font-medium">{{ $eventLabel($occurrence) }}</span>
                                                 <span class="block truncate opacity-90">{{ PortalTime::time($occurrence->start) }} – {{ PortalTime::time($occurrence->end) }}</span>
+                                            @endif
+                                            {{-- The end can be dragged on the day the event ends --}}
+                                            @if ($canMove && $occurrence->end <= $column['date']->addDay())
+                                                <span data-resize class="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" aria-hidden="true"></span>
                                             @endif
                                         </button>
                                     @endforeach

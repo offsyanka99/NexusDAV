@@ -73,12 +73,13 @@ final class UserService
                 ? $this->flag($attributes['is_active'], true)
                 : true;
             $password = $this->password($attributes['password'] ?? null);
+            $quota = $this->quota($attributes['quota_bytes'] ?? null);
 
             if ($isAdmin && $password === null) {
                 throw new InvalidArgumentException('An admin must have a password.');
             }
 
-            $user = User::withoutEvents(function () use ($username, $displayName, $email, $password, $isAdmin, $isActive): User {
+            $user = User::withoutEvents(function () use ($username, $displayName, $email, $password, $isAdmin, $isActive, $quota): User {
                 return User::query()->create([
                     'username' => $username,
                     'display_name' => $displayName,
@@ -86,6 +87,7 @@ final class UserService
                     'password' => $password,
                     'is_admin' => $isAdmin,
                     'is_active' => $isActive,
+                    'quota_bytes' => $quota,
                 ]);
             });
 
@@ -143,6 +145,10 @@ final class UserService
 
                 if (array_key_exists('is_active', $attributes)) {
                     $attributes['is_active'] = $this->flag($attributes['is_active'], true);
+                }
+
+                if (array_key_exists('quota_bytes', $attributes)) {
+                    $attributes['quota_bytes'] = $this->quota($attributes['quota_bytes']);
                 }
 
                 if (array_key_exists('display_name', $attributes)) {
@@ -352,6 +358,24 @@ final class UserService
     private function flag(mixed $value, bool $default): bool
     {
         return is_bool($value) ? $value : $default;
+    }
+
+    /**
+     * A storage quota in bytes; null, empty or 0 is no limit.
+     */
+    private function quota(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $bytes = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+        if ($bytes === false) {
+            throw new InvalidArgumentException('The storage quota must be a whole number of bytes.');
+        }
+
+        return $bytes === 0 ? null : $bytes;
     }
 
     /**

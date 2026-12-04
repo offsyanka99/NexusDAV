@@ -10,9 +10,9 @@ The collection URL looks like `/dav/calendars/<username>/<calendar-id>/`. The ad
 
 **Version 1.x.** An admin can share a calendar with another user on this server, read-only or read-write (released in 0.3.0). The other user's client shows it in their own calendar home, with its events, tasks and notes; clients do not create shares. A sharee's own name, color and order for the calendar stay on their side, and leaving a share removes only that share. WebDAV-Push can notify a subscribed client when the collection changes. Push uses the bitfire draft `draft-bitfire-webdav-push-00` at commit `611abe2e8a0cdd7570cb936844b6588f7145b27d`, until that project publishes a release. The admin panel turns push on or off for the server. Sync reliability improves in this same version line.
 
-**Version 2.** Users on this server can invite each other and check free/busy. That scheduling stays on the server. It does not send email. The user portal can manage that person's own calendars. Import and export of `.ics` files includes events; export (PR 62) and import with skip or replace (PR 63) are built, from a calendar's `...` menu. Search can find events. A holidays calendar (the country is chosen first) and a custom color on a single event are added. The server part of holiday calendars is built (PR 51): a holiday calendar is read only for every client, its owner included, and can be shared read only; users add them in the portal (PR 55), where they also change and refresh them, and the server moves each one forward to three years ahead at every start.
+**Version 2.** Users on this server can invite each other and check free/busy. That scheduling stays on the server. It does not send email. The user portal can manage that person's own calendars. Import and export of `.ics` files includes events; export (PR 62) and import with skip or replace (PR 63) are built, from a calendar's `...` menu. Search can find events. A holidays calendar (the country is chosen first) is added. The server part of holiday calendars is built (PR 51): a holiday calendar is read only for every client, its owner included, and can be shared read only; users add them in the portal (PR 55), where they also change and refresh them, and the server moves each one forward to three years ahead at every start.
 
-**Version 2.x.** Outbound email can invite someone who does not have an account here, and can send reminders. Mail goes through an external SMTP server. NexusDAV does not read the reply, so an emailed accept or decline does not update the event. People who have an account still respond through CalDAV. Managed attachments can store files that belong to an event. Trash and restore of a deleted event, and a direct import from Radicale, Baïkal or Nextcloud, are added. Until the import exists, a connected client can import an `.ics` file.
+**Version 2.x.** An event can have its own color (built: PR 90): the form stores RFC 7986 `COLOR` as `#RRGGBB`, **Use the calendar color** removes it, and the grid, the month and the details paint that color when it is a hex color. The sidebar swatch stays the calendar's color. Outbound email can invite someone who does not have an account here, and can send reminders. Mail goes through an external SMTP server. NexusDAV does not read the reply, so an emailed accept or decline does not update the event. People who have an account still respond through CalDAV. Managed attachments can store files that belong to an event. Trash and restore of a deleted event, and a direct import from Radicale, Baïkal or Nextcloud, are added. Until the import exists, a connected client can import an `.ics` file.
 
 ## Who does what
 
@@ -20,10 +20,14 @@ The collection URL looks like `/dav/calendars/<username>/<calendar-id>/`. The ad
 |---|---|---|---|
 | Create, edit and delete the calendar collection | Version 1, for that person's own calendars | Version 1 | Version 2 (built: PR 54), for that person's own calendars |
 | See the calendars in a Day, Week, Workweek or Month view | Version 1 | No | Version 2 (built: PR 52), with every occurrence of a recurring event |
-| Create, edit and delete events | Version 1 | No | Version 2 (built: PR 53), single events in calendars the person may change; recurring events in a client only |
+| Create, edit and delete events | Version 1 | No | Version 2 (built: PR 53), in calendars the person may change; recurring events since PR 78: this occurrence, this and the following, or all, with a repeat editor |
+| Give one event its own color | Version 1, when the client stores `COLOR` | No | Version 2.x (built: PR 90). A hex color on the event, or the calendar color. The sidebar swatch stays the calendar's |
+| Move an event to another calendar | Version 1, if the client can | No | Version 2.x (built: PR 77), from **Edit**, between calendars the person may change |
+| Drag an event to another time or day, drag its end | Depends on the client | No | Version 2.x: the Day, Week and Workweek views, with the keys too (built: PR 79a); the all-day row and the Month view, to another day (built: PR 79b) |
 | Search events | Depends on the client | No | Version 2 (built: PR 53), in the calendars shown |
 | Share the calendar with another local user | No. A client shows a calendar shared with that user | Version 1.x | Version 2 (built: PR 54), and leave a calendar shared with that person |
 | Add a holiday calendar for a country or region | No. A client shows it read only | No; the Calendars tab marks one | Version 2 (built: PR 55) |
+| Add a birthday calendar built from contacts | No. A client shows it read only | No; the Calendars tab marks one | Version 2.x (built: PR 92), from the person's own address books and those shared with them that they choose |
 | Invite another user on this server | Version 2 | No | Version 2 |
 | Invite someone who has no account | Version 2.x, by email | No | Version 2.x |
 | Turn WebDAV-Push on or off | No | Version 1.x | No |
@@ -35,6 +39,5 @@ Target clients for events are DAVx⁵, Thunderbird, and Apple Calendar. Automate
 These are not assigned to a version:
 
 - A public read-only link or an ICS subscription URL for people without an account
-- A birthdays calendar built from contacts
 
 NexusDAV does not run chat, and it does not edit office documents inside a calendar.

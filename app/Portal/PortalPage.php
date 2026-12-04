@@ -6,7 +6,9 @@ use App\Services\Portal\PortalErrors;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use Throwable;
 
 /**
@@ -65,6 +67,51 @@ abstract class PortalPage extends Page
     public function getTitle(): string|Htmlable
     {
         return static::$title ?? static::portalApp()?->label() ?? parent::getTitle();
+    }
+
+    /**
+     * The page heading with the app's search field, in the same place and
+     * size on every app that has one.
+     */
+    #[Unexposed]
+    public function getHeader(): ?View
+    {
+        $label = $this->searchLabel();
+
+        if ($label === null) {
+            return null;
+        }
+
+        return view('filament.portal.page-header', [
+            'heading' => $this->getHeading(),
+            'label' => $label,
+            'property' => $this->searchProperty(),
+            'results' => $this->searchResultsView(),
+        ]);
+    }
+
+    /**
+     * The label of the search field in the header; null for no field.
+     */
+    protected function searchLabel(): ?string
+    {
+        return null;
+    }
+
+    /**
+     * The Livewire property the search field fills: the table search by default.
+     */
+    protected function searchProperty(): string
+    {
+        return 'tableSearch';
+    }
+
+    /**
+     * A view shown under the search field, for an app that lists its results there.
+     */
+    protected function searchResultsView(): ?string
+    {
+        return null;
     }
 
     /**

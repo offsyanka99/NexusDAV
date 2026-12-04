@@ -2,9 +2,12 @@
 
 namespace App\Services\Portal;
 
+use App\Models\BirthdayCalendar;
 use App\Models\CalendarInstance;
 use App\Models\HolidayCalendar;
 use App\Models\User;
+use App\Services\Birthdays\BirthdayCalendarService;
+use App\Services\Birthdays\BirthdayChanges;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\CollectionService;
 use App\Services\Holidays\HolidayCalendarService;
@@ -19,13 +22,16 @@ use InvalidArgumentException;
  * The user's own calendars in the portal (PR 54 and PR 55): create, edit
  * and delete through CollectionService, the same as the admin panel; the
  * user's own name and color for a calendar shared with them (their
- * instance, as a client's PROPPATCH would set them); and holiday calendars
- * through HolidayCalendarService. Every call looks the calendar up again
+ * instance, as a client's PROPPATCH would set them); holiday calendars
+ * through HolidayCalendarService and birthday calendars through
+ * BirthdayCalendarService. Every call looks the calendar up again
  * for the signed-in user (Decision 10).
  */
 final class PortalCalendars
 {
     public const HOLIDAY_COLOR = '#B91C1C';
+
+    public const BIRTHDAY_COLOR = '#DB2777';
 
     public function __construct(
         private PortalCollections $collections,
@@ -128,6 +134,53 @@ final class PortalCalendars
         } catch (InvalidArgumentException $exception) {
             throw new InvalidItem($exception->getMessage());
         }
+    }
+
+    /**
+     * @param  list<int>  $bookIds
+     */
+    public function createBirthday(User $user, string $name, string $color, array $bookIds): BirthdayCalendar
+    {
+        $uri = $this->uri($user, $name, 'birthdays');
+
+        try {
+            return app(BirthdayCalendarService::class)->create($user, $uri, $name, $color, $bookIds);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidItem($exception->getMessage());
+        }
+    }
+
+    /**
+     * New address books, and the name and color, of the user's own birthday
+     * calendar; the events follow.
+     *
+     * @param  list<int>  $bookIds
+     */
+    public function updateBirthday(User $user, int $calendarId, string $name, string $color, array $bookIds): BirthdayChanges
+    {
+        $birthday = $this->birthday($user, $calendarId);
+        $this->update($user, $calendarId, $name, $color, $this->instance($this->owned($user, $calendarId))->description, false, false);
+
+        try {
+            return app(BirthdayCalendarService::class)->setBooks($birthday, $user, $bookIds);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidItem($exception->getMessage());
+        }
+    }
+
+    public function refreshBirthday(User $user, int $calendarId): BirthdayChanges
+    {
+        return app(BirthdayCalendarService::class)->refresh($this->birthday($user, $calendarId));
+    }
+
+    /**
+     * The settings of the user's own birthday calendar.
+     */
+    public function birthday(User $user, int $calendarId): BirthdayCalendar
+    {
+        $ref = $this->owned($user, $calendarId);
+
+        return BirthdayCalendar::query()->where('calendar_id', $ref->id)->first() ?? throw new NotFound;
     }
 
     public function refreshHoliday(User $user, int $calendarId): HolidayChanges

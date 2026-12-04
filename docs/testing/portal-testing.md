@@ -1,6 +1,6 @@
 # User portal testing (2.0.0)
 
-Hand checks for the user portal, one section per app, added by each PR from PR 52 on. The full pass runs before 2.0.0 on a PostgreSQL server and a SQLite server, in the browser, in English and then Russian, in the light and the dark theme. The automated tests cover the same rules; these steps check what a user sees.
+Hand checks for the user portal, one section per app, added by each PR from PR 52 on. The full pass runs before 2.0.0 on a PostgreSQL server and a SQLite server, in the browser, in English and then Russian, in the light and the dark theme. The automated tests cover the same rules; these steps check what a user sees. CI's browser smoke (PR 85) signs in and opens the calendar menu, the import dialog, a small upload and the Dashboard. This list stays the full hand pass.
 
 ## Setup
 
@@ -20,7 +20,7 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | C4 | Account → **Show week numbers** on, back to Calendar | Week numbers in the month calendar, the Month view and the time grid ("Week 49") |
 | C5 | Configuration: **Week starts on** Sunday, **Time format** 12-hour | Weeks start on Sunday everywhere; times read "9:00 AM" |
 | C6 | Account → time zone far from the server's | Events move to the new local times, as on the phone in that zone |
-| C7 | The weekly event in Month view | Every occurrence is shown; clicking one shows that date and "Recurring: edit in a calendar app.", with no Edit or Delete |
+| C7 | The weekly event in Month view | Every occurrence is shown; clicking one shows that date and "Part of a recurring series.", with Edit and Delete |
 | C8 | A holiday in December | In the holiday calendar's color; its details say "Holiday calendar: read only" and offer no Edit or Delete |
 | C9 | Keyboard only: Tab through the sidebar, the view buttons and the events, Enter on an event | Every control can be reached and opened; the focus is visible |
 | C10 | Settings → CalDAV off | Calendar is gone from the navigation and `/calendar` answers 404 |
@@ -38,6 +38,7 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | E7 | An event of bob's shared calendar | Details without Edit or Delete; bob's calendar is not offered under **Calendar** in **New event** |
 | E8 | Search "dentist" (an event of hers), then a word only in bob's calendar while it is unticked | The first finds her event and opens it at its date; the second finds nothing |
 | E9 | Dashboard | **Upcoming events** lists the next events of the calendars shown, in her time zone |
+| E10 | **New event** with **Use the calendar color** off and a color of its own. Open it, then **Edit** the title only. Then turn **Use the calendar color** on and save. On the weekly event, **This occurrence only** with another color | The grid, the month cells, the details (beside **When**) and **Upcoming events** use that color; the calendar's row and the sidebar keep the calendar color. The phone reads `COLOR`. The title change keeps it. Clearing paints the calendar color and the phone has no `COLOR`. That one day of the weekly event has its own color; the other days keep the series color |
 
 ## Calendar: calendars and sharing (PR 54)
 
@@ -65,6 +66,18 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | H7 | Admin panel → Users → Ada → Calendars | The holiday calendar reads "Holidays: Canada (Quebec)" under its name; its Share offers read only |
 | H8 | Restart the web container; `docker compose logs app` | A line "Holiday calendars: 0 refreshed, 1 up to date, 0 failed." |
 | H9 | `...` → **Delete** | Gone from the portal and the phone |
+
+## Calendar: birthday calendar (PR 92)
+
+| ID | Do | Pass |
+|---|---|---|
+| B1 | Contacts with a birthday: one with a year, one without (`--06-23` from the phone), one on February 29 | Each shows in **Contacts** |
+| B2 | **Add birthdays calendar** | The name is "Birthdays", the colour pink, Ada's own address books are ticked; bob's shared book is offered with "(from Bob)". "Created with 3 birthdays"; the cake mark; each is an all-day yearly event "<name>'s birthday", and the one with a year says "Turns N" |
+| B3 | Change a birthday on the phone and sync; wait a few seconds | The event moves (the queue worker refreshes the calendar); deleting the birthday removes the event |
+| B4 | On the phone, edit or delete a birthday event | Refused; the phone shows the calendar read only |
+| B5 | `...` → **Edit details**: tick bob's book | Its birthdays appear; `...` → **Refresh** says "Nothing changed." |
+| B6 | `...` → **Share** | Access offers **Read only** only |
+| B7 | Admin panel → Scheduled tasks | **Refresh birthday calendars** runs daily at 05:00; **Run now** reports "1 calendar refreshed." |
 
 ## Tasks (PR 56)
 
@@ -115,16 +128,38 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 
 | ID | Do | Pass |
 |---|---|---|
-| P1 | On `ada`'s phone: a few contacts, one with a photo, two emails, a phone with a custom label and a birthday; in Thunderbird one contact (vCard 4.0) with a photo | After a sync, **Contacts** lists them by family name with organisation, email and phone |
-| P2 | Click the contact with the photo | The details show the photo, every email, phone and address with its type, the birthday and the note |
+| P1 | On `ada`'s phone: a few contacts, one with a photo, two emails, a phone with a custom label and a birthday; in Thunderbird one contact (vCard 4.0) with a photo | After a sync, **Contacts** lists them by family name. Each row is the photo or two initials, the display name and the email. The first contact is open on the right |
+| P2 | Click the contact with the photo | The right side shows that contact: the photo, then every email, phone and address with its type, the birthday and the note, and **Edit**, **Delete** and **Export** at the bottom |
 | P3 | Search a family name, part of an email, and a phone number typed without spaces | Each finds the contact |
 | P4 | **New contact**: first and last name, a work email, a mobile phone, a home address, a birthday | "Contact created"; the phone shows every field |
 | P5 | Edit the phone's contact: another job title only, **Save** | The phone still shows the photo, the custom label and the birthday |
 | P6 | Edit the Thunderbird contact: add a phone | Thunderbird shows the new phone and still the photo |
 | P7 | Open a contact in **Edit**, change it on the phone and sync, then **Save** in the portal | "This item was changed on another device." with **Reload**; nothing is overwritten |
-| P8 | A contact in bob's read-only shared address book | Details only, no Edit or Delete; bob's address book is not offered in **New contact** |
+| P8 | A contact in bob's read-only shared address book | Details and **Export** only, no Edit or Delete; **Export** downloads that one card; bob's address book is not offered in **New contact** |
 | P9 | Untick an address book | Its contacts leave the list and stay hidden after a reload |
 | P10 | **Delete** a contact | The confirmation asks first; gone from the phone after a sync |
+
+## Duplicate contacts (PR 91)
+
+| ID | Do | Pass |
+|---|---|---|
+| D1 | On `ada`'s phone: "Grace Hopper" with `grace@example.com`; in the portal, a second "G. Hopper" with `GRACE@example.com`, a work email and a job title; in her other address book a "Grace Hopper" with the phone `+44 20 7946 0958`, and one more with `020 7946 0958` | **Find duplicates** under **New contact** lists the two with the email as one group and the two with the phone and name as another |
+| D2 | Two contacts with the same name only, and two with the same phone only | Not listed |
+| D3 | **Merge** on the first group | The newest card is chosen under **Keep**; **Name** and **Job title** offer each value; both emails are ticked, the shared one once |
+| D4 | Keep the phone's card, take the portal card's name, untick nothing, **Merge** | "Contact merged"; the group is gone; after a sync the phone has one Grace with both emails, the job title, and its own custom label and photo |
+| D5 | Bob shares a book read only with a "Grace Hopper" `grace@example.com` that has a note; **Merge** that group | The dialog says it is also in a book Ada cannot change; after **Merge**, Ada's card has the note and bob still has his |
+| D6 | Open **Merge**, change one of the cards on the phone and sync, then **Merge** | "This item was changed on another device." with **Reload**; nothing is merged |
+
+## Contact photo (PR 80)
+
+| ID | Do | Pass |
+|---|---|---|
+| PH1 | **New contact**: a name and a photo from the phone (a picture larger than 512 px) | The form says the photo will be resized to fit 512 by 512 and saved as a JPEG. "Contact created"; the list shows the photo beside the name and email; the open contact shows the photo; the phone shows an upright JPEG, at most 512 px on a side |
+| PH2 | **Edit**: choose another photo, and press **Remove photo** as well, **Save** | The new photo replaces the old one. The phone shows the new JPEG |
+| PH3 | **Edit**: **Remove photo**, **Save** | The photo is gone here and on the phone |
+| PH4 | **Edit** a contact that already has a photo from the phone: change the job title only | The phone still shows that same photo |
+| PH5 | Choose a PDF or a text file as the photo | "This could not be saved." The photo must be a JPEG, PNG, GIF or WebP image |
+| PH6 | **Edit** a contact that already has a photo, then one that does not | Both photos are the same size at the top of the form, above the name. With a photo: beside **Change photo** and **Remove photo**. Without: beside **Add photo**. **Remove photo** is a button; pressing it again before Save puts the photo back |
 
 ## Files (PR 60)
 
@@ -137,12 +172,13 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 | F3 | **Upload** two files into Photos, one of them a photo of a few MB | Each has a progress bar and reads "Uploaded"; "2 files uploaded"; the client shows both, the photo opens |
 | F4 | **Upload** one of them again; **Skip**; again, **Replace** | "Already there" with Replace and Skip; Skip leaves the file; Replace uploads it |
 | F5 | Settings → Maximum upload size 1 MB; **Upload** a 2 MB file | It is refused in the list before anything is sent |
-| F6 | Click a file | The details show type, size and modified, with Download, Rename, Delete |
+| F6 | Click a file | The details show type, size and modified, with Download, Move to…, Copy to…, Rename, Delete |
 | F7 | **Download** | The browser saves the file under its name, unchanged |
 | F8 | **Rename** it to "Beach é.jpg" | "Renamed"; the client shows the new name |
 | F9 | Lock a file in the client (for example open it in LibreOffice over WebDAV), then **Rename** or **Delete** it in the portal | "Another app is editing this file." |
 | F10 | Select the Photos folder, **Delete** | The confirmation counts the files and folders inside; after Delete it is gone from the client |
 | F11 | **Refresh** under Storage | The size follows the uploads and deletes; the Dashboard's **Storage** card shows the same |
+| F11a | In the admin panel, set the user's **Storage quota (GB)** to a little above the used space; open **Files** | A bar under Storage with "N% used of X GB" (amber from 90%, red when full); an upload over the quota is refused with "Your storage quota is full."; deleting a file frees room at once; the Dashboard's Storage card shows the same bar |
 | F12 | Sort by Size and by Modified, both ways | Folders stay first; the files follow the order |
 | F13 | Settings → Files off | Files is gone from the navigation and the Dashboard; `/files` answers 404 |
 
@@ -156,6 +192,64 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 | U4 | Start an upload, then leave the page | The browser asks before leaving |
 | U5 | Behind Cloudflare (if used): **Upload** a 300 MB file | It arrives, though a WebDAV client could not send it |
 | U6 | Fill the data volume (a test VM), then upload | "There is not enough free space on the server."; nothing is left in `.uploads` |
+| U7 | Start an upload larger than one chunk (about 8 MB). When the browser asks before leaving, reload, then choose that same file again | The progress continues from the bytes already sent; the file arrives whole |
+| U8 | Start an upload, reload, and choose a file with the same name and a different size or a newer modified time | A new upload starts from the beginning |
+
+## Files: move and copy (PR 81)
+
+| ID | Do | Pass |
+|---|---|---|
+| MV1 | Select a file, **Move to…** Photos | "Moved"; the client shows it in Photos and no longer in the old folder |
+| MV2 | Select a file, **Copy to…** the file home (or another folder) | "Copied"; both copies are there and open |
+| MV3 | Drag a file onto a folder in the sidebar | It moves there, the same as **Move to…** |
+| MV4 | Drag a folder onto itself, or **Move to…** a folder inside it | "A folder cannot be moved into itself."; nothing moves |
+| MV5 | Copy a file a client has locked. Then move a file into a folder that client has locked | The copy arrives. The move says "Another app is editing this file." |
+| MV6 | Open a folder, then move that folder into another | The page follows the folder to its new place |
+
+## Files: several items (PR 102)
+
+| ID | Do | Pass |
+|---|---|---|
+| MS1 | Check two files and a folder | The right side shows "3 items selected", "2 files, 1 folder", Move to…, Copy to…, Delete |
+| MS2 | **Copy to…** another folder | "3 items copied"; the client shows all three there |
+| MS3 | **Move to…** the checked folder's own subfolder | The checked folder and its subfolders are not in the list |
+| MS4 | Check a file a client has locked and another file, then **Delete** | One is deleted; the notification names the locked one, which stays checked |
+| MS5 | Drag one of the checked rows onto a folder in the sidebar | All checked entries move |
+| MS6 | Tick the header checkbox, then click a row | Everything is checked; the click selects only that row |
+
+## Files: folder upload and download (PR 103)
+
+| ID | Do | Pass |
+|---|---|---|
+| FU1 | **Upload folder** with a nested folder (Chrome, Firefox, Safari) | Every file arrives under the same folders; the client shows them |
+| FU2 | Upload the same folder again | The folders are reused; each file asks Replace or Skip |
+| FU3 | Choose a folder with more than 10,000 files | The limit is shown; nothing is queued |
+| FU4 | Select a folder, **Download** | A `<folder>.zip` with the folders, empty ones included; it opens on Windows and macOS |
+| FU5 | Download a folder with a non-ASCII name | The zip and the names inside it are right |
+| FU6 | After FU4, look in `/data/files/.uploads/` | No `upload-archive-*` file is left |
+| FU7 | Drag two files and a nested folder from the desktop onto the Files page (Chrome, Firefox, Safari) | A dashed "Drop files or folders to upload them here" box shows while dragging; no browser question; every file arrives in the open folder under the same folders |
+| FU8 | Drag a folder with more than 10,000 files onto the page | The limit is shown; nothing is queued |
+| FU9 | Drag a file row onto a folder in the tree | It moves as before; no upload box appears |
+
+## Files: Trash (PR 86)
+
+| ID | Do | Pass |
+|---|---|---|
+| FT1 | Delete a file in the portal | It leaves the list and shows in **Trash** with the folder it was in, the time and the size |
+| FT2 | Delete a file and a folder with a WebDAV client | Both show in **Trash**; the client does not list `.meta` |
+| FT3 | **Restore** a file | It is back in its folder with its content; a client sees it |
+| FT4 | Delete a file, create another with the same name, **Restore** | The dialog asks for another name and stays open until one is free |
+| FT5 | Restore a folder whose parent was deleted | The parent is made again and the folder is whole |
+| FT6 | **Delete for good** a row | It is gone from **Trash** and the Storage line falls |
+| FT7 | Set **Keep deleted items for** to 1, age a trash item by two days, **Run now** on Empty the trash | The item is removed and the summary counts it |
+| FT8 | Look at the quota bar after deleting a large file | The bar falls; the Trash line shows the size |
+
+## Files: upload list
+
+| ID | Do | Pass |
+|---|---|---|
+| UL1 | **Upload folder** with several hundred files | One summary with an overall bar; the rows scroll in a box of about ten, the file list stays in view |
+| UL2 | Cancel one row, then let the rest finish | The summary shows the final count and the failed row stays visible |
 
 ## Export (PR 62)
 
@@ -195,6 +289,66 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 | D7 | A new user with nothing yet | Each card shows its empty state; Storage links to Files |
 | D8 | Settings → Tasks off, then Files off, then CalDAV off | Each card goes with its app; with all three off only the welcome line is left |
 | D9 | The same in Russian and in the dark theme | Every text translated, every card readable |
+
+## Move to another calendar (PR 77)
+
+Setup: `ada` has a second calendar "Work" with tasks and notes on, and bob shares his calendar with her read and write.
+
+| ID | Do | Pass |
+|---|---|---|
+| M1 | Open a single event, **Edit**: another title and **Calendar** "Work", **Save** | "Event moved"; it has Work's color; after a sync the phone has it only in Work, with the new title and its reminder |
+| M2 | **Edit** the event again; **Calendar** lists only calendars she may change | Her calendars and bob's read-and-write one; not the holiday calendar or a read-only share |
+| M3 | Move an event into bob's calendar | Bob's phone shows it after a sync; Ada's portal shows it in bob's color |
+| M4 | **Edit** "Move house" (with subtasks) in **Tasks**: **List** "Work" | "Task moved"; the task and its subtasks are under Work, still a tree, in the portal and in jtx Board |
+| M5 | **Edit** a subtask | **List** cannot be changed and says "A subtask moves with its parent task." |
+| M6 | **Edit** a note: **Calendar** "Work" | "Note moved"; jtx Board shows it in Work |
+| M7 | Open an event in **Edit**, change it on the phone and sync, then move it in the portal | "This item was changed on another device." with **Reload**; nothing moved |
+| M8 | Make an event on the phone in Work with the same UID as one in her calendar (import the same `.ics` into both), then move the one in her calendar to Work | "This item already exists in this collection."; nothing moved |
+
+## Recurring events, tasks and notes (PR 78)
+
+Setup: `ada`'s time zone is Europe/Berlin; on her phone a daily event "Stand-up" at 09:00 from a week before the change to summer time to a week after, with one day deleted and one moved to 12:00.
+
+| ID | Do | Pass |
+|---|---|---|
+| R1 | Open one occurrence, **Edit**, **This occurrence**: another title and 10:00 | "Event saved"; only that day changed, here and on the phone |
+| R2 | Open an occurrence after the change, **Edit**, **All occurrences**: 10:00 | Every day moves to 10:00 local time on both sides of the change; the moved day stays at 12:00; the deleted day stays deleted |
+| R3 | Open an occurrence in the middle, **Edit**, **This and the following**: another title | The days before keep the old title, the rest have the new one; the phone shows two series |
+| R4 | **Delete** an occurrence with **This occurrence**, then another with **This and the following** | The day goes, then the rest of the series; the phone follows |
+| R5 | **New event** with **Repeat** weekly on Monday and Wednesday, every 2 weeks, after 10 times | The grid and the phone show ten occurrences on those days |
+| R6 | An event from a phone repeating on the last weekday of the month: **Edit**, change only the title, **All occurrences** | **Repeats** reads "Custom rule (set in another app)"; the phone still shows the last weekday of each month |
+| R7 | R2's series: **Edit**, **All occurrences**, **Repeats** weekly on Friday | The dialog warns about the occurrence changed on its own; after Save "1 changed occurrence was removed." |
+| R8 | A weekly task in jtx Board with a subtask: **Edit**; the **Occurrence** reads the next one; **This occurrence**, a new due date | Only that occurrence moves in jtx Board |
+| R9 | The same task: another **Occurrence**, **This and the following**, a new title | jtx Board shows two series; the subtask stays under the first |
+| R10 | A weekly journal entry: **Edit** one occurrence's text | jtx Board shows the text on that day only |
+| R11 | Russian, dark theme: the dialogs of R1, R5 and R8 | Every text translated; weekday names in Russian |
+
+## Calendar: drag, resize and keys (PR 79a)
+
+| ID | Do | Pass |
+|---|---|---|
+| G1 | Week view: drag a single event to the next day, half an hour later | It snaps to 15 minutes while moving; "Event saved"; the phone shows the new day and time; the details did not open |
+| G2 | Drag the bottom edge of an event down | The end moves in 15-minute steps; the phone shows the new end |
+| G3 | Drag an occurrence of the weekly event | The dialog asks This occurrence, This and the following or All occurrences; each does what R1 to R3 do |
+| G4 | Change an event on the phone and sync, then drag it in the portal without reloading | "This item was changed on another device." with **Reload**; nothing is overwritten |
+| G5 | An event of bob's read-only calendar and a holiday | No move cursor and no handle; dragging does nothing |
+| G6 | Keyboard only: Tab to an event, Down twice, Right, Enter; then Shift+Down, Escape | Saved half an hour later on the next day; then nothing changes; a screen reader reads the move before Enter |
+| G7 | A touch screen: drag an event with a finger; scroll the grid from an empty place | The event moves; the grid scrolls |
+| G8 | Dark theme, Russian | The dragged event stays readable; the screen reader text is in Russian |
+| G9 | Week view: drag the all-day event of three days by its middle day to the next day | All three days move one day on; the phone shows it |
+| G10 | Month view: drag a timed event to a day of the next week | It keeps its time of day; the phone shows the new day |
+| G11 | Month view, keyboard: focus an event, Down, Left, Enter | Saved six days later; the screen reader reads "Moving by +6 days" first |
+
+## Search field in the page heading
+
+| ID | Do | Pass |
+|---|---|---|
+| S1 | Open Calendar, Contacts, Tasks, Notes and Files in turn; then the Dashboard | Each has one search field at the right of its heading, the same place and width, reading **Search events**, **Search contacts**, **Search tasks**, **Search notes** and **Search files**; the lists have no second search box; the Dashboard has none |
+| S2 | A phone-width window | The field is under the heading, as wide as the page |
+| S3 | Files, inside a folder: search a word of a file two folders deeper | "Search results in all files"; the file is listed with its folder under its name; clicking it shows its details; emptying the field shows the folder again |
+| S4 | Files: search one letter in a home with more than 500 files | "Not every match is shown. Type more of the name." |
+| S5 | Tasks on page 2, then type a search | The list goes back to page 1 |
+| S6 | Russian, dark theme | The labels are translated; the field is readable |
 
 ## Results
 

@@ -32,15 +32,16 @@ final class FileUploadController
     public function start(Request $request): JsonResponse
     {
         $folder = $request->input('folder', '');
+        $path = $request->input('path', '');
         $name = $request->input('name');
         $size = $request->input('size');
 
-        if (! is_string($folder ?? '') || ! is_string($name) || ! is_int($size)) {
+        if (! is_string($folder ?? '') || ! is_string($path ?? '') || ! is_string($name) || ! is_int($size)) {
             return $this->refusal(new InvalidItem('The upload is not valid.'));
         }
 
-        return $this->answer(function () use ($folder, $name, $size, $request): JsonResponse {
-            $started = $this->uploads()->start($this->user(), (string) $folder, $name, $size, $request->boolean('replace'));
+        return $this->answer(function () use ($folder, $path, $name, $size, $request): JsonResponse {
+            $started = $this->uploads()->start($this->user(), (string) $folder, $name, $size, $request->boolean('replace'), (string) $path);
 
             return response()->json($started, 201);
         });

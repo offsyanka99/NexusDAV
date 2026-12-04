@@ -26,6 +26,8 @@ final class PortalCollections
      */
     public const HOLIDAY = CalendarBackend::HOLIDAY;
 
+    public const BIRTHDAY = CalendarBackend::BIRTHDAY;
+
     private const COMPONENTS = '{urn:ietf:params:xml:ns:caldav}supported-calendar-component-set';
 
     /**
@@ -49,6 +51,7 @@ final class PortalCollections
             $components = $info[self::COMPONENTS] ?? null;
             $access = (int) ($info['share-access'] ?? CollectionRef::OWNER);
             $holiday = ($info[self::HOLIDAY] ?? false) === true;
+            $birthday = ($info[self::BIRTHDAY] ?? false) === true;
 
             $refs[] = new CollectionRef(
                 type: CollectionRef::CALENDAR,
@@ -64,8 +67,9 @@ final class PortalCollections
                     : ['VEVENT'],
                 access: $access,
                 holiday: $holiday,
-                readOnlyReasons: self::reasons($access, $holiday),
+                readOnlyReasons: self::reasons($access, $holiday, $birthday),
                 ownerName: $access === CollectionRef::OWNER ? null : ($owners[(int) $info['id'][0]] ?? null),
+                birthday: $birthday,
             );
         }
 
@@ -150,13 +154,13 @@ final class PortalCollections
      */
     public function readOnlyReasons(CollectionRef $ref): array
     {
-        return self::reasons($ref->access, $ref->holiday);
+        return self::reasons($ref->access, $ref->holiday, $ref->birthday);
     }
 
     /**
      * @return list<string>
      */
-    private static function reasons(int $access, bool $holiday): array
+    private static function reasons(int $access, bool $holiday, bool $birthday = false): array
     {
         $reasons = [];
 
@@ -168,6 +172,10 @@ final class PortalCollections
 
         if ($holiday) {
             $reasons[] = CollectionRef::REASON_HOLIDAY;
+        }
+
+        if ($birthday) {
+            $reasons[] = CollectionRef::REASON_BIRTHDAY;
         }
 
         return $reasons;

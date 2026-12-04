@@ -40,7 +40,7 @@ class Settings extends SettingsPage
      */
     protected function settingKeys(): array
     {
-        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days'];
+        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days'];
     }
 
     public function form(Schema $schema): Schema
@@ -104,6 +104,13 @@ class Settings extends SettingsPage
                                 ->visible(fn (Get $get): bool => (bool) $get('files'))
                                 ->helperText(__('A file upload or an import that would leave less free space on the volume is refused with 507 and leaves nothing behind, so one user cannot fill the disk the database needs. 0 turns the check off.')),
                             'files_min_free_mb',
+                        ),
+                        $this->lockable(
+                            $this->number('trash_days', __('Keep deleted items for'))
+                                ->suffix(__('days'))
+                                ->visible(fn (Get $get): bool => (bool) $get('files'))
+                                ->helperText(__('A deleted file or folder stays in the Trash of its owner for this long, then the daily Empty the trash task removes it. Until then it uses disk space, but not the quota of its owner.')),
+                            'trash_days',
                         ),
                     ]),
                 Section::make(__('WebDAV-Push'))

@@ -42,7 +42,7 @@ final class FactoryReset
     public const RESET_TABLES = [
         'users', 'principals', 'sessions',
         'app_passwords',
-        'item_index', 'holiday_calendars',
+        'item_index', 'holiday_calendars', 'birthday_calendars',
         'calendars', 'calendarinstances', 'calendarobjects', 'calendarchanges', 'calendarsubscriptions', 'schedulingobjects',
         'addressbooks', 'addressbookinstances', 'cards', 'addressbookchanges',
         'locks', 'propertystorage',

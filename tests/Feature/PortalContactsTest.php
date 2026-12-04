@@ -14,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -102,9 +103,9 @@ class PortalContactsTest extends TestCase
         $this->putDav(self::BOOK.'tb.vcf', $this->ada, $this->token, $card)->assertCreated();
         $key = $this->recordKey('tb.vcf');
 
-        Livewire::test(Contacts::class)
-            ->mountAction(TestAction::make('viewContact')->table($key))
-            ->assertMountedActionModalSee(['data:image/png;base64,', 'ada@example.com', '020 1234', '--1210'], false);
+        $html = Livewire::test(Contacts::class)->assertSee(['ada@example.com', '020 1234', '--1210'])->html();
+        $this->assertStringContainsString('contacts/photo?addressbook=', $html);
+        $this->assertStringContainsString('>AL<', $html);
 
         Livewire::test(Contacts::class)
             ->mountAction(TestAction::make('editContact')->table($key))
@@ -138,9 +139,9 @@ class PortalContactsTest extends TestCase
         $this->putDav(self::BOOK.'apple.vcf', $this->ada, $this->token, $card)->assertCreated();
         $key = $this->recordKey('apple.vcf');
 
-        Livewire::test(Contacts::class)
-            ->mountAction(TestAction::make('viewContact')->table($key))
-            ->assertMountedActionModalSee('src="data:image/png;base64,'.self::PNG.'"', false);
+        $html = Livewire::test(Contacts::class)->assertSee('Bob Apple')->html();
+        $this->assertStringContainsString('contacts/photo?addressbook=', $html);
+        $this->assertStringContainsString('uri=apple.vcf', $html);
 
         Livewire::test(Contacts::class)
             ->mountAction(TestAction::make('editContact')->table($key))
@@ -247,11 +248,16 @@ class PortalContactsTest extends TestCase
 
         $page = Livewire::test(Contacts::class)->assertSee('Bob Friend')->assertDontSee('Cleo Secret');
         $key = $this->recordKey('b.vcf');
+        $html = $page->html();
+        $this->assertStringContainsString('Read only', $html);
+        $this->assertStringContainsString('contacts/card?addressbook='.$this->addressBookId($bob), $html);
+        $this->assertStringNotContainsString("mountTableAction('editContact'", $html);
+        $this->assertStringNotContainsString("mountTableAction('deleteContact'", $html);
         $page->assertActionHidden(TestAction::make('editContact')->table($key))
-            ->assertActionHidden(TestAction::make('deleteContact')->table($key))
-            ->mountAction(TestAction::make('viewContact')->table($key))
-            ->assertMountedActionModalSee('Read only');
+            ->assertActionHidden(TestAction::make('deleteContact')->table($key));
         $this->assertNull($page->instance()->getTableRecord((string) DB::table('item_index')->where('uri', 'c.vcf')->value('id')));
+        $this->get(Contacts::cardUrl($this->addressBookId($bob), 'b.vcf'))->assertOk();
+        $this->get(Contacts::cardUrl($this->addressBookId($cleo), 'c.vcf'))->assertNotFound();
 
         // Only the user's own address book is offered for a new contact; a forged id is refused.
         Livewire::test(Contacts::class)
@@ -292,20 +298,217 @@ class PortalContactsTest extends TestCase
         $this->assertSame('Acme', DB::table('item_index')->where('kind', 'contact')->value('title'));
     }
 
-    public function test_the_columns_and_a_row_opens_without_an_open_icon(): void
+    public function test_the_list_shows_the_name_and_email_and_the_detail_pane_has_edit_delete_and_export(): void
     {
         $this->putDav(self::BOOK.'ac.vcf', $this->ada, $this->token, $this->card('ac', 'Ada Contact', "EMAIL:ada@example.com\r\nTEL:+44 20 1\r\nORG:Analytical Engines\r\n"))->assertCreated();
 
-        $page = Livewire::test(Contacts::class)->assertSeeInOrder(['Ada Contact', 'ada@example.com', '+44 20 1', 'Analytical Engines']);
-        $table = $page->instance()->getTable();
-        $this->assertSame(['name', 'email', 'phone', 'organization', 'book'], array_keys($table->getColumns()));
-        $this->assertTrue($table->getColumn('book')->isToggledHiddenByDefault());
-        $this->assertSame('Organization', (string) $table->getColumn('organization')->getLabel());
+        $page = Livewire::test(Contacts::class)->assertSeeInOrder(['Ada Contact', 'ada@example.com', 'Analytical Engines', '+44 20 1']);
+        $html = $page->html();
+        $this->assertStringContainsString('>AC<', $html);
+        $phoneAt = strpos($html, '+44 20 1');
+        $editAt = strpos($html, "mountTableAction('editContact'");
+        $this->assertNotFalse($phoneAt);
+        $this->assertNotFalse($editAt);
+        $this->assertLessThan($editAt, $phoneAt);
+        $this->assertStringContainsString("mountTableAction('deleteContact'", $html);
+        $this->assertStringContainsString('contacts/card?addressbook=', $html);
+        $this->assertStringContainsString('uri=ac.vcf', $html);
+        $this->assertNull($page->instance()->getTable()->getRecordAction([]));
 
-        // The view action is not drawn as an icon, and a click on the row still opens the contact.
-        $this->assertStringContainsString('hidden', $page->instance()->viewContactAction()->getExtraAttributes()['class']);
-        $page->mountAction(TestAction::make('viewContact')->table($this->recordKey('ac.vcf')))->assertMountedActionModalSee(['ada@example.com', 'Analytical Engines']);
-        $this->assertSame('viewContact', $table->getRecordAction([]));
+        $key = $this->recordKey('ac.vcf');
+        $page->call('selectContact', $key)->assertSee('Analytical Engines');
+        $page->call('selectContact', '999999')->assertSee('Analytical Engines');
+    }
+
+    public function test_a_photo_is_added_changed_and_removed_in_the_cards_own_version(): void
+    {
+        $png = base64_decode(self::PNG, true);
+        $this->assertIsString($png);
+
+        Livewire::test(Contacts::class)
+            ->mountAction('createContact')
+            ->assertMountedActionModalSee('The photo will be resized to fit 512 by 512 and saved as a JPEG.')
+            ->fillForm([
+                'given' => 'Grace', 'family' => 'Hopper', 'book' => $this->addressBookId($this->ada),
+                'photo' => UploadedFile::fake()->createWithContent('photo.png', $png),
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Contact created');
+
+        $uri = (string) DB::table('item_index')->where('title', 'Grace Hopper')->value('uri');
+        $stored = $this->unfolded(self::BOOK.$uri);
+        $this->assertStringContainsString('VERSION:3.0', $stored);
+        $this->assertSame(1, preg_match('/PHOTO;ENCODING=b;TYPE=JPEG:([A-Za-z0-9+\/=]+)/', $stored, $match));
+        $jpeg = base64_decode($match[1], true);
+        $this->assertIsString($jpeg);
+        $this->assertStringStartsWith("\xFF\xD8\xFF", $jpeg);
+        $this->assertStringStartsWith('data:image/jpeg;base64,', (string) ContactFields::photo(Reader::read($stored)));
+
+        $key = $this->recordKey($uri);
+        Livewire::test(Contacts::class)
+            ->mountAction(TestAction::make('editContact')->table($key))
+            ->assertMountedActionModalSee('Remove photo')
+            ->fillForm(['organization' => 'Navy'])
+            ->callMountedAction()
+            ->assertNotified('Contact saved');
+        $this->assertStringContainsString('PHOTO;ENCODING=b;TYPE=JPEG:'.$match[1], $this->unfolded(self::BOOK.$uri));
+
+        $replacement = UploadedFile::fake()->createWithContent('next.png', $this->solidPng(8, 8, 0, 180, 40));
+        Livewire::test(Contacts::class)
+            ->mountAction(TestAction::make('editContact')->table($key))
+            ->fillForm(['photo' => $replacement, 'remove_photo' => true])
+            ->callMountedAction()
+            ->assertNotified('Contact saved');
+        $changed = $this->unfolded(self::BOOK.$uri);
+        $this->assertSame(1, preg_match('/PHOTO;ENCODING=b;TYPE=JPEG:([A-Za-z0-9+\/=]+)/', $changed, $next));
+        $this->assertNotSame($match[1], $next[1]);
+
+        Livewire::test(Contacts::class)
+            ->mountAction(TestAction::make('editContact')->table($key))
+            ->fillForm(['remove_photo' => true])
+            ->callMountedAction()
+            ->assertNotified('Contact saved');
+        $this->assertStringNotContainsString('PHOTO', $this->unfolded(self::BOOK.$uri));
+    }
+
+    public function test_a_vcard_4_photo_upload_stays_a_data_uri_with_the_comma(): void
+    {
+        $card = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:photo\r\nFN:Ada Lovelace\r\nN:Lovelace;Ada;;;\r\nEND:VCARD\r\n";
+        $this->putDav(self::BOOK.'photo.vcf', $this->ada, $this->token, $card)->assertCreated();
+        $png = base64_decode(self::PNG, true);
+        $this->assertIsString($png);
+
+        Livewire::test(Contacts::class)
+            ->mountAction(TestAction::make('editContact')->table($this->recordKey('photo.vcf')))
+            ->fillForm(['photo' => UploadedFile::fake()->createWithContent('photo.png', $png)])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $unfolded = str_replace("\r\n ", '', BinaryValue::toString(DB::table('cards')->where('uri', 'photo.vcf')->value('carddata')));
+        $this->assertStringContainsString('VERSION:4.0', $unfolded);
+        $this->assertStringContainsString('data:image/jpeg;base64,', $unfolded);
+        $this->assertStringNotContainsString('base64\,', $unfolded);
+        $this->assertStringStartsWith('data:image/jpeg;base64,', (string) ContactFields::photo(Reader::read($unfolded)));
+    }
+
+    public function test_a_photo_of_the_wrong_type_is_refused(): void
+    {
+        Livewire::test(Contacts::class)
+            ->callAction('createContact', data: [
+                'given' => 'Bad', 'book' => $this->addressBookId($this->ada),
+                'photo' => UploadedFile::fake()->createWithContent('photo.png', 'not-an-image'),
+            ])
+            ->assertNotified('This could not be saved.');
+
+        $this->assertSame(0, DB::table('cards')->count());
+    }
+
+    public function test_a_stored_photo_shows_in_the_list_the_details_and_at_the_top_of_edit(): void
+    {
+        $card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:pic\r\nFN:Ada Photo\r\nN:Photo;Ada;;;\r\n"
+            .'PHOTO;ENCODING=b;TYPE=PNG:'.self::PNG."\r\nEND:VCARD\r\n";
+        $this->putDav(self::BOOK.'pic.vcf', $this->ada, $this->token, $card)->assertCreated();
+        $this->putDav(self::BOOK.'plain.vcf', $this->ada, $this->token, $this->card('plain', 'Bea Plain', "N:Plain;Bea;;;\r\n"))->assertCreated();
+
+        $html = Livewire::test(Contacts::class)->assertSee(['Ada Photo', 'Bea Plain'])->html();
+        $this->assertStringContainsString('contacts/photo?addressbook=', $html);
+        $this->assertStringContainsString('uri=pic.vcf', $html);
+        $this->assertStringNotContainsString('uri=plain.vcf', $html);
+        $this->assertStringContainsString('>AP<', $html);
+        $this->assertStringContainsString('>BP<', $html);
+
+        $key = $this->recordKey('pic.vcf');
+
+        $edit = Livewire::test(Contacts::class)
+            ->mountAction(TestAction::make('editContact')->table($key))
+            ->assertMountedActionModalSee(['Change photo', 'Remove photo'], false);
+        $modal = $edit->getMountedActionModalHtml();
+        $this->assertIsString($modal);
+        $photoAt = strpos($modal, 'alt="Photo"');
+        $nameAt = strpos($modal, 'First name');
+        $this->assertNotFalse($photoAt);
+        $this->assertNotFalse($nameAt);
+        $this->assertLessThan($nameAt, $photoAt);
+        $this->assertStringContainsString('nexusdav-photo-pair', $modal);
+        $this->assertStringNotContainsString('type="checkbox"', $modal);
+
+        $edit->fillForm(['remove_photo' => true])
+            ->assertMountedActionModalDontSeeHtml('alt="Photo"')
+            ->assertMountedActionModalSee('Keep photo');
+
+        $url = Contacts::photoUrl($this->addressBookId($this->ada), 'pic.vcf');
+        $response = $this->get($url)->assertOk();
+        $this->assertStringStartsWith('image/jpeg', (string) $response->headers->get('Content-Type'));
+        $this->assertStringStartsWith("\xFF\xD8", $this->body($response));
+        $this->get(Contacts::photoUrl($this->addressBookId($this->ada), 'plain.vcf'))->assertNotFound();
+        $this->get(Contacts::photoUrl($this->addressBookId($this->portalUser('bob')), 'pic.vcf'))->assertNotFound();
+        $this->get('/contacts/photo')->assertNotFound();
+
+        $exported = $this->get(Contacts::cardUrl($this->addressBookId($this->ada), 'pic.vcf'))->assertOk();
+        $this->assertStringStartsWith('text/vcard', (string) $exported->headers->get('Content-Type'));
+        $this->assertStringContainsString('attachment', (string) $exported->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('FN:Ada Photo', $this->body($exported));
+        $this->assertStringContainsString('PHOTO;ENCODING=b;TYPE=PNG:'.self::PNG, $this->body($exported));
+        $this->get('/contacts/card')->assertNotFound();
+    }
+
+    public function test_an_uploaded_photo_shows_in_the_circle_before_saving(): void
+    {
+        $png = base64_decode(self::PNG, true);
+        $this->assertIsString($png);
+
+        Livewire::test(Contacts::class)
+            ->mountAction('createContact')
+            ->assertMountedActionModalDontSeeHtml('alt="Photo"')
+            ->fillForm(['photo' => UploadedFile::fake()->createWithContent('photo.png', $png)])
+            ->assertMountedActionModalSeeHtml('alt="Photo"')
+            ->assertMountedActionModalSeeHtml('/preview-file/');
+
+        $this->assertSame(0, DB::table('cards')->count());
+    }
+
+    public function test_initials_are_two_letters_and_choosing_a_row_opens_that_contact(): void
+    {
+        $this->assertSame('YV', Contacts::initials('Vovchenko, Yury'));
+        $this->assertSame('AL', Contacts::initials('Ada Lovelace'));
+        $this->assertSame('YU', Contacts::initials('yuryv'));
+        $this->assertSame('', Contacts::initials(''));
+        $this->assertSame('A', Contacts::initials('A'));
+
+        $this->putDav(self::BOOK.'vov.vcf', $this->ada, $this->token, $this->card('vov', 'Vovchenko, Yury', "N:Vovchenko;Yury;;;\r\nEMAIL:yury@example.com\r\n"))->assertCreated();
+        $this->putDav(self::BOOK.'one.vcf', $this->ada, $this->token, $this->card('one', 'yuryv', "N:yuryv;;;;\r\nEMAIL:one@example.com\r\n"))->assertCreated();
+
+        $page = Livewire::test(Contacts::class)->assertSee(['Vovchenko, Yury', 'yury@example.com', 'yuryv', 'one@example.com']);
+        $html = $page->html();
+        $this->assertStringContainsString('>YV<', $html);
+        $this->assertStringContainsString('>YU<', $html);
+        $this->assertStringContainsString('uri=vov.vcf', $html);
+        $this->assertStringNotContainsString('uri=one.vcf', $html);
+
+        $page->call('selectContact', $this->recordKey('one.vcf'));
+        $opened = $page->html();
+        $this->assertStringContainsString('uri=one.vcf', $opened);
+        $this->assertStringNotContainsString('uri=vov.vcf', $opened);
+        $this->assertStringContainsString("mountTableAction('editContact'", $opened);
+        $this->assertStringContainsString('Export', $opened);
+    }
+
+    private function unfolded(string $path): string
+    {
+        return str_replace("\r\n ", '', $this->body($this->dav('GET', $path, 'ada', $this->token)->assertOk()));
+    }
+
+    private function solidPng(int $width, int $height, int $red, int $green, int $blue): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        $color = imagecolorallocate($image, $red, $green, $blue);
+        imagefilledrectangle($image, 0, 0, $width - 1, $height - 1, $color === false ? 0 : $color);
+        ob_start();
+        imagepng($image);
+        imagedestroy($image);
+
+        return (string) ob_get_clean();
     }
 
     private function card(string $uid, string $name, string $extra = ''): string

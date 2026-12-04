@@ -207,6 +207,7 @@ final class SettingsTransfer
             'files' => __('Files'),
             'files_max_upload_mb' => __('Maximum upload size'),
             'files_min_free_mb' => __('Keep this much free space'),
+            'trash_days' => __('Keep deleted items for'),
             'push' => __('WebDAV-Push'),
             'push_files' => __('Include Files in push'),
             'push_max_subscriptions' => __('Push subscriptions per user'),

@@ -124,6 +124,22 @@ final class PortalTasks
     }
 
     /**
+     * Whether the task is a subtask: its parent (RELATED-TO) is a task of
+     * the same calendar.
+     */
+    public function hasParent(int $calendarId, string $uri): bool
+    {
+        $parent = ItemIndex::query()->where('calendar_id', $calendarId)->where('uri', $uri)->ofKind(ItemIndex::TASK)->value('parent_uid');
+
+        return is_string($parent) && $parent !== '' && ItemIndex::query()
+            ->where('calendar_id', $calendarId)
+            ->ofKind(ItemIndex::TASK)
+            ->where('uid', $parent)
+            ->where('uri', '!=', $uri)
+            ->exists();
+    }
+
+    /**
      * @return array{id: int, calendar: CollectionRef, uri: string, uid: ?string, title: string, due: ?CarbonImmutable, dueHasTime: bool, overdue: bool, status: string, done: bool, percent: ?int, recurring: bool, depth: int, parentUid: ?string}
      */
     private function row(ItemIndex $index, CollectionRef $list, string $timezone, CarbonImmutable $now): array

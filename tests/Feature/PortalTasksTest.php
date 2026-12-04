@@ -165,7 +165,7 @@ class PortalTasksTest extends TestCase
         $this->dav('GET', self::LIST.'x.ics', 'ada', $this->token)->assertOk();
     }
 
-    public function test_recurring_tasks_and_read_only_lists_are_view_only(): void
+    public function test_recurring_tasks_are_edited_here_and_completed_in_a_task_app_and_read_only_lists_are_view_only(): void
     {
         $bob = $this->portalUser('bob');
         app(CollectionService::class)->createCalendar($bob, 'chores', 'Chores', null, '#3366CC', true, false);
@@ -179,11 +179,11 @@ class PortalTasksTest extends TestCase
             $page->assertActionHidden(TestAction::make($action)->table($this->recordKey('b.ics')));
         }
 
-        foreach (['toggleComplete', 'editTask', 'deleteTask'] as $action) {
-            $page->assertActionHidden(TestAction::make($action)->table($this->recordKey('r.ics')));
-        }
+        $page->assertActionHidden(TestAction::make('toggleComplete')->table($this->recordKey('r.ics')));
 
-        $page->assertActionVisible(TestAction::make('addSubtask')->table($this->recordKey('r.ics')));
+        foreach (['editTask', 'deleteTask', 'addSubtask'] as $action) {
+            $page->assertActionVisible(TestAction::make($action)->table($this->recordKey('r.ics')));
+        }
     }
 
     public function test_another_users_task_is_not_listed_or_reached_and_tasks_off_hides_the_app(): void

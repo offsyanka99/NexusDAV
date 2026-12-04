@@ -13,6 +13,8 @@ use App\Filament\Resources\Users\RelationManagers\ReceivedSharesRelationManager;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Dav\FileStorage;
+use App\Services\FileQuota;
+use App\Services\FileUsage;
 use App\Services\Portal\PortalConfig;
 use App\Services\UserService;
 use App\Support\PanelErrorTranslator;
@@ -37,6 +39,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Number;
 
 class UserResource extends Resource
 {
@@ -216,8 +219,50 @@ class UserResource extends Resource
                         Toggle::make('is_active')
                             ->label(__('Active'))
                             ->default(true),
+                        TextInput::make('quota_bytes')
+                            ->label(__('Storage quota (GB)'))
+                            ->numeric()
+                            ->minValue(0.01)
+                            ->maxValue(1048576)
+                            ->nullable()
+                            ->formatStateUsing(fn (mixed $state): ?string => is_numeric($state) && $state > 0 ? self::gigabytes((int) $state) : null)
+                            ->dehydrateStateUsing(fn (mixed $state): ?int => is_numeric($state) && (float) $state > 0 ? (int) round((float) $state * 1024 ** 3) : null)
+                            ->helperText(__('Files only. Leave empty for no limit.')),
                     ]),
             ]);
+    }
+
+    /**
+     * A quota in GB for the form: "5", "1.5", "0.25".
+     */
+    private static function gigabytes(int $bytes): string
+    {
+        return rtrim(rtrim(number_format($bytes / 1024 ** 3, 2, '.', ''), '0'), '.');
+    }
+
+    /**
+     * "906.1 KB", or "906.1 KB / 5 GB" with a quota; "—" before the first count.
+     */
+    public static function storageText(User $user): string
+    {
+        $current = app(FileUsage::class)->currentForUser($user);
+        $used = $current === null ? '—' : Number::fileSize($current['bytes'], 0, 1);
+        $limit = FileQuota::limit($user);
+
+        return $limit === null ? $used : $used.' / '.Number::fileSize($limit, 0, 1);
+    }
+
+    private static function storageColor(User $user): ?string
+    {
+        $limit = FileQuota::limit($user);
+        $current = $limit === null ? null : app(FileUsage::class)->currentForUser($user);
+
+        return match (true) {
+            $limit === null || $current === null => null,
+            $current['bytes'] >= $limit => 'danger',
+            $current['bytes'] >= $limit * 0.9 => 'warning',
+            default => null,
+        };
     }
 
     /**
@@ -255,6 +300,10 @@ class UserResource extends Resource
                 IconColumn::make('is_active')
                     ->label(__('Active'))
                     ->boolean(),
+                TextColumn::make('storage')
+                    ->label(__('Storage'))
+                    ->state(fn (User $record): string => self::storageText($record))
+                    ->color(fn (User $record): ?string => self::storageColor($record)),
             ])
             ->recordActions([
                 EditAction::make(),

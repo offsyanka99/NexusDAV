@@ -23,7 +23,7 @@ Decisions:
 | is_active | boolean | default true |
 | timezone | string | nullable, falls back to server default. The user portal shows times in it (Account page) |
 | locale | string | nullable, falls back to server default. The admin panel language since 0.1.2; an unknown code falls back too |
-| quota_bytes | bigint | nullable, 0 or null = unlimited |
+| quota_bytes | bigint | nullable, 0 or null = unlimited. Limits the user's files (Files); set in GB on the user form |
 | collections_provisioned | boolean | default false. Set when the default calendar and address book are inserted. A later prepare does not insert those URIs again |
 | show_week_numbers | boolean | default false. The user's Show week numbers setting in the portal (Version 2) |
 | work_hours_start, work_hours_end | tinyint, nullable | The user's working hours in the portal calendar (0–23 and 1–24). Null: the default, 9 to 17 |
@@ -208,6 +208,20 @@ The holiday settings of a calendar whose events the server makes from the [Yasum
 
 Each holiday is one all-day event. Its UID is `holiday-<calendar id>-<year>-<holiday key>@nexusdav` (the key in lower case, other characters as `-`, at most 60 characters), and its object URI is the UID with `.ics`. The UID stays the same when the region or the language changes, so a refresh writes only the events that differ.
 
+### birthday_calendars
+
+The settings of a calendar whose events the server makes from contacts' birthdays (PR 92 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)). As for `holiday_calendars`, the calendar is a normal `calendars` row with its owner's instance, offering `VEVENT` only, and its events are `calendarobjects` written through the calendar backend.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| calendar_id | bigint | unique, FK to `calendars.id`, deleted with the calendar |
+| addressbook_ids | text | JSON list of the `addressbooks.id` values it reads; one the owner can no longer read is skipped |
+| last_refreshed_at | timestamp | nullable, the last refresh |
+| created_at, updated_at | timestamp | |
+
+Each contact with a birthday is one all-day yearly event. Its UID is `birthday-<address book id>-<contact UID>@nexusdav`, and its object URI is the SHA-1 of the UID with `.ics`.
+
 ## sabre/dav storage tables
 
 Laravel migrations create these tables. sabre/dav 4.7.1 only ships SQL examples and creates nothing itself. The standard PDO backends read and write them through Laravel's PDO connection.
@@ -229,7 +243,7 @@ sabre's own `principals`, `groupmembers` and `users` tables are **not** created.
 | `propertystorage` | Dead WebDAV properties, keyed by `path` and `name` |
 | `locks` | WebDAV locks, keyed by `uri` |
 
-Files (0.4.0) use `propertystorage` and `locks` too, with the path `files/<username>/<path>`; deleting a user removes them. The file content is not in the database: it is on disk, at `/data/files/<username>/` (config `nexusdav.files.path`). Files needed no migration.
+Files (0.4.0) use `propertystorage` and `locks` too, with the path `files/<username>/<path>`; deleting a user removes them. The file content is not in the database: it is on disk, at `/data/files/<username>/` (config `nexusdav.files.path`). Files needed no migration. The trash (PR 86) is on disk too, at `/data/files/.meta/<username>/trash/<id>/` (`data`, `manifest.json`, `properties.json`), outside the home and outside the quota; the dead properties of a trashed item are kept in its `properties.json` and put back in `propertystorage` on restore. It added no table and no migration; the setting `trash_days` (`NEXUSDAV_TRASH_DAYS`) is a row of `settings`.
 
 Column types follow sabre's SQLite and PostgreSQL scripts for the installed 4.7.1 schema, with four deliberate differences:
 
@@ -260,6 +274,7 @@ calendars 1—— * calendarinstances
 calendars 1—— * calendarobjects
 calendars 1—— * calendarchanges
 calendars 1—— 0..1 holiday_calendars
+calendars 1—— 0..1 birthday_calendars
 addressbooks 1—— * cards
 addressbooks 1—— * addressbookchanges
 addressbooks 1—— * addressbookinstances

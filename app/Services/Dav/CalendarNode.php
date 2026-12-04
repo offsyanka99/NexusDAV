@@ -13,7 +13,7 @@ use Sabre\DAV\Sharing\Plugin as SharingPlugin;
  * the instance access, never from that owner property: a read-only sharee
  * must not receive write. No share privilege and no calendar-proxy principal.
  *
- * A holiday calendar's events are written by the server only: its owner may
+ * A holiday or birthday calendar's events are written by the server only: its owner may
  * rename it, recolour it and delete it, but gets read on its events, like a
  * read-only sharee. sabre then refuses PUT, DELETE, COPY and MOVE into or out
  * of it (bind, unbind, write-content) and PROPPATCH of an event.
@@ -32,7 +32,7 @@ final class CalendarNode extends SharedCalendar
             return $this->aces($principal, ['{DAV:}read', '{DAV:}write-properties']);
         }
 
-        $acl = $this->aces($principal, $this->holiday() ? ['{DAV:}read', '{DAV:}write-properties'] : ['{DAV:}read', '{DAV:}write']);
+        $acl = $this->aces($principal, $this->serverFilled() ? ['{DAV:}read', '{DAV:}write-properties'] : ['{DAV:}read', '{DAV:}write']);
 
         if ($access === SharingPlugin::ACCESS_READWRITE) {
             return $acl;
@@ -54,16 +54,17 @@ final class CalendarNode extends SharedCalendar
     {
         $principal = (string) $this->calendarInfo['principaluri'];
 
-        if ($this->getShareAccess() === SharingPlugin::ACCESS_READ || $this->holiday()) {
+        if ($this->getShareAccess() === SharingPlugin::ACCESS_READ || $this->serverFilled()) {
             return $this->aces($principal, ['{DAV:}read']);
         }
 
         return $this->aces($principal, ['{DAV:}read', '{DAV:}write']);
     }
 
-    private function holiday(): bool
+    private function serverFilled(): bool
     {
-        return ($this->calendarInfo[CalendarBackend::HOLIDAY] ?? false) === true;
+        return ($this->calendarInfo[CalendarBackend::HOLIDAY] ?? false) === true
+            || ($this->calendarInfo[CalendarBackend::BIRTHDAY] ?? false) === true;
     }
 
     /**

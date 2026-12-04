@@ -203,7 +203,8 @@ class PortalChunkedUploadsTest extends TestCase
 
     public function test_the_page_holds_the_uploader_and_reports_finished_uploads(): void
     {
-        $this->get('/files')->assertOk()->assertSee('nexusdavFileUploads', false)->assertSee('__UPLOAD__', false);
+        $this->get('/files')->assertOk()->assertSee('nexusdavFileUploads', false)->assertSee('__UPLOAD__', false)
+            ->assertSee('data-upload-list', false)->assertSee('max-h-64', false)->assertSee('data-upload-summary', false);
 
         Livewire::test(Files::class)
             ->call('uploadsFinished', 2, 1)

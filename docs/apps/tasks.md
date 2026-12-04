@@ -8,7 +8,7 @@ A task is a CalDAV `VTODO`. Tasks are not a separate server and not a separate p
 
 **Version 1.x.** Sharing and WebDAV-Push follow the collection. A shared calendar shares the tasks stored in it (released in 0.3.0), with the access of the share. Push uses the same bitfire draft as calendars, and the admin panel is where the server-wide switch lives. See [Calendar](calendar.md).
 
-**Version 2.** Import and export of `.ics` files includes tasks. The user portal can manage that person's own tasks (built: PR 56): a list of the tasks of every calendar that holds them, with subtasks, filters and overdue marks; create, edit, complete, reopen and delete; and an **Overdue tasks** card on the Dashboard. Recurring tasks are changed in a client. Search across apps in this version covers events and contacts; the portal's Tasks page has its own search over its tasks.
+**Version 2.** Import and export of `.ics` files includes tasks. The user portal can manage that person's own tasks (built: PR 56): a list of the tasks of every calendar that holds them, with subtasks, filters and overdue marks; create, edit, complete, reopen and delete; and an **Overdue tasks** card on the Dashboard. Recurring tasks are edited and deleted for one occurrence, the following ones or all (PR 78), and completed in a client. Search across apps in this version covers events and contacts; the portal's Tasks page has its own search over its tasks.
 
 **Version 2.x.** No task-specific mail. A reminder email belongs to a calendar event alarm, described in [Calendar](calendar.md). Trash and restore of a deleted task is added.
 
@@ -17,7 +17,8 @@ A task is a CalDAV `VTODO`. Tasks are not a separate server and not a separate p
 | Action | CalDAV client | Admin panel | User portal |
 |---|---|---|---|
 | Create the collection that holds tasks | Version 1, for that person's own collections | Version 1 | Version 2 (built: PR 54, in Calendar), for that person's own collections |
-| Create and edit tasks | Version 1, if the client supports `VTODO` | No | Version 2 (built: PR 56), with subtasks; single tasks in lists the person may change, recurring ones in a client only |
+| Create and edit tasks | Version 1, if the client supports `VTODO` | No | Version 2 (built: PR 56), with subtasks, in lists the person may change; recurring ones since PR 78 (completed in a client) |
+| Move a task to another list | Depends on the client | No | Version 2.x (built: PR 77), from **Edit**, with its subtasks; a subtask moves only with its parent |
 | Show the task list | The client, or a companion app | No | Version 2 (built: PR 56), with subtasks, a list filter, completed ones on request and overdue marks |
 
 How clients show tasks:

@@ -34,6 +34,10 @@ final class ReadOnlyCollection extends PortalException
             return __('Holiday calendars are filled by the server.');
         }
 
+        if (in_array(CollectionRef::REASON_BIRTHDAY, $this->reasons, true)) {
+            return __('Birthday calendars are filled from your contacts.');
+        }
+
         if (in_array(CollectionRef::REASON_READ_ONLY_SHARE, $this->reasons, true)) {
             return __('It is shared with you to read only.');
         }

@@ -8,7 +8,9 @@ use App\Filament\Portal\Account;
 use App\Filament\Portal\AppPasswords;
 use App\Filament\Portal\Calendar as PortalCalendar;
 use App\Filament\Portal\Contacts as PortalContacts;
+use App\Filament\Portal\ContactsDuplicates as PortalContactsDuplicates;
 use App\Filament\Portal\Files as PortalFiles;
+use App\Filament\Portal\FilesTrash as PortalFilesTrash;
 use App\Filament\Portal\Notes as PortalNotes;
 use App\Filament\Portal\Tasks as PortalTasks;
 use App\Filament\Resources\Users\Pages\CreateUser;
@@ -33,6 +35,9 @@ use App\Portal\Cards\UpcomingEventsCard;
 use App\Services\AppPasswordService;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\FileStorage;
+use App\Services\Portal\ContactFields;
+use App\Services\Portal\ContactStore;
+use App\Services\Portal\FileStore;
 use App\Services\Scheduling\ScheduledTaskRunner;
 use App\Services\Scheduling\ScheduledTasks;
 use App\Services\SettingsService;
@@ -540,10 +545,20 @@ class LocalizationTest extends TestCase
             $leaks['contacts: '.$action] = $this->untranslated(Livewire::test(PortalContacts::class)->mountAction($action, $arguments)->getMountedActionModalHtml());
         }
 
+        foreach (['Pixel', 'Pixel B'] as $name) {
+            app(ContactStore::class)->createFromForm($root, $rootBook, ContactFields::create(['display' => $name, 'emails' => [['value' => 'pixel@example.com', 'type' => 'home']]]));
+        }
+
+        // A duplicate's line joins its name, email and phone with a middle dot.
+        array_push($this->sampleData, 'Pixel B', '·');
+        $leaks['contacts: duplicates page'] = $this->untranslated($this->get('/contacts/duplicates')->assertOk()->getContent());
+        $group = implode('-', DB::table('item_index')->where('kind', 'contact')->orderBy('id')->pluck('id')->all());
+        $leaks['contacts duplicates: merge'] = $this->untranslated(Livewire::test(PortalContactsDuplicates::class)->mountAction(TestAction::make('merge')->table($group))->getMountedActionModalHtml());
+
         $leaks['calendar: importCollection'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importCollection', ['type' => 'calendar', 'id' => $rootCalendar])->getMountedActionModalHtml());
         $leaks['calendar: importResult'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importResult', ['name' => 'Pixel', 'result' => ['added' => 1, 'replaced' => 1, 'skipped' => 1, 'notHeld' => 1, 'refusedCount' => 2, 'refused' => [['position' => 3, 'label' => null, 'reason' => __('The item has no UID.')]]]])->getMountedActionModalHtml());
 
-        foreach (['newCalendar' => [], 'addHolidayCalendar' => [], 'editCalendar' => ['calendar' => $rootCalendar], 'deleteCalendar' => ['calendar' => $rootCalendar], 'shareCollection' => ['type' => 'calendar', 'id' => $rootCalendar]] as $action => $arguments) {
+        foreach (['newCalendar' => [], 'addHolidayCalendar' => [], 'addBirthdayCalendar' => [], 'editCalendar' => ['calendar' => $rootCalendar], 'deleteCalendar' => ['calendar' => $rootCalendar], 'shareCollection' => ['type' => 'calendar', 'id' => $rootCalendar]] as $action => $arguments) {
             $leaks['calendar: '.$action] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction($action, $arguments)->getMountedActionModalHtml());
         }
 
@@ -564,8 +579,17 @@ class LocalizationTest extends TestCase
             $leaks[class_basename($card)] = $this->untranslated(Livewire::test($card)->html());
         }
 
-        foreach (['newFolder', 'rename', 'delete'] as $action) {
+        foreach (['newFolder', 'rename', 'delete', 'moveTo', 'copyTo'] as $action) {
             $leaks['files: '.$action] = $this->untranslated(Livewire::test(PortalFiles::class)->call('selectEntry', $action === 'delete' ? 'Pixel' : 'pixel.txt')->mountAction($action)->getMountedActionModalHtml());
+        }
+
+        app(FileStore::class)->delete($root, 'pixel.txt');
+        $trashed = app(FileStore::class)->trashed($root)[0]->id;
+        $leaks['files: trash page'] = $this->untranslated(Livewire::test(PortalFilesTrash::class)->html());
+        $leaks['files: storage card with trash'] = $this->untranslated(Livewire::test(StorageCard::class)->html());
+
+        foreach (['restore', 'deleteForever'] as $action) {
+            $leaks['files trash: '.$action] = $this->untranslated(Livewire::test(PortalFilesTrash::class)->mountAction(TestAction::make($action)->table($trashed))->getMountedActionModalHtml());
         }
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -629,7 +653,7 @@ class LocalizationTest extends TestCase
             '/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|AM|PM)\b/u',
             // Month, day and language names come from Carbon and ICU in the user's language.
             '/\b(Russian)\b/u',
-            '/\b(January|February|March|April|June|July|August|September|October|November|December|Mo|Tu|We|Th|Fr|Sa|Su)\b/u',
+            '/\b(January|February|March|April|June|July|August|September|October|November|December|Mo|Tu|We|Th|Fr|Sa|Su|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/u',
             '/\b[0-9a-f]{8,}(-[0-9a-f]+)*\b/u',
         ];
         $leaks = [];

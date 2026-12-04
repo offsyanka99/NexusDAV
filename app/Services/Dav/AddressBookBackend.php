@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Services\Birthdays\BirthdayCalendarService;
 use App\Services\Portal\Index\ItemIndexer;
 use App\Services\Push\PushChanges;
 use Illuminate\Support\Facades\DB;
@@ -183,6 +184,7 @@ final class AddressBookBackend extends SabreAddressBookBackend
         DB::table('addressbookinstances')->where('addressbookid', $addressBookId)->delete();
 
         parent::deleteAddressBook($addressBookId);
+        BirthdayCalendarService::queueFor((int) $addressBookId);
     }
 
     /**
@@ -247,6 +249,7 @@ final class AddressBookBackend extends SabreAddressBookBackend
 
         $etag = parent::createCard($addressBookId, $cardUri, $cardData);
         $this->index((int) $addressBookId, (string) $cardUri, $cardData, (string) $etag);
+        BirthdayCalendarService::queueFor((int) $addressBookId);
 
         return $etag;
     }
@@ -255,6 +258,7 @@ final class AddressBookBackend extends SabreAddressBookBackend
     {
         $etag = parent::updateCard($addressBookId, $cardUri, $cardData);
         $this->index((int) $addressBookId, (string) $cardUri, $cardData, (string) $etag);
+        BirthdayCalendarService::queueFor((int) $addressBookId);
 
         return $etag;
     }
@@ -264,6 +268,7 @@ final class AddressBookBackend extends SabreAddressBookBackend
         $deleted = parent::deleteCard($addressBookId, $cardUri);
 
         app(ItemIndexer::class)->forgetCard((int) $addressBookId, (string) $cardUri);
+        BirthdayCalendarService::queueFor((int) $addressBookId);
 
         return $deleted;
     }

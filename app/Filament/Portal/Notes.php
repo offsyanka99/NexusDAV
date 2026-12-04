@@ -3,6 +3,8 @@
 namespace App\Filament\Portal;
 
 use App\Models\User;
+use App\Portal\Calendar\EditsSeries;
+use App\Portal\Calendar\RepeatForm;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\Portal\CalendarItemReader;
@@ -15,6 +17,9 @@ use App\Services\Portal\NoteFields;
 use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use App\Services\Portal\PortalNotes;
+use App\Services\Portal\RecurringSeries;
+use App\Services\Portal\RepeatRule;
+use App\Services\Portal\SeriesEdit;
 use App\Services\Portal\StoredItem;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -35,17 +40,20 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
+use Sabre\VObject\Component as VComponent;
 use Throwable;
 
 /**
  * The Notes app (PR 57): the notes (VJOURNAL) of every calendar the user
  * sees that holds notes, from item_index. Notes are created, edited and
  * deleted through CalendarItemStore; every action reads the note again for
- * the signed-in user (Decision 10). A note the user may not change, or a
- * recurring one, opens read only.
+ * the signed-in user (Decision 10). A recurring note is edited and deleted
+ * for one occurrence, the following ones or all (PR 78); a note the user
+ * may not change opens read only.
  */
 class Notes extends PortalPage implements HasTable
 {
+    use EditsSeries;
     use InteractsWithTable;
 
     protected static ?string $slug = 'notes';
@@ -53,6 +61,11 @@ class Notes extends PortalPage implements HasTable
     public function getTitle(): string
     {
         return __('Notes');
+    }
+
+    protected function searchLabel(): string
+    {
+        return __('Search notes');
     }
 
     public function content(Schema $schema): Schema
@@ -64,7 +77,6 @@ class Notes extends PortalPage implements HasTable
     {
         return $table
             ->records(fn (?array $filters, ?string $search, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->records($filters ?? [], $search, (int) $page, (int) $recordsPerPage))
-            ->searchable()
             ->paginated([25, 50, 100])
             ->defaultPaginationPageOption(50)
             ->emptyStateHeading(fn (): string => $this->lists() === [] ? __('No notebooks') : __('No notes'))
@@ -106,13 +118,21 @@ class Notes extends PortalPage implements HasTable
             ->visible(fn (): bool => $this->writableLists() !== [])
             ->modalHeading(__('New note'))
             ->modalSubmitActionLabel(__('Create'))
-            ->fillForm(fn (): array => ['list' => $this->writableLists()[0]->id ?? null])
-            ->schema(fn (): array => $this->noteSchema(true))
+            ->fillForm(fn (): array => [...RepeatRule::read(null, PortalTime::timezone($this->user())), 'recurring' => false, 'list' => $this->writableLists()[0]->id ?? null])
+            ->schema(fn (): array => [...$this->noteSchema(true), ...RepeatForm::fields()])
             ->action(function (array $data): void {
                 $user = $this->user();
+                $timezone = PortalTime::timezone($user);
 
                 try {
-                    app(CalendarItemStore::class)->createFromForm($user, (int) $data['list'], NoteFields::create($data, PortalTime::timezone($user)));
+                    $calendar = NoteFields::create($data, $timezone);
+                    $note = NoteFields::note($calendar);
+
+                    if ($note !== null) {
+                        RepeatRule::apply($note, $data, $timezone);
+                    }
+
+                    app(CalendarItemStore::class)->createFromForm($user, (int) $data['list'], $calendar);
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
 
@@ -132,7 +152,7 @@ class Notes extends PortalPage implements HasTable
             ->iconButton()
             ->visible(fn (array $record): bool => ! $this->editable($record))
             ->modalHeading(fn (array $record): string => $record['title'])
-            ->modalDescription(fn (array $record): string => $record['recurring'] ? __('Recurring notes are changed in a notes app.') : __('Read only'))
+            ->modalDescription(__('Read only'))
             ->modalSubmitAction(false)
             ->modalCancelActionLabel(__('Close'))
             ->fillForm(function (array $record): array {
@@ -161,38 +181,69 @@ class Notes extends PortalPage implements HasTable
             ->modalSubmitActionLabel(__('Save'))
             ->fillForm(function (array $record): array {
                 try {
-                    $item = $this->editableItem($record);
+                    $item = $this->item($record);
+                    $series = $this->series($item);
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
 
                     return [];
                 }
 
-                $note = NoteFields::note($item->calendar());
+                $key = $this->defaultKey($series);
 
                 return [
-                    ...($note === null ? [] : NoteFields::read($note, PortalTime::timezone($this->user()))),
+                    ...$this->itemValues($series, $key),
+                    ...RepeatForm::values($series, $key, PortalTime::timezone($this->user())),
+                    'list' => $item->collection->id,
                     'etag' => $item->etag,
                 ];
             })
-            ->schema(fn (): array => [...$this->noteSchema(false), Hidden::make('etag')])
+            ->schema(fn (array $record): array => [
+                ...$this->noteSchema(true),
+                $this->occurrenceField($record),
+                RepeatForm::scope(),
+                ...RepeatForm::fields(),
+                Hidden::make('etag'),
+            ])
             ->action(function (array $data, array $record): void {
                 $user = $this->user();
+                $timezone = PortalTime::timezone($user);
+                $moved = false;
 
                 try {
-                    $item = $this->editableItem($record);
-                    $editor = ItemEditor::forCalendar($item->calendar());
-                    NoteFields::apply($editor, $data, PortalTime::timezone($user));
-                    $editor->touch();
-                    app(CalendarItemStore::class)->update($user, $item->collection->id, $item->uri, $editor->serialize(), (string) ($data['etag'] ?? ''));
+                    $item = $this->item($record);
+                    $series = $this->series($item);
+                    $change = SeriesEdit::edit(
+                        $series,
+                        (string) ($data['scope'] ?? RecurringSeries::ALL),
+                        $this->chosenKey($series, $data),
+                        fn (ItemEditor $editor) => NoteFields::apply($editor, $data, $timezone),
+                        fn (VComponent $note, ?array $shown): bool => RepeatRule::apply($note, $data, $timezone, $shown),
+                    );
+                    $store = app(CalendarItemStore::class);
+                    $target = is_numeric($data['list'] ?? null) ? (int) $data['list'] : $item->collection->id;
+                    $etag = (string) ($data['etag'] ?? '');
+
+                    if ($target !== $item->collection->id && ! $change['whole']) {
+                        throw new InvalidItem('Only the whole series moves to another calendar.');
+                    }
+
+                    if ($change['next'] !== null) {
+                        $store->split($user, $item->collection->id, $item->uri, $etag, $change['data'], $change['next']);
+                    } elseif ($target === $item->collection->id) {
+                        $store->update($user, $item->collection->id, $item->uri, $change['data'], $etag);
+                    } else {
+                        $store->move($user, $item->collection->id, $target, [['uri' => $item->uri, 'etag' => $etag, 'data' => $change['data']]]);
+                        $moved = true;
+                    }
                 } catch (Throwable $exception) {
                     $this->refusal($exception);
 
                     throw new Halt;
                 }
 
-                PortalLog::info('Portal note changed', ['username' => $user->username]);
-                Notification::make()->success()->title(__('Note saved'))->send();
+                PortalLog::info($moved ? 'Portal note moved' : 'Portal note changed', ['username' => $user->username]);
+                $this->savedNotification($moved ? __('Note moved') : __('Note saved'), $change['dropped']);
             });
     }
 
@@ -207,12 +258,34 @@ class Notes extends PortalPage implements HasTable
             ->requiresConfirmation()
             ->modalHeading(fn (array $record): string => __('Delete ":name"?', ['name' => $record['title']]))
             ->modalDescription(__('The note is deleted on every device.'))
-            ->action(function (array $record): void {
+            ->fillForm(function (array $record): array {
+                try {
+                    $series = $this->series($this->item($record));
+                } catch (Throwable) {
+                    return [];
+                }
+
+                return RepeatForm::values($series, $this->defaultKey($series), PortalTime::timezone($this->user()));
+            })
+            ->schema(fn (array $record): array => $record['recurring'] ? [
+                Hidden::make('series'),
+                Hidden::make('recurring'),
+                $this->occurrenceField($record, refill: false),
+                RepeatForm::scope()->label(__('Delete')),
+            ] : [])
+            ->action(function (array $data, array $record): void {
                 $user = $this->user();
 
                 try {
-                    $item = $this->editableItem($record);
-                    app(CalendarItemStore::class)->delete($user, $item->collection->id, $item->uri, $item->etag);
+                    $item = $this->item($record);
+                    $series = $this->series($item);
+                    $left = SeriesEdit::delete($series, (string) ($data['scope'] ?? RecurringSeries::ALL), $this->chosenKey($series, $data));
+
+                    if ($left === null) {
+                        app(CalendarItemStore::class)->delete($user, $item->collection->id, $item->uri, $item->etag);
+                    } else {
+                        app(CalendarItemStore::class)->update($user, $item->collection->id, $item->uri, $left, $item->etag);
+                    }
                 } catch (Throwable $exception) {
                     $this->refusal($exception);
 
@@ -250,7 +323,7 @@ class Notes extends PortalPage implements HasTable
             Textarea::make('text')->label(__('Text'))->rows(10)->maxLength(100000),
             // Empty: a note; with a date: a journal entry, as jtx Board tells them apart.
             DatePicker::make('date')->label(__('Date'))->helperText(__('Without a date it is a note, with a date a journal entry.')),
-            // Moving a note between calendars is done in a notes app.
+            // Another calendar on edit moves the note there (PR 77).
             Select::make('list')->label(__('Calendar'))->options(fn (): array => $this->listOptions($this->writableLists()))
                 ->required()->selectablePlaceholder(false)->visible($withList),
         ];
@@ -276,7 +349,7 @@ class Notes extends PortalPage implements HasTable
      */
     private function editable(array $record): bool
     {
-        return $record['calendar']->isWritable() && ! $record['recurring'];
+        return $record['calendar']->isWritable();
     }
 
     /**
@@ -289,18 +362,16 @@ class Notes extends PortalPage implements HasTable
         return app(CalendarItemReader::class)->get($this->user(), (int) $record['calendar']->id, (string) $record['uri']);
     }
 
-    /**
-     * @param  array<string, mixed>  $record
-     */
-    private function editableItem(array $record): StoredItem
+    protected function seriesComponent(): string
     {
-        $item = $this->item($record);
+        return 'VJOURNAL';
+    }
 
-        if (NoteFields::isRecurring($item->calendar())) {
-            throw new InvalidItem('Recurring notes are changed in a notes app.');
-        }
+    protected function itemValues(RecurringSeries $series, ?string $key): array
+    {
+        $note = $key !== null ? $series->instance($key) : NoteFields::note($series->calendar);
 
-        return $item;
+        return $note === null ? [] : NoteFields::read($note, PortalTime::timezone($this->user()));
     }
 
     private function refusal(Throwable $exception): void

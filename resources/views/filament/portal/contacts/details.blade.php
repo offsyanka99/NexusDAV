@@ -1,20 +1,26 @@
-{{-- A contact's details (Contacts → viewContact). $photo is a data URI of an embedded raster image, or null. --}}
+{{-- The open contact (Contacts). $photoUrl is the small JPEG, or null. --}}
 @php
     $types = ['home' => __('Home'), 'work' => __('Work'), 'cell' => __('Mobile'), 'fax' => __('Fax'), 'other' => __('Other')];
-    $name = trim($contact['given'].' '.$contact['family']);
+    $givenFamily = trim($contact['given'].' '.$contact['family']);
+    $display = trim((string) $contact['display']);
+    $heading = $display !== '' ? $display : ($givenFamily !== '' ? $givenFamily : (filled($listName ?? null) ? (string) $listName : __('(No name)')));
+    $initialsName = $heading === __('(No name)') ? '' : $heading;
 @endphp
 
-<div class="space-y-4 text-sm">
-    <div class="flex items-center gap-4">
-        @if ($photo !== null)
-            <img src="{{ $photo }}" alt="{{ __('Photo') }}" class="h-20 w-20 shrink-0 rounded-full object-cover" />
-        @endif
-        <div class="min-w-0">
-            @if ($name !== '' && $name !== $contact['display'])
-                <p class="text-gray-950 dark:text-white">{{ $name }}</p>
+<div class="space-y-6 text-sm">
+    <div class="flex items-start gap-4">
+        @include('filament.portal.contacts.avatar', [
+            'name' => $initialsName,
+            'photoUrl' => $photoUrl,
+            'size' => 'xl',
+        ])
+        <div class="min-w-0 flex-1">
+            <h2 class="truncate text-xl font-semibold text-gray-950 dark:text-white">{{ $heading }}</h2>
+            @if ($givenFamily !== '' && $givenFamily !== $heading)
+                <p class="truncate text-gray-600 dark:text-gray-300">{{ $givenFamily }}</p>
             @endif
             @if ($contact['title'] !== '' || $contact['organization'] !== '')
-                <p class="text-gray-600 dark:text-gray-300">{{ implode(', ', array_filter([$contact['title'], $contact['organization']])) }}</p>
+                <p class="truncate text-gray-600 dark:text-gray-300">{{ implode(', ', array_filter([$contact['title'], $contact['organization']])) }}</p>
             @endif
             <p class="text-gray-500 dark:text-gray-400">{{ $book->name }}@if (! $book->isWritable()) · {{ __('Read only') }}@endif</p>
         </div>
@@ -42,4 +48,18 @@
             <dd class="whitespace-pre-line">{{ $contact['note'] }}</dd>
         @endif
     </dl>
+
+    <div class="flex flex-wrap gap-2">
+        @if ($writable)
+            <x-filament::button size="sm" color="gray" icon="heroicon-m-pencil-square" wire:click="mountTableAction('editContact', '{{ $recordKey }}')">
+                {{ __('Edit') }}
+            </x-filament::button>
+            <x-filament::button size="sm" color="danger" icon="heroicon-m-trash" wire:click="mountTableAction('deleteContact', '{{ $recordKey }}')">
+                {{ __('Delete') }}
+            </x-filament::button>
+        @endif
+        <x-filament::button size="sm" color="gray" icon="heroicon-m-arrow-down-tray" tag="a" :href="$exportUrl">
+            {{ __('Export') }}
+        </x-filament::button>
+    </div>
 </div>

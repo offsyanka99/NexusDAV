@@ -97,6 +97,10 @@ An admin shares a calendar in the panel (see [sharing.md](design/sharing.md)). T
 - Clients cannot share: no sharing plugin is loaded, a sharing `POST` (`share-resource`, CalendarServer `share` or `invite-reply`) is **403**, and no property lists other sharees.
 - With **Sharing** off (`NEXUSDAV_SHARING=false`) shared calendars are not listed and their paths answer 404. The shares are kept.
 
+## Items moved in the user portal
+
+The portal moves an event, a task (with its subtasks) or a note to another calendar the user may write (PR 77 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)). A client sees what it would see if another client had moved it: a delete in the source calendar and a create in the target, with the same `UID`, in one transaction that holds both calendars' locks. Both sync tokens move and both calendars push. The item keeps its name unless the target already has it; then it gets a new one. A move is refused, and nothing changes, when either calendar is read-only or a holiday calendar, the target has an item with the same `UID` or does not take the kind of item, the item changed since it was opened, or a client holds a `LOCK` on the item or on either calendar.
+
 ## Holiday calendars
 
 A holiday calendar is a calendar in its owner's home whose events the server makes from a country's or a region's holidays (see [data-model.md](data-model.md#holiday_calendars)). It offers `VEVENT` only. Each holiday is an all-day event with `TRANSP:TRANSPARENT`, so it does not count as busy. Users add them in the user portal (**Calendar → Add holiday calendar**); the web container extends them to three years ahead at every start (`nexusdav:holidays-refresh`).
@@ -105,6 +109,15 @@ A holiday calendar is a calendar in its owner's home whose events the server mak
 - The owner can rename it, change its colour and order (`PROPPATCH` of the calendar), and delete it; its holiday settings go with it.
 - It can be shared read only. A read-and-write share is refused.
 - When the server makes the events again (a new language, region or holiday data), only the events that differ are written, so `sync-collection` reports only them and a refresh without a difference leaves the sync token as it was.
+
+## Birthday calendars
+
+A birthday calendar (PR 92 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)) is a calendar in its owner's home whose events the server makes from the birthdays (`BDAY`) of the contacts in the address books its owner chose (see [data-model.md](data-model.md#birthday_calendars)). It behaves like a holiday calendar:
+
+- **Read only for every client, the owner too.** A `PUT` or `DELETE` of an event, a `PROPPATCH` of an event, a `MOVE` into or out of it and a `COPY` into it are **403**; `current-user-privilege-set` holds `read` and `write-properties` on the calendar and `read` on its events. It offers `VEVENT` only.
+- The owner can rename it, recolour it and delete it; it can be shared read only, and a read-and-write share is refused.
+- Each event is all day (`VALUE=DATE`), yearly, `TRANSP:TRANSPARENT`, with the UID `birthday-<address book id>-<contact UID>@nexusdav`, so renaming a card's URI keeps the event. A refresh writes only the events that differ, through the calendar backend under the calendar's lock: `sync-collection` reports only those, a refresh without a difference leaves the sync token as it was, and subscribers get one push per refresh.
+- A contact write (`PUT` or `DELETE` of a card, from a client or the portal) and the deletion of an address book queue one refresh of each birthday calendar that reads that book. The card write itself is unchanged.
 
 ## Shared address books
 
@@ -129,13 +142,13 @@ Ordinary WebDAV at `/dav/files/<username>/` (0.4.0). It is off until an admin sw
 | Any request, Files off | **403** "Files is turned off on this server." The files are kept |
 | Any request into another user's home | **404**, as for a username that does not exist. A new name there fails like a name under a missing user (404 or 409). This is decided right after sign-in, before lock tokens are checked |
 | `GET`, `HEAD` | The file; `Range` is supported (206, or 416 when the range is past the end). `ETag` and `Last-Modified` come from the file |
-| `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full, or when the write would leave less free space than **Keep this much free space** (Settings → Files, 1024 MB by default; checked before the body is written when `Content-Length` gives its size, and again once it is written). A failed upload leaves nothing and keeps the old file |
+| `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full, when the write would go over the user's storage quota (set on the user form; a smaller replace is allowed), or when the write would leave less free space than **Keep this much free space** (Settings → Files, 1024 MB by default; checked before the body is written when `Content-Length` gives its size, and again once it is written). A failed upload leaves nothing and keeps the old file |
 | `MKCOL` | 201; 405 when the name exists; 409 when the parent is missing |
-| `PROPFIND` | Depth 0 and 1. Depth `infinity` is answered as depth 1. A folder reports `quota-used-bytes` and `quota-available-bytes` of the whole volume |
-| `COPY`, `MOVE` | Files and folder trees inside the home, with `Overwrite` (412 when it is `F` and the name exists) and `Depth`. A rename is a `MOVE`. A folder into itself is 409. Into another home is 409, into another root (`/dav/calendars/`, `/dav/addressbooks/`) is 403. A copy is not an upload and has no size limit. A move releases the source's locks and moves its properties |
+| `PROPFIND` | Depth 0 and 1. Depth `infinity` is answered as depth 1. A folder reports `quota-used-bytes` and `quota-available-bytes`: for a user with a storage quota, the use of their files and what is left of the quota (never more than the volume's free space); otherwise those of the whole volume |
+| `COPY`, `MOVE` | Files and folder trees inside the home, with `Overwrite` (412 when it is `F` and the name exists) and `Depth`. A rename is a `MOVE`. A folder into itself is 409. Into another home is 409, into another root (`/dav/calendars/`, `/dav/addressbooks/`) is 403. A copy is not an upload and has no size limit, but a `COPY` over the user's storage quota is **507**. A move releases the source's locks and moves its properties |
 | `LOCK`, `UNLOCK` | Shared and exclusive, depth 0 and `infinity`. A write without the lock token is **423**; a `LOCK` of a new name creates an empty file |
 | `PROPPATCH` | Dead properties, kept in `propertystorage`; they follow a copy or a move and go with a delete |
-| `DELETE` | A file, or a folder with everything in it. A link on disk is removed, never followed. The home itself cannot be deleted (403) |
+| `DELETE` | A file, or a folder with everything in it. The file or folder is moved to the owner's trash (`.meta/<username>/trash/`, beside the homes, never listed or reachable over WebDAV), where the user portal restores it, and removed for good after **Keep deleted items for** days (default 30); the response, the sync of other clients and the push are as for a final delete, and its dead properties are kept with it. The destination of a `MOVE` or `COPY` with `Overwrite: T` goes to the trash the same way. A link on disk is removed, never followed. The home itself cannot be deleted (403) |
 | A path with `..` (also as `%2e%2e` or an encoded slash), or a NUL byte | **403**. A path that resolves outside `/dav/` is 404 |
 
 - A name has at most 255 bytes, valid UTF-8 and no control characters (**400** otherwise), and is stored in Unicode NFC. A name that is not NFC, or breaks these rules, is not listed when it was put on the disk by something else.

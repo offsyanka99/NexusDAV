@@ -1,10 +1,16 @@
-{{-- The Contacts app (App\Filament\Portal\Contacts): the address book sidebar and the contact list. --}}
+{{-- The Contacts app (App\Filament\Portal\Contacts): address books, the contact list, and the open contact. --}}
 <x-filament-panels::page>
-    <div class="flex flex-col gap-6 lg:flex-row">
+    <div class="nexusdav-contacts flex flex-col gap-6 lg:flex-row">
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Address books') }}">
             <div>
                 {{ $this->createContactAction }}
             </div>
+            @if ($duplicatesUrl !== null)
+                <a href="{{ $duplicatesUrl }}" class="flex items-center gap-2 rounded px-2 py-1 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5" data-find-duplicates>
+                    <x-filament::icon icon="heroicon-m-users" class="h-4 w-4 shrink-0" />
+                    <span class="truncate">{{ __('Find duplicates') }}</span>
+                </a>
+            @endif
             @foreach ([__('My address books') => $owned, __('Shared with me') => $shared] as $heading => $list)
                 @if ($list !== [] || $loop->first)
                     <div>
@@ -58,8 +64,20 @@
             @endforeach
         </aside>
 
-        <section class="min-w-0 flex-1" aria-label="{{ __('Contacts') }}">
-            {{ $this->table }}
-        </section>
+        <div class="flex min-w-0 flex-1 flex-col gap-6 lg:flex-row">
+            <section class="w-full min-w-0 shrink-0 lg:w-96 lg:max-w-96" aria-label="{{ __('Contacts') }}">
+                {{ $this->table }}
+            </section>
+
+            <section class="nexusdav-contacts-detail min-w-0 flex-1" aria-label="{{ __('Details') }}">
+                <x-filament::section>
+                    @if (is_array($detail))
+                        @include('filament.portal.contacts.details', $detail)
+                    @elseif ($listEmpty)
+                        <p class="text-sm text-gray-500 dark:text-gray-400">{{ $emptyDetail }}</p>
+                    @endif
+                </x-filament::section>
+            </section>
+        </div>
     </div>
 </x-filament-panels::page>

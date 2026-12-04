@@ -8,6 +8,7 @@ use App\Models\AddressBook;
 use App\Models\CalendarInstance;
 use App\Models\PushSubscription;
 use App\Models\User;
+use App\Services\Birthdays\BirthdayCalendarService;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\SharingService;
 use App\Services\Holidays\HolidayCalendarService;
@@ -392,6 +393,30 @@ class PushChangesTest extends TestCase
 
         app(HolidayCalendarService::class)->update($holiday, 'CA-QC', 'en_CA', ['official']);
 
+        Queue::assertPushed(SendPushMessages::class, 1);
+        $this->assertSame(1, (int) $this->outbox($subscription->topic)->content_depth);
+    }
+
+    public function test_a_birthday_calendar_refresh_reaches_its_subscribers_once(): void
+    {
+        $birthday = app(BirthdayCalendarService::class)->create($this->ada, 'birthdays', 'Birthdays', '#DB2777');
+        $subscription = $this->subscribe('/dav/calendars/ada/birthdays/', 'ada', $this->adaToken);
+        Queue::fake();
+
+        app(BirthdayCalendarService::class)->refresh($birthday);
+        $this->assertSame(0, DB::table('push_outbox')->count());
+        Queue::assertNothingPushed();
+
+        $book = (int) DB::table('addressbooks')->where('principaluri', 'principals/ada')->where('uri', 'default')->value('id');
+
+        foreach (['a', 'b', 'c'] as $uid) {
+            DB::table('cards')->insert(['addressbookid' => $book, 'uri' => $uid.'.vcf', 'lastmodified' => time(), 'etag' => md5($uid), 'size' => 1,
+                'carddata' => "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{$uid}\r\nFN:Person {$uid}\r\nBDAY:1980-01-0".strlen($uid)."\r\nEND:VCARD\r\n"]);
+        }
+
+        $changes = app(BirthdayCalendarService::class)->refresh($birthday);
+
+        $this->assertSame(3, $changes->added);
         Queue::assertPushed(SendPushMessages::class, 1);
         $this->assertSame(1, (int) $this->outbox($subscription->topic)->content_depth);
     }

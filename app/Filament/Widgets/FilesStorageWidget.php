@@ -91,6 +91,15 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
                         'total' => Number::fileSize($volume['total'], 1),
                     ]);
                 }),
+            TextEntry::make('storage_trash')
+                ->label(__('In the trash'))
+                ->columnSpanFull()
+                ->size('sm')
+                ->color('gray')
+                ->state(fn (): string => ($last = $this->last()) === null ? '—' : trans_choice(':size in :count file|:size in :count files', (int) ($last['trash_files'] ?? 0), [
+                    'size' => Number::fileSize((int) ($last['trash_bytes'] ?? 0), 0, 2),
+                    'count' => Number::format((int) ($last['trash_files'] ?? 0)),
+                ])),
             TextEntry::make('storage_low')
                 ->hiddenLabel()
                 ->columnSpanFull()
@@ -125,7 +134,7 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
     /**
      * The last count, read once per request and read again after a Refresh.
      *
-     * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool}|null
+     * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool, trash_bytes?: int, trash_files?: int}|null
      */
     private function last(): ?array
     {

@@ -74,7 +74,7 @@ final class NoteFields
     public static function create(array $data, string $timezone): VCalendar
     {
         $calendar = new VCalendar(['PRODID' => '-//NexusDAV//User portal//EN']);
-        $calendar->add('VJOURNAL', ['UID' => 'pending']);
+        $calendar->add($calendar->createComponent('VJOURNAL', ['UID' => 'pending']));
         $editor = ItemEditor::forCalendar($calendar);
         self::apply($editor, $data, $timezone);
         $editor->set('STATUS', 'FINAL');

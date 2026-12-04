@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Services\FileQuota;
 use FilesystemIterator;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\Exception\NotFound;
@@ -96,7 +97,33 @@ class FileDirectory extends Directory implements IACL
 
     public function delete()
     {
-        $this->storage->deleteTree($this->path);
+        // The home itself is not a trash entry; a user's home is deleted with the user.
+        if ($this->path === $this->storage->homePath(substr($this->owner, strlen('principals/')))) {
+            $this->storage->deleteTree($this->path);
+
+            return;
+        }
+
+        (new FileTrash($this->storage))->discard($this->path);
+    }
+
+    /**
+     * The owner's quota and use when a quota is set; otherwise the volume,
+     * as sabre reports it.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public function getQuotaInfo()
+    {
+        try {
+            $free = app(DiskSpace::class)->free($this->storage->root());
+        } catch (\RuntimeException) {
+            $free = null;
+        }
+
+        $info = app(FileQuota::class)->davInfo(substr($this->owner, strlen('principals/')), $free);
+
+        return $info ?? parent::getQuotaInfo();
     }
 
     public function setName($name)

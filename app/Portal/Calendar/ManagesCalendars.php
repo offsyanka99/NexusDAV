@@ -3,6 +3,8 @@
 namespace App\Portal\Calendar;
 
 use App\Models\User;
+use App\Services\Birthdays\BirthdayCalendarService;
+use App\Services\Birthdays\BirthdayChanges;
 use App\Services\Dav\CollectionService;
 use App\Services\Holidays\HolidayCatalog;
 use App\Services\Holidays\HolidayChanges;
@@ -31,8 +33,8 @@ use Throwable;
 
 /**
  * The calendar actions of the Calendar page (PR 54 and PR 55): New
- * calendar, Add holiday calendar, and the `...` menu of each calendar (Edit,
- * Refresh, Share, Leave, Delete). Every action takes the calendar's id as an
+ * calendar, Add holiday calendar, Add birthdays calendar (PR 92), and the
+ * `...` menu of each calendar (Edit, Refresh, Share, Leave, Delete). Every action takes the calendar's id as an
  * argument and PortalCalendars looks it up again for the signed-in user.
  */
 trait ManagesCalendars
@@ -90,6 +92,34 @@ trait ManagesCalendars
             });
     }
 
+    public function addBirthdayCalendarAction(): Action
+    {
+        return Action::make('addBirthdayCalendar')
+            ->label(__('Add birthdays calendar'))
+            ->icon('heroicon-o-cake')
+            ->link()
+            ->visible(fn (): bool => $this->birthdayBooks() !== [])
+            ->modalHeading(__('Add birthdays calendar'))
+            ->modalSubmitActionLabel(__('Create'))
+            ->fillForm(fn (): array => ['name' => __('Birthdays'), 'color' => PortalCalendars::BIRTHDAY_COLOR, 'books' => app(BirthdayCalendarService::class)->ownBooks($this->calendarUser())])
+            ->schema(fn (): array => $this->birthdaySchema())
+            ->action(function (array $data): void {
+                $user = $this->calendarUser();
+
+                try {
+                    $birthday = app(PortalCalendars::class)->createBirthday($user, (string) $data['name'], (string) $data['color'], $this->bookIds($data));
+                } catch (Throwable $exception) {
+                    $this->notifyFailure($exception);
+
+                    throw new Halt;
+                }
+
+                $count = DB::table('calendarobjects')->where('calendarid', $birthday->calendar_id)->count();
+                PortalLog::info('Portal birthday calendar created', ['username' => $user->username]);
+                Notification::make()->success()->title(trans_choice('Created with :count birthday|Created with :count birthdays', $count, ['count' => $count]))->send();
+            });
+    }
+
     public function editCalendarAction(): Action
     {
         return Action::make('editCalendar')
@@ -104,6 +134,7 @@ trait ManagesCalendars
                 return match (true) {
                     $ref === null => [],
                     $ref->holiday && $ref->isOwner() => $this->holidaySchema(),
+                    $ref->birthday && $ref->isOwner() => $this->birthdaySchema(),
                     default => $this->calendarSchema($ref->isOwner()),
                 };
             })
@@ -118,6 +149,8 @@ trait ManagesCalendars
                 try {
                     if ($ref->holiday && $ref->isOwner()) {
                         $changes = app(PortalCalendars::class)->updateHoliday($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->region($data), (string) $data['locale'], array_values((array) ($data['types'] ?? [])));
+                    } elseif ($ref->birthday && $ref->isOwner()) {
+                        $changes = app(PortalCalendars::class)->updateBirthday($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->bookIds($data));
                     } else {
                         app(PortalCalendars::class)->update($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->text($data['description'] ?? null), (bool) ($data['tasks'] ?? false), (bool) ($data['notes'] ?? false));
                     }
@@ -158,6 +191,26 @@ trait ManagesCalendars
             });
     }
 
+    public function refreshBirthdaysAction(): Action
+    {
+        return Action::make('refreshBirthdays')
+            ->label(__('Refresh'))
+            ->icon('heroicon-o-arrow-path')
+            ->action(function (array $arguments): void {
+                $user = $this->calendarUser();
+
+                try {
+                    $changes = app(PortalCalendars::class)->refreshBirthday($user, (int) ($arguments['calendar'] ?? 0));
+                } catch (Throwable $exception) {
+                    $this->notifyFailure($exception);
+
+                    return;
+                }
+
+                Notification::make()->success()->title(__('Birthdays refreshed'))->body($this->changesText($changes))->send();
+            });
+    }
+
     public function deleteCalendarAction(): Action
     {
         return Action::make('deleteCalendar')
@@ -186,7 +239,8 @@ trait ManagesCalendars
 
     /**
      * The `...` menu of a calendar in the sidebar: what the user may do with
-     * it. A holiday calendar has no Edit of its events, only of its choices.
+     * it. A holiday or birthday calendar has no Edit of its events, only of
+     * its choices.
      *
      * @return list<array{action: ?string, arguments: array<string, mixed>, label: string, icon: string, danger: bool, url?: string}>
      */
@@ -223,6 +277,10 @@ trait ManagesCalendars
 
         if ($ref->holiday) {
             $items[] = ['action' => 'refreshHolidays', 'arguments' => $calendar, 'label' => __('Refresh'), 'icon' => 'heroicon-m-arrow-path', 'danger' => false];
+        }
+
+        if ($ref->birthday) {
+            $items[] = ['action' => 'refreshBirthdays', 'arguments' => $calendar, 'label' => __('Refresh'), 'icon' => 'heroicon-m-arrow-path', 'danger' => false];
         }
 
         if (PortalSharing::enabled()) {
@@ -312,6 +370,44 @@ trait ManagesCalendars
     }
 
     /**
+     * The name, the color and the address books to read: the user's own
+     * and those shared with them.
+     *
+     * @return list<Component>
+     */
+    private function birthdaySchema(): array
+    {
+        return [
+            TextInput::make('name')->label(__('Name'))->required()->maxLength(255),
+            ColorPicker::make('color')->label(__('Color'))->required()->regex(CollectionService::COLOR_PATTERN),
+            CheckboxList::make('books')->label(__('Address books'))->required()->options(fn (): array => $this->birthdayBooks()),
+        ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function birthdayBooks(): array
+    {
+        $options = [];
+
+        foreach (app(BirthdayCalendarService::class)->readableBooks($this->calendarUser()) as $id => $ref) {
+            $options[$id] = $ref->ownerName === null ? $ref->name : $ref->name.' ('.__('from :name', ['name' => $ref->ownerName]).')';
+        }
+
+        return $options;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return list<int>
+     */
+    private function bookIds(array $data): array
+    {
+        return array_values(array_map('intval', (array) ($data['books'] ?? [])));
+    }
+
+    /**
      * The form's values for a calendar the user sees.
      *
      * @param  array<string, mixed>  $arguments
@@ -341,6 +437,14 @@ trait ManagesCalendars
                 'locale' => $holiday->locale,
                 'types' => $holiday->types,
             ];
+        }
+
+        if ($ref->birthday && $ref->isOwner()) {
+            try {
+                $values['books'] = app(PortalCalendars::class)->birthday($this->calendarUser(), $ref->id)->addressbook_ids;
+            } catch (Throwable) {
+                return $values;
+            }
         }
 
         return $values;
@@ -402,7 +506,7 @@ trait ManagesCalendars
         return is_string($region) && $region !== '' ? $region : (is_string($data['country'] ?? null) ? $data['country'] : '');
     }
 
-    private function changesText(HolidayChanges $changes): string
+    private function changesText(HolidayChanges|BirthdayChanges $changes): string
     {
         if ($changes->none()) {
             return __('Nothing changed.');

@@ -140,7 +140,10 @@ class PortalFilesTest extends TestCase
         $this->assertStringStartsWith('attachment; filename=report.pdf', (string) $response->headers->get('Content-Disposition'));
         $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
 
-        $this->get('/files/download?path=Docs')->assertNotFound();
+        // A folder is a zip (PR 103), tested in PortalFolderTransferTest.
+        $folder = $this->get('/files/download?path=Docs')->assertOk();
+        $this->assertSame('application/zip', $folder->headers->get('Content-Type'));
+        $this->assertStringStartsWith('PK', $this->body($folder));
         $this->get('/files/download?path=../bob/secret.txt')->assertNotFound();
         $this->get('/files/download?path=missing.txt')->assertNotFound();
 
@@ -151,6 +154,82 @@ class PortalFilesTest extends TestCase
             ->assertNotified('This item no longer exists, or you cannot open it.');
         Livewire::test(Files::class, ['folder' => '../bob'])->assertSet('folder', '')->assertDontSee('secret.txt');
         $this->assertFileExists($this->root.'/bob/secret.txt');
+    }
+
+    public function test_move_and_copy_dialogs_and_a_drop_reach_a_client(): void
+    {
+        $this->putFile('a.txt', 'hello');
+        $this->putFile('Photos/old.txt', 'old', true);
+        $this->putFile('Archive/x.txt', 'x', true);
+
+        $page = Livewire::test(Files::class)->call('selectEntry', 'a.txt');
+        $html = $page->html();
+        $this->assertStringContainsString('data-file-path="a.txt"', $html);
+        $this->assertStringContainsString('data-drop-folder=""', $html);
+        $this->assertStringContainsString('data-drop-folder="Photos"', $html);
+        $this->assertStringContainsString('nexusdavFileDrag', $html);
+
+        $page->callAction('moveTo', data: ['folder' => 'Photos'])
+            ->assertHasNoActionErrors()
+            ->assertNotified('Moved')
+            ->assertSet('selected', 'Photos/a.txt');
+        $this->dav('GET', '/dav/files/ada/Photos/a.txt', 'ada', $this->token)->assertOk();
+        $this->dav('GET', '/dav/files/ada/a.txt', 'ada', $this->token)->assertNotFound();
+
+        Livewire::test(Files::class)
+            ->call('selectEntry', 'Photos/a.txt')
+            ->callAction('copyTo', data: ['folder' => '/'])
+            ->assertNotified('Copied')
+            ->assertSet('selected', 'a.txt');
+        $this->assertSame('hello', file_get_contents($this->root.'/ada/a.txt'));
+        $this->assertSame('hello', file_get_contents($this->root.'/ada/Photos/a.txt'));
+
+        Livewire::test(Files::class)
+            ->call('dropEntry', 'a.txt', 'Archive')
+            ->assertNotified('Moved')
+            ->assertSet('selected', 'Archive/a.txt');
+        $this->assertFileDoesNotExist($this->root.'/ada/a.txt');
+
+        Livewire::test(Files::class, ['folder' => 'Photos'])
+            ->call('dropEntry', 'Photos', 'Archive')
+            ->assertNotified('Moved')
+            ->assertSet('folder', 'Archive/Photos')
+            ->assertSet('selected', 'Archive/Photos');
+        $this->assertFileExists($this->root.'/ada/Archive/Photos/a.txt');
+
+        Livewire::test(Files::class)
+            ->call('dropEntry', 'Archive', 'Archive')
+            ->assertNotified('This could not be saved.');
+        $this->assertDirectoryExists($this->root.'/ada/Archive/Photos');
+    }
+
+    public function test_a_locked_file_can_be_copied_and_a_locked_folder_refuses_a_move(): void
+    {
+        $this->putFile('a.txt', 'v1');
+        $this->putFile('free.txt', 'free');
+        $this->putFile('Photos/old.txt', 'old', true);
+        $this->putFile('Holding/x.txt', 'x', true);
+        DB::table('locks')->insert(['owner' => 'phone', 'timeout' => 600, 'created' => time(), 'token' => 'opaquelocktoken:'.bin2hex(random_bytes(8)), 'scope' => 1, 'depth' => 0, 'uri' => 'files/ada/a.txt']);
+
+        Livewire::test(Files::class)
+            ->call('selectEntry', 'a.txt')
+            ->callAction('copyTo', data: ['folder' => 'Photos'])
+            ->assertNotified('Copied');
+        $this->assertFileExists($this->root.'/ada/Photos/a.txt');
+        $this->assertSame('v1', file_get_contents($this->root.'/ada/a.txt'));
+
+        Livewire::test(Files::class)
+            ->call('selectEntry', 'a.txt')
+            ->callAction('moveTo', data: ['folder' => 'Holding'])
+            ->assertNotified('Another app is editing this file.');
+        $this->assertFileExists($this->root.'/ada/a.txt');
+
+        DB::table('locks')->insert(['owner' => 'phone', 'timeout' => 600, 'created' => time(), 'token' => 'opaquelocktoken:'.bin2hex(random_bytes(8)), 'scope' => 1, 'depth' => 1, 'uri' => 'files/ada/Holding']);
+        Livewire::test(Files::class)
+            ->call('selectEntry', 'free.txt')
+            ->callAction('moveTo', data: ['folder' => 'Holding'])
+            ->assertNotified('Another app is editing this file.');
+        $this->assertFileExists($this->root.'/ada/free.txt');
     }
 
     public function test_the_list_tree_breadcrumb_and_details(): void
@@ -169,6 +248,26 @@ class PortalFilesTest extends TestCase
 
         $html = Livewire::test(Files::class)->html();
         $this->assertTrue(strpos($html, 'Work') < strpos($html, 'zeta.txt'), 'Folders come first.');
+    }
+
+    public function test_the_header_search_finds_files_in_every_folder(): void
+    {
+        $this->putFile('Work/2026/plan.txt', 'abc', true);
+        $this->putFile('Work/notes.md', 'x');
+        $this->putFile('planets.txt', 'z');
+
+        $page = Livewire::test(Files::class, ['folder' => 'Work'])
+            ->assertSeeHtml('placeholder="Search files"')
+            ->assertDontSeeHtml('fi-ta-search-field')
+            ->assertDontSee('planets.txt')
+            ->set('tableSearch', 'PLAN')
+            ->assertSee(['Search results in all files', 'plan.txt', 'Files / Work / 2026', 'planets.txt'])
+            ->assertDontSee('notes.md')
+            ->call('selectEntry', 'Work/2026/plan.txt')
+            ->assertSee(['text/plain', 'Download']);
+
+        $page->set('tableSearch', 'nothing like it')->assertSee('No files found');
+        $page->set('tableSearch', '')->assertSee('notes.md')->assertDontSee('planets.txt');
     }
 
     public function test_the_storage_count_and_the_files_switch(): void

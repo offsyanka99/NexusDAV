@@ -4,6 +4,7 @@ namespace App\Services\Dav;
 
 use App\Models\AddressBook;
 use App\Models\AddressBookInstance;
+use App\Models\BirthdayCalendar;
 use App\Models\CalendarInstance;
 use App\Models\HolidayCalendar;
 use App\Models\User;
@@ -393,7 +394,7 @@ final class SharingService
     }
 
     /**
-     * A holiday calendar's events are written by the server only, so its
+     * A holiday or birthday calendar's events are written by the server only, so its
      * sharees read them like its owner does.
      */
     private function assertAccess(int $access, CalendarInstance|AddressBook $collection): void
@@ -405,6 +406,11 @@ final class SharingService
         if ($access === self::READ_WRITE && $collection instanceof CalendarInstance
             && HolidayCalendar::query()->where('calendar_id', $collection->calendarid)->exists()) {
             throw new InvalidArgumentException('A holiday calendar can only be shared read only.');
+        }
+
+        if ($access === self::READ_WRITE && $collection instanceof CalendarInstance
+            && BirthdayCalendar::query()->where('calendar_id', $collection->calendarid)->exists()) {
+            throw new InvalidArgumentException('A birthday calendar can only be shared read only.');
         }
     }
 }

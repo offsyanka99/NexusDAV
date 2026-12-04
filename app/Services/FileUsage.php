@@ -7,6 +7,7 @@ use App\Jobs\CountUserStorage;
 use App\Models\User;
 use App\Services\Dav\DiskSpace;
 use App\Services\Dav\FileStorage;
+use App\Services\Dav\FileTrash;
 use FilesystemIterator;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
@@ -52,6 +53,10 @@ class FileUsage
 
     private const USER_KEY = 'nexusdav.files.usage.user.';
 
+    private const SINCE_BYTES = '.since.bytes';
+
+    private const SINCE_FILES = '.since.files';
+
     private const QUEUED_KEY = 'nexusdav.files.usage.queued';
 
     private const LOCK_KEY = 'nexusdav.files.usage.scan';
@@ -63,7 +68,7 @@ class FileUsage
     /**
      * The result of the last scan. Null until a scan has run.
      *
-     * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool}|null
+     * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool, trash_bytes?: int, trash_files?: int}|null
      */
     public function last(): ?array
     {
@@ -77,7 +82,7 @@ class FileUsage
      * scan is already running. When the budget runs out the numbers are what
      * was counted so far and `complete` is false.
      *
-     * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool}|null
+     * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool, trash_bytes?: int, trash_files?: int}|null
      */
     public function scan(float $budgetSeconds = self::BUDGET_SECONDS, int $checkEvery = self::CHECK_EVERY): ?array
     {
@@ -145,6 +150,43 @@ class FileUsage
     }
 
     /**
+     * The last count with the changes recorded since (recordUserChange()),
+     * for the quota and the Storage card. Null until one count has run.
+     *
+     * @return array{bytes: int, files: int, counted_at: int, complete: bool}|null
+     */
+    public function currentForUser(User $user): ?array
+    {
+        $last = $this->lastForUser($user);
+
+        if ($last === null) {
+            return null;
+        }
+
+        $last['bytes'] = max(0, $last['bytes'] + (int) Cache::get(self::userKey($user).self::SINCE_BYTES, 0));
+        $last['files'] = max(0, $last['files'] + (int) Cache::get(self::userKey($user).self::SINCE_FILES, 0));
+
+        return $last;
+    }
+
+    /**
+     * Adds a change of the user's files (negative for a delete) to the running
+     * total kept until the next count.
+     */
+    public function recordUserChange(User $user, int $bytes, int $files): void
+    {
+        foreach ([self::SINCE_BYTES => $bytes, self::SINCE_FILES => $files] as $suffix => $change) {
+            if ($change === 0) {
+                continue;
+            }
+
+            $key = self::userKey($user).$suffix;
+            Cache::add($key, 0);
+            Cache::increment($key, $change);
+        }
+    }
+
+    /**
      * Counts one user's files and keeps the result, within the budget; the
      * last count when another count of theirs is running.
      *
@@ -156,10 +198,13 @@ class FileUsage
         $lock = Cache::lock(self::userKey($user).'.scan', (int) ceil($budgetSeconds) + 60);
 
         if (! $lock->get()) {
-            return $this->lastForUser($user);
+            return $this->currentForUser($user);
         }
 
         try {
+            // A change during the walk may be counted twice until the next count; never missed.
+            Cache::forget(self::userKey($user).self::SINCE_BYTES);
+            Cache::forget(self::userKey($user).self::SINCE_FILES);
             $seen = 0;
             $tree = is_dir($home) && ! is_link($home)
                 ? $this->tree($home, microtime(true) + $budgetSeconds, max(1, $checkEvery), $seen)
@@ -283,7 +328,7 @@ class FileUsage
     }
 
     /**
-     * @return array{bytes: int, files: int, users: int, complete: bool}
+     * @return array{bytes: int, files: int, users: int, complete: bool, trash_bytes: int, trash_files: int}
      */
     private function walk(float $deadline, int $checkEvery): array
     {
@@ -295,12 +340,12 @@ class FileUsage
         $complete = true;
 
         if (! is_dir($root) || is_link($root)) {
-            return ['bytes' => 0, 'files' => 0, 'users' => 0, 'complete' => true];
+            return ['bytes' => 0, 'files' => 0, 'users' => 0, 'complete' => true, 'trash_bytes' => 0, 'trash_files' => 0];
         }
 
         foreach (new FilesystemIterator($root, FilesystemIterator::SKIP_DOTS) as $home) {
             /** @var \SplFileInfo $home */
-            if ($home->getFilename() === FileStorage::UPLOADS || $home->isLink() || ! $home->isDir()) {
+            if (in_array($home->getFilename(), [FileStorage::UPLOADS, FileStorage::META], true) || $home->isLink() || ! $home->isDir()) {
                 continue;
             }
 
@@ -319,7 +364,19 @@ class FileUsage
             }
         }
 
-        return ['bytes' => $bytes, 'files' => $files, 'users' => $users, 'complete' => $complete];
+        return ['bytes' => $bytes, 'files' => $files, 'users' => $users, 'complete' => $complete, ...$this->trash()];
+    }
+
+    /**
+     * What the trashes hold (PR 86), read from their manifests.
+     *
+     * @return array{trash_bytes: int, trash_files: int}
+     */
+    private function trash(): array
+    {
+        $total = (new FileTrash($this->storage))->totals();
+
+        return ['trash_bytes' => $total['bytes'], 'trash_files' => $total['files']];
     }
 
     /**

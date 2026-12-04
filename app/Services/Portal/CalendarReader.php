@@ -91,7 +91,7 @@ final class CalendarReader
             }
 
             foreach ($this->objects($calendar, $from, $to, $truncated) as $object) {
-                foreach ($this->expand($calendar, $object['uri'], $object['data'], $from, $expandTo, $zone, $truncated) as $occurrence) {
+                foreach ($this->expand($calendar, $object['uri'], $object['data'], $object['etag'], $from, $expandTo, $zone, $truncated) as $occurrence) {
                     // Only what overlaps the range: a zero-length one at its start counts.
                     if ($occurrence->start < $to && ($occurrence->end > $from || $occurrence->start >= $from)) {
                         $occurrences[] = $occurrence;
@@ -118,7 +118,7 @@ final class CalendarReader
     }
 
     /**
-     * @return iterable<int, array{uri: string, data: string}>
+     * @return iterable<int, array{uri: string, data: string, etag: ?string}>
      */
     private function objects(CollectionRef $calendar, DateTimeImmutable $from, DateTimeImmutable $to, bool &$truncated): iterable
     {
@@ -153,7 +153,7 @@ final class CalendarReader
 
         foreach (array_chunk($uris, self::CHUNK) as $chunk) {
             foreach ($backend->getMultipleCalendarObjects($calendar->backendId(), $chunk) as $row) {
-                yield ['uri' => (string) $row['uri'], 'data' => (string) ($row['calendardata'] ?? '')];
+                yield ['uri' => (string) $row['uri'], 'data' => (string) ($row['calendardata'] ?? ''), 'etag' => isset($row['etag']) ? (string) $row['etag'] : null];
             }
         }
     }
@@ -198,7 +198,7 @@ final class CalendarReader
     /**
      * @return list<Occurrence>
      */
-    private function expand(CollectionRef $calendar, string $uri, string $data, DateTimeImmutable $from, DateTimeImmutable $to, DateTimeZone $zone, bool &$truncated): array
+    private function expand(CollectionRef $calendar, string $uri, string $data, ?string $etag, DateTimeImmutable $from, DateTimeImmutable $to, DateTimeZone $zone, bool &$truncated): array
     {
         try {
             $object = Reader::read($data, Reader::OPTION_FORGIVING);
@@ -213,7 +213,7 @@ final class CalendarReader
         }
 
         try {
-            return $this->recurrences(function () use ($calendar, $uri, $object, $from, $to, $zone, &$truncated): array {
+            return $this->recurrences(function () use ($calendar, $uri, $etag, $object, $from, $to, $zone, &$truncated): array {
                 try {
                     $recurring = $this->isSeries($object);
                     $expanded = $object->expand($from, $to, $zone);
@@ -235,7 +235,7 @@ final class CalendarReader
 
                 foreach ($expanded->select('VEVENT') as $event) {
                     try {
-                        $occurrence = $event instanceof Component ? $this->occurrence($calendar, $uri, $event, $recurring, $zone) : null;
+                        $occurrence = $event instanceof Component ? $this->occurrence($calendar, $uri, $etag, $event, $recurring, $zone) : null;
                     } catch (Throwable) {
                         // A value vobject cannot read (a broken DURATION in an override).
                         $occurrence = null;
@@ -277,7 +277,7 @@ final class CalendarReader
         usort($occurrences, static fn (Occurrence $a, Occurrence $b): int => [$a->start, $a->end, $a->uri] <=> [$b->start, $b->end, $b->uri]);
     }
 
-    private function occurrence(CollectionRef $calendar, string $uri, Component $event, bool $recurring, DateTimeZone $zone): ?Occurrence
+    private function occurrence(CollectionRef $calendar, string $uri, ?string $etag, Component $event, bool $recurring, DateTimeZone $zone): ?Occurrence
     {
         $start = $this->first($event, 'DTSTART');
 
@@ -299,6 +299,8 @@ final class CalendarReader
         }
 
         $recurrence = $this->first($event, 'RECURRENCE-ID');
+        $colorProperty = $this->first($event, 'COLOR');
+        $color = $colorProperty === null ? null : trim((string) $colorProperty);
 
         return new Occurrence(
             calendar: $calendar,
@@ -311,6 +313,8 @@ final class CalendarReader
             recurring: $recurring,
             recurrenceId: $recurring && $recurrence !== null ? (string) $recurrence->getValue() : null,
             readOnly: ! $calendar->isWritable(),
+            etag: $etag,
+            color: $color === '' ? null : $color,
         );
     }
 

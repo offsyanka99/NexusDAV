@@ -51,6 +51,15 @@ final class ItemEditor
         return new self($calendar, $fallback);
     }
 
+    /**
+     * Edits one given component of a calendar object, such as the override
+     * of one occurrence (PR 78).
+     */
+    public static function forComponent(VCalendar $calendar, Component $component): self
+    {
+        return new self($calendar, $component);
+    }
+
     public static function forCard(VCard $card): self
     {
         return new self($card, $card);

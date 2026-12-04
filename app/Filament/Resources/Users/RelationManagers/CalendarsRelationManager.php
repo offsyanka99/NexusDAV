@@ -46,7 +46,7 @@ class CalendarsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('calendar.holiday')->withCount([
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['calendar.holiday', 'calendar.birthday'])->withCount([
                 'objects as events_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VEVENT'),
                 'objects as tasks_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VTODO'),
                 'objects as notes_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VJOURNAL'),
@@ -61,7 +61,11 @@ class CalendarsRelationManager extends RelationManager
                     ->description(function (CalendarInstance $record): ?string {
                         $holiday = $record->calendar?->holiday;
 
-                        return $holiday === null ? null : __('Holidays: :place', ['place' => app(HolidayCatalog::class)->label($holiday->region)]);
+                        if ($holiday === null) {
+                            return $record->calendar?->birthday === null ? null : __('Birthdays from contacts');
+                        }
+
+                        return __('Holidays: :place', ['place' => app(HolidayCatalog::class)->label($holiday->region)]);
                     })
                     ->wrap()
                     ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),

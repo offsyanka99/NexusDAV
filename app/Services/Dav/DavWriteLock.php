@@ -103,6 +103,27 @@ final class DavWriteLock
     }
 
     /**
+     * lockCalendar() for several calendars, in the order a DAV MOVE or COPY
+     * between them takes the locks (locks()), so the two cannot deadlock.
+     *
+     * @param  list<int>  $calendarIds
+     */
+    public static function lockCalendars(array $calendarIds): void
+    {
+        $ordered = [];
+
+        foreach ($calendarIds as $id) {
+            $ordered[self::PG_CALENDAR.':'.self::idKey($id)] = $id;
+        }
+
+        ksort($ordered, SORT_STRING);
+
+        foreach ($ordered as $id) {
+            self::lockCalendar($id);
+        }
+    }
+
+    /**
      * The address book twin of lockCalendar(): the owner's and every
      * sharee's write to the book take this one lock.
      */

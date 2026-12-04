@@ -28,7 +28,7 @@ use Sabre\DAV\Sync\Plugin as SyncPlugin;
  * A new calendar gets the owner's time zone (or the server's) as its
  * calendar-timezone. Sync tokens and the ctag carry the calendar's id
  * (SyncToken). A holiday calendar is flagged with HOLIDAY in its calendar
- * info. Not final: the portal tests flag a calendar the same way.
+ * info, a birthday calendar with BIRTHDAY. Not final: the portal tests flag a calendar the same way.
  */
 class CalendarBackend extends SabreCalendarBackend
 {
@@ -42,6 +42,11 @@ class CalendarBackend extends SabreCalendarBackend
      * not offer it as a property.
      */
     public const HOLIDAY = 'nexusdav-holiday';
+
+    /**
+     * The same for a birthday calendar (PR 92).
+     */
+    public const BIRTHDAY = 'nexusdav-birthday';
 
     public function __construct(PDO $pdo)
     {
@@ -126,19 +131,24 @@ class CalendarBackend extends SabreCalendarBackend
             $calendar[self::SYNC_TOKEN] = $token;
             $calendar[self::CTAG] = SyncPlugin::SYNCTOKEN_PREFIX.$token;
             $calendar[self::HOLIDAY] = false;
+            $calendar[self::BIRTHDAY] = false;
 
             $calendars[] = $calendar;
         }
 
         if ($calendars !== []) {
-            $holidays = DB::table('holiday_calendars')
-                ->whereIn('calendar_id', array_map(static fn (array $calendar): int => (int) $calendar['id'][0], $calendars))
+            $ids = array_map(static fn (array $calendar): int => (int) $calendar['id'][0], $calendars);
+            $flagged = static fn (string $table): array => DB::table($table)
+                ->whereIn('calendar_id', $ids)
                 ->pluck('calendar_id')
                 ->map(static fn (mixed $id): int => (int) $id)
                 ->all();
+            $holidays = $flagged('holiday_calendars');
+            $birthdays = $flagged('birthday_calendars');
 
             foreach ($calendars as $index => $calendar) {
                 $calendars[$index][self::HOLIDAY] = in_array((int) $calendar['id'][0], $holidays, true);
+                $calendars[$index][self::BIRTHDAY] = in_array((int) $calendar['id'][0], $birthdays, true);
             }
         }
 

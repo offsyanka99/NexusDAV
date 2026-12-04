@@ -40,7 +40,7 @@ class FileResource extends File implements IACL
 
     public function delete()
     {
-        $this->storage->deleteTree($this->path);
+        (new FileTrash($this->storage))->discard($this->path);
     }
 
     public function setName($name)

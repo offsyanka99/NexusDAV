@@ -4,8 +4,116 @@
 @source '../../../../app/Portal/**/*';
 @source '../../../../resources/views/filament/portal/**/*';
 
+/* Contact photo: one circle size in Edit, whether or not Remove photo is shown.
+   Two control lines (2.75rem) plus the gap between them. */
+.nexusdav-contact-photo .filepond--drop-label {
+    min-height: 2.75rem;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.nexusdav-photo-pair.fi-sc-flex.fi-from-default {
+    --nexusdav-photo-size: calc(2.75rem * 2 + 0.5rem);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+}
+
+.nexusdav-photo-pair.fi-sc-flex.fi-from-default > div:first-child {
+    display: flex;
+    width: var(--nexusdav-photo-size);
+    height: var(--nexusdav-photo-size);
+}
+
+.nexusdav-photo-controls {
+    min-height: var(--nexusdav-photo-size);
+}
+
+.nexusdav-photo-circle {
+    width: 100%;
+    height: 100%;
+}
+
+.nexusdav-photo-controls > .fi-sc {
+    gap: 0.5rem;
+}
+
+.nexusdav-remove-photo .fi-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 2.75rem;
+}
+
 /* The search field of the portal's tables is half as wide again as Filament's (271 px to about 406 px); it shrinks on a narrow screen. */
 .fi-ta-header-toolbar .fi-ta-search-field {
     width: 25.4rem;
     max-width: 80vw;
+}
+
+/* Contacts: the search sits in the narrow list. On a wide screen the page stays
+   put (the heading stays in view) and the list and the open contact scroll. */
+.nexusdav-contacts .fi-ta-header-toolbar .fi-ta-search-field {
+    width: 100%;
+    max-width: 100%;
+}
+
+@media (min-width: 1024px) {
+    .nexusdav-contacts {
+        /* Top bar, the page padding, the heading, and the gap under the heading,
+           with a little room so the window itself does not scroll. */
+        height: calc(100dvh - var(--topbar-height) - 9rem);
+    }
+
+    .nexusdav-contacts > aside {
+        min-height: 0;
+        /* Clip sideways overflow. overflow-y: auto would otherwise turn the
+           other axis into a scrollbar too. */
+        overflow-x: clip;
+        overflow-y: auto;
+    }
+
+    /* The address-book … button hangs past its row (Filament's icon-button
+       margin). End padding keeps that hang inside the column. */
+    .nexusdav-contacts > aside > * {
+        padding-inline-end: 0.5rem;
+    }
+
+    .nexusdav-contacts > div {
+        height: 100%;
+        min-height: 0;
+    }
+
+    .nexusdav-contacts > div > section {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        min-height: 0;
+    }
+
+    .nexusdav-contacts .fi-ta,
+    .nexusdav-contacts .fi-ta-ctn,
+    .nexusdav-contacts .fi-ta-main {
+        min-height: 0;
+    }
+
+    .nexusdav-contacts .fi-ta,
+    .nexusdav-contacts .fi-ta-ctn {
+        flex: 1 1 auto;
+    }
+
+    .nexusdav-contacts .fi-ta,
+    .nexusdav-contacts .fi-ta-main {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .nexusdav-contacts .fi-ta-content-ctn {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    .nexusdav-contacts-detail {
+        overflow-y: auto;
+    }
 }

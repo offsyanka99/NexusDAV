@@ -87,7 +87,7 @@ final class TaskFields
     public static function create(array $data, string $timezone, ?string $parentUid = null): VCalendar
     {
         $calendar = new VCalendar(['PRODID' => '-//NexusDAV//User portal//EN']);
-        $calendar->add('VTODO', ['UID' => 'pending']);
+        $calendar->add($calendar->createComponent('VTODO', ['UID' => 'pending']));
         $editor = ItemEditor::forCalendar($calendar);
         self::apply($editor, $data, $timezone);
         $editor->set('STATUS', 'NEEDS-ACTION');

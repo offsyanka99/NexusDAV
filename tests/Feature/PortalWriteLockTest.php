@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\Dav\BusyDatabase;
+use App\Services\Dav\CollectionService;
 use App\Services\Dav\DavWriteLock;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\WritePipeline;
@@ -107,6 +108,32 @@ class PortalWriteLockTest extends TestCase
 
         // Released with the transaction.
         $this->assertTrue($this->secondWriterGetsIn('PG_CALENDAR', $calendarId));
+    }
+
+    public function test_a_move_holds_the_locks_of_both_calendars_in_the_order_a_dav_move_takes_them(): void
+    {
+        app(CollectionService::class)->createCalendar($this->ada, 'work', 'Work', null, '#123456', true, true);
+        $home = (int) DB::table('calendarinstances')->where('principaluri', 'principals/ada')->where('uri', 'default')->value('calendarid');
+        $work = (int) DB::table('calendarinstances')->where('principaluri', 'principals/ada')->where('uri', 'work')->value('calendarid');
+
+        $seen = app(WritePipeline::class)->writeBetween($this->ada, $work, $home, fn (): array => [
+            $this->secondWriterGetsIn('PG_CALENDAR', $home),
+            $this->secondWriterGetsIn('PG_CALENDAR', $work),
+        ]);
+
+        $this->assertSame([false, false], $seen);
+        $this->assertTrue($this->secondWriterGetsIn('PG_CALENDAR', $home));
+
+        if ($this->driver === 'pgsql') {
+            DB::beginTransaction();
+            DB::enableQueryLog();
+            DavWriteLock::lockCalendars([$work, $home]);
+            $taken = array_column(array_filter(DB::getQueryLog(), static fn (array $query): bool => str_contains($query['query'], 'pg_advisory_xact_lock')), 'bindings');
+            DB::rollBack();
+            $davOrder = (new ReflectionClass(DavWriteLock::class))->getMethod('locks')->invoke(new DavWriteLock, ['calendars/ada/work', 'calendars/ada/default']);
+
+            $this->assertSame(array_map(static fn (array $lock): array => [$lock['namespace'], $lock['key']], $davOrder), $taken);
+        }
     }
 
     /**

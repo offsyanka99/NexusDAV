@@ -6,6 +6,8 @@ use App\Filament\Auth\PortalLogin;
 use App\Filament\Portal\Account;
 use App\Filament\Portal\AppPasswords;
 use App\Http\Controllers\Portal\CollectionExportController;
+use App\Http\Controllers\Portal\ContactCardController;
+use App\Http\Controllers\Portal\ContactPhotoController;
 use App\Http\Controllers\Portal\FileDownloadController;
 use App\Http\Controllers\Portal\FileUploadController;
 use App\Http\Middleware\RequirePortal;
@@ -51,6 +53,8 @@ class PortalPanelProvider extends PanelProvider
                 // Export of a calendar or an address book (PR 62).
                 Route::get('calendar/export', [CollectionExportController::class, 'calendar'])->name('calendar.export');
                 Route::get('contacts/export', [CollectionExportController::class, 'addressBook'])->name('contacts.export');
+                Route::get('contacts/card', ContactCardController::class)->name('contacts.card');
+                Route::get('contacts/photo', ContactPhotoController::class)->name('contacts.photo');
                 // Chunked uploads (PR 61); the id is the upload's, never a file name.
                 Route::post('files/uploads', [FileUploadController::class, 'start'])->name('files.uploads.start');
                 Route::get('files/uploads/{upload}', [FileUploadController::class, 'status'])->name('files.uploads.status');

@@ -47,6 +47,8 @@ The **Scheduled tasks** card (after Needs attention) shows the next task due and
 |---|---|---|
 | `holidays-refresh` | Monthly, the 1st at 03:00; also at each app start (`start-up`) | 73 |
 | `clean-temporary-files` | Daily at 04:00; also in `nexusdav:prepare` (`start-up`) | 73 |
+| `birthdays-refresh` | Daily at 05:00 | 92 |
+| `empty-trash` | Daily at 04:30 | 86 |
 | `prune-diagnostics` | Daily at 02:00 | 74 |
 | `prune-push-subscriptions` | Daily at 02:15 | 74 |
 | `prune-sync-history` | Daily at 02:30 | 74 |

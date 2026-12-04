@@ -9,11 +9,13 @@
 
 <x-filament-panels::page>
     @include('filament.portal.files.uploader')
-    <div class="flex flex-col gap-6 lg:flex-row">
+    @include('filament.portal.files.drag')
+    <div class="flex flex-col gap-6 lg:flex-row" x-data="nexusdavFileDrag()" x-on:pointerdown="pointerDown($event)" x-on:click.capture="click($event)">
         {{-- Sidebar --}}
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Folders') }}">
             <div class="flex flex-wrap gap-2">
                 <x-filament::button icon="heroicon-m-arrow-up-tray" x-data x-on:click="$dispatch('nexusdav-choose-files')">{{ __('Upload') }}</x-filament::button>
+                <x-filament::button icon="heroicon-m-folder" color="gray" x-data x-on:click="$dispatch('nexusdav-choose-folder')">{{ __('Upload folder') }}</x-filament::button>
                 {{ $this->newFolderAction }}
             </div>
 
@@ -21,7 +23,7 @@
                 <h3 class="mb-2 text-sm font-semibold text-gray-950 dark:text-white">{{ __('My files') }}</h3>
                 <ul class="space-y-0.5 text-sm">
                     <li>
-                        <a href="{{ Files::getUrl() }}" @class([
+                        <a href="{{ Files::getUrl() }}" data-drop-folder="" x-bind:class="over === '' ? 'ring-2 ring-primary-500' : ''" @class([
                             'flex items-center gap-2 rounded px-2 py-1 hover:bg-gray-100 dark:hover:bg-white/5',
                             'bg-gray-100 font-semibold text-primary-600 dark:bg-white/5 dark:text-primary-400' => $this->folder === '',
                             'text-gray-700 dark:text-gray-200' => $this->folder !== '',
@@ -32,7 +34,7 @@
                     </li>
                     @foreach ($tree as $node)
                         <li wire:key="folder-{{ md5($node['path']) }}">
-                            <a href="{{ Files::getUrl(['folder' => $node['path']]) }}" @class([
+                            <a href="{{ Files::getUrl(['folder' => $node['path']]) }}" data-drop-folder="{{ $node['path'] }}" x-bind:class="over === {{ Js::from($node['path']) }} ? 'ring-2 ring-primary-500' : ''" @class([
                                 'flex items-center gap-2 rounded px-2 py-1 hover:bg-gray-100 dark:hover:bg-white/5',
                                 'bg-gray-100 font-semibold text-primary-600 dark:bg-white/5 dark:text-primary-400' => $node['current'],
                                 'text-gray-700 dark:text-gray-200' => ! $node['current'],
@@ -45,13 +47,24 @@
                 </ul>
             </nav>
 
+            <a href="{{ $trashUrl }}" class="flex items-center gap-2 rounded px-2 py-1 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5">
+                <x-filament::icon icon="heroicon-m-trash" class="h-4 w-4 shrink-0" />
+                <span class="truncate">{{ __('Trash') }}</span>
+            </a>
+
             <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-white/10" @if ($storageCounting) wire:poll.5s @endif>
                 <h3 class="font-semibold text-gray-950 dark:text-white">{{ __('Storage') }}</h3>
                 @if ($storage === null)
                     <p class="mt-1 text-gray-500 dark:text-gray-400">{{ $storageCounting ? __('Counting…') : __('Not counted yet') }}</p>
                 @else
                     <p class="mt-1 text-gray-700 dark:text-gray-200">{{ Files::storageText($storage) }}</p>
+                    @if ($quota !== null)
+                        <div class="my-2">@include('filament.portal.storage-quota', ['quota' => $quota])</div>
+                    @endif
                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ $storageCounting ? __('Counting…') : __('Counted :time', ['time' => CarbonImmutable::createFromTimestamp($storage['counted_at'])->locale(app()->getLocale())->diffForHumans()]) }}</p>
+                @endif
+                @if ($trash !== null)
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-trash-size>{{ $trash }}</p>
                 @endif
                 <div class="mt-1">{{ $this->refreshStorageAction }}</div>
             </div>
@@ -59,33 +72,51 @@
 
         {{-- Main --}}
         <section class="min-w-0 flex-1 space-y-4" aria-label="{{ __('Files') }}">
-            <nav aria-label="{{ __('Breadcrumb') }}">
-                <ol class="flex flex-wrap items-center gap-1 text-sm">
-                    @foreach ($breadcrumbs as $crumb)
-                        <li class="flex items-center gap-1">
-                            @if (! $loop->first)
-                                <x-filament::icon icon="heroicon-m-chevron-right" class="h-4 w-4 text-gray-400" />
-                            @endif
-                            @if ($loop->last)
-                                <span class="font-semibold text-gray-950 dark:text-white" aria-current="page">{{ $crumb['name'] }}</span>
-                            @else
-                                <a href="{{ Files::getUrl($crumb['path'] === '' ? [] : ['folder' => $crumb['path']]) }}" class="text-primary-600 hover:underline dark:text-primary-400">{{ $crumb['name'] }}</a>
-                            @endif
-                        </li>
-                    @endforeach
-                </ol>
-            </nav>
+            @if ($searching)
+                <p class="text-sm font-semibold text-gray-950 dark:text-white">{{ __('Search results in all files') }}</p>
+            @else
+                <nav aria-label="{{ __('Breadcrumb') }}">
+                    <ol class="flex flex-wrap items-center gap-1 text-sm">
+                        @foreach ($breadcrumbs as $crumb)
+                            <li class="flex items-center gap-1">
+                                @if (! $loop->first)
+                                    <x-filament::icon icon="heroicon-m-chevron-right" class="h-4 w-4 text-gray-400" />
+                                @endif
+                                @if ($loop->last)
+                                    <span class="font-semibold text-gray-950 dark:text-white" aria-current="page">{{ $crumb['name'] }}</span>
+                                @else
+                                    <a href="{{ Files::getUrl($crumb['path'] === '' ? [] : ['folder' => $crumb['path']]) }}" class="text-primary-600 hover:underline dark:text-primary-400">{{ $crumb['name'] }}</a>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ol>
+                </nav>
+            @endif
 
             {{-- Uploads in chunks (PR 61); the list stays across Livewire updates. --}}
-            <div wire:ignore x-data="nexusdavFileUploads({{ Js::from($uploader) }})" x-on:nexusdav-choose-files.window="$refs.input.click()">
+            <div wire:ignore x-data="nexusdavFileUploads({{ Js::from($uploader) }})" x-on:nexusdav-choose-files.window="$refs.input.click()" x-on:nexusdav-choose-folder.window="$refs.folderInput.click()" x-on:dragstart.window="internal = true" x-on:dragend.window="internal = false" x-on:dragenter.window="dragEnter($event)" x-on:dragover.window="dragOver($event)" x-on:dragleave.window="dragLeave($event)" x-on:drop.window="drop($event)">
+                <div class="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-primary-500/10 p-6" x-cloak x-show="dropping" data-upload-drop>
+                    <div class="rounded-xl border-2 border-dashed border-primary-500 bg-white px-8 py-6 text-center shadow-lg dark:bg-gray-900">
+                        <x-filament::icon icon="heroicon-o-arrow-up-tray" class="mx-auto h-8 w-8 text-primary-500" />
+                        <p class="mt-2 text-sm font-semibold text-gray-950 dark:text-white">{{ __('Drop files or folders to upload them here') }}</p>
+                    </div>
+                </div>
                 <input type="file" multiple class="hidden" x-ref="input" x-on:change="add($event.target.files)" aria-label="{{ __('Upload') }}" />
+                <input type="file" multiple webkitdirectory class="hidden" x-ref="folderInput" x-on:change="addFolder($event.target.files)" aria-label="{{ __('Upload folder') }}" />
+                <p class="mb-2 text-sm text-danger-600 dark:text-danger-400" role="alert" x-cloak x-show="notice" x-text="notice"></p>
                 <template x-if="items.length > 0">
                     <x-filament::section>
                         <div class="mb-2 flex items-center justify-between gap-2">
                             <h3 class="text-sm font-semibold text-gray-950 dark:text-white">{{ __('Uploads') }}</h3>
                             <button type="button" class="text-sm text-primary-600 hover:underline dark:text-primary-400" x-show="! busy" x-on:click="clear()">{{ __('Clear') }}</button>
                         </div>
-                        <ul class="space-y-3 text-sm">
+                        <div class="mb-3" data-upload-summary>
+                            <p class="mb-1 text-sm text-gray-500 dark:text-gray-400" x-text="summary()"></p>
+                            <div class="h-2 w-full overflow-hidden rounded bg-gray-100 dark:bg-white/10" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="overall()" aria-label="{{ __('Uploads') }}">
+                                <div class="h-full rounded bg-primary-500" :style="`width: ${overall()}%`"></div>
+                            </div>
+                        </div>
+                        <ul class="max-h-64 space-y-3 overflow-y-auto pe-2 text-sm" data-upload-list>
                             <template x-for="item in items" :key="item.key">
                                 <li>
                                     <div class="flex items-center justify-between gap-2">
@@ -112,8 +143,27 @@
             {{ $this->table }}
         </section>
 
-        {{-- Details of the selected entry --}}
-        @if ($entry !== null)
+        {{-- Details of the selected entry, or the checked entries --}}
+        @if ($checkedEntries !== [])
+            @php($checkedFolders = count(array_filter($checkedEntries, fn ($item) => $item->folder)))
+            <aside class="w-full shrink-0 lg:w-72" aria-label="{{ __('Selection') }}">
+                <x-filament::section>
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <p class="font-semibold text-gray-950 dark:text-white">{{ trans_choice(':count item selected|:count items selected', count($checkedEntries), ['count' => Number::format(count($checkedEntries))]) }}</p>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">{{ Files::itemsText(count($checkedEntries) - $checkedFolders, $checkedFolders) }}</p>
+                        </div>
+                        <x-filament::icon-button icon="heroicon-m-x-mark" color="gray" size="sm" wire:click="clearSelection" :label="__('Clear selection')" />
+                    </div>
+
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        {{ $this->moveCheckedAction }}
+                        {{ $this->copyCheckedAction }}
+                        {{ $this->deleteCheckedAction }}
+                    </div>
+                </x-filament::section>
+            </aside>
+        @elseif ($entry !== null)
             <aside class="w-full shrink-0 lg:w-72" aria-label="{{ __('Details') }}">
                 <x-filament::section>
                     <div class="flex items-start justify-between gap-2">
@@ -138,9 +188,12 @@
                     <div class="mt-4 flex flex-wrap gap-2">
                         @if ($entry->folder)
                             <x-filament::button size="sm" color="gray" icon="heroicon-m-folder-open" tag="a" :href="Files::getUrl(['folder' => $entry->path])">{{ __('Open') }}</x-filament::button>
+                            <x-filament::button size="sm" color="gray" icon="heroicon-m-arrow-down-tray" tag="a" :href="$downloadUrl">{{ __('Download') }}</x-filament::button>
                         @else
                             <x-filament::button size="sm" icon="heroicon-m-arrow-down-tray" tag="a" :href="$downloadUrl">{{ __('Download') }}</x-filament::button>
                         @endif
+                        {{ $this->moveToAction }}
+                        {{ $this->copyToAction }}
                         {{ $this->renameAction }}
                         {{ $this->deleteAction }}
                     </div>

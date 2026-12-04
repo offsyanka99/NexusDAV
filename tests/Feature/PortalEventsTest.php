@@ -91,6 +91,21 @@ class PortalEventsTest extends TestCase
         $this->dav('GET', self::CALENDAR.$uri, 'ada', $this->token)->assertNotFound();
     }
 
+    public function test_closing_the_edit_dialog_with_the_x_closes_the_details_too(): void
+    {
+        $this->putDav(self::CALENDAR.'x.ics', $this->ada, $this->token, $this->event('x', 'Closing'))->assertCreated();
+        $arguments = ['calendar' => $this->calendarId($this->ada), 'uri' => 'x.ics', 'etag' => '"'.DB::table('calendarobjects')->where('uri', 'x.ics')->value('etag').'"'];
+
+        foreach (['editEvent', 'deleteEvent'] as $name) {
+            $page = Livewire::test(Calendar::class)
+                ->mountAction('viewEvent', ['calendar' => $arguments['calendar'], 'uri' => 'x.ics'])
+                ->mountAction([['name' => 'viewEvent', 'arguments' => []], ['name' => $name, 'arguments' => $arguments]]);
+
+            // The X button unmounts with the action's own close setting.
+            $page->call('unmountAction')->assertActionNotMounted();
+        }
+    }
+
     public function test_all_day_events_and_the_users_time_zone(): void
     {
         $this->ada->forceFill(['timezone' => 'Asia/Tokyo'])->save();
@@ -141,17 +156,15 @@ class PortalEventsTest extends TestCase
         $this->assertStringContainsString('BEGIN:VTIMEZONE', $body);
     }
 
-    public function test_read_only_shares_holiday_calendars_and_recurring_events_are_refused(): void
+    public function test_read_only_shares_and_holiday_calendars_are_refused(): void
     {
         $bob = $this->portalUser('bob');
         $this->putDav('/dav/calendars/bob/default/b.ics', $bob, $this->token($bob), $this->event('b', 'Bob only'))->assertCreated();
         $this->shareCalendar($bob, $this->ada, SharingService::READ);
         $holiday = app(HolidayCalendarService::class)->create($this->ada, 'holidays', 'Holidays', '#3366CC', 'CA-ON', 'en_CA');
         $christmas = HolidayEvents::uid($holiday->calendar_id, 2026, 'christmasDay').'.ics';
-        $series = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\nUID:weekly\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261102T100000Z\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:Weekly\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        $this->putDav(self::CALENDAR.'weekly.ics', $this->ada, $this->token, $series)->assertCreated();
 
-        foreach ([[$this->calendarId($bob), 'b.ics', 'This calendar is read-only.'], [$holiday->calendar_id, $christmas, 'This calendar is read-only.'], [$this->calendarId($this->ada), 'weekly.ics', 'This could not be saved.']] as [$calendar, $uri, $message]) {
+        foreach ([[$this->calendarId($bob), 'b.ics', 'This calendar is read-only.'], [$holiday->calendar_id, $christmas, 'This calendar is read-only.']] as [$calendar, $uri, $message]) {
             $before = DB::table('calendarobjects')->where('calendarid', $calendar)->where('uri', $uri)->value('etag');
             Livewire::test(Calendar::class)
                 ->callAction('editEvent', data: ['title' => 'Changed', 'all_day' => false, 'start' => '2026-11-05 10:00:00', 'end' => '2026-11-05 11:00:00', 'etag' => '"'.$before.'"'], arguments: ['calendar' => $calendar, 'uri' => $uri])

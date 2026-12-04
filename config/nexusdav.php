@@ -131,6 +131,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trash
+    |--------------------------------------------------------------------------
+    |
+    | days is how long a deleted file or folder stays in the owner's trash
+    | before the daily empty-trash scheduled task removes it (Settings page).
+    |
+    */
+
+    'trash' => [
+        'days' => env('NEXUSDAV_TRASH_DAYS', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Rate limiting
     |--------------------------------------------------------------------------
     |

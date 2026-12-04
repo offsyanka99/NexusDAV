@@ -46,4 +46,32 @@ final class WritePipeline
             return $write($ref);
         });
     }
+
+    /**
+     * write() for a change of two calendars at once (a move from one to the
+     * other): both are looked up and must be writable, and the transaction
+     * holds both locks.
+     *
+     * @template TResult
+     *
+     * @param  Closure(CollectionRef, CollectionRef): TResult  $write
+     * @return TResult
+     */
+    public function writeBetween(User $user, int $fromId, int $toId, Closure $write): mixed
+    {
+        $from = $this->collections->find($user, CollectionRef::CALENDAR, $fromId);
+        $to = $this->collections->find($user, CollectionRef::CALENDAR, $toId);
+
+        foreach ([$from, $to] as $ref) {
+            if (! $ref->isWritable()) {
+                throw ReadOnlyCollection::for($ref);
+            }
+        }
+
+        return DB::transaction(function () use ($from, $to, $write): mixed {
+            DavWriteLock::lockCalendars([$from->id, $to->id]);
+
+            return $write($from, $to);
+        });
+    }
 }
