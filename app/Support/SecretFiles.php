@@ -15,7 +15,7 @@ use RuntimeException;
  */
 final class SecretFiles
 {
-    public const NAMES = ['ADMIN_PASSWORD', 'DB_PASSWORD', 'NEXUSDAV_SMTP_PASSWORD', 'NEXUSDAV_METRICS_TOKEN'];
+    public const NAMES = ['ADMIN_PASSWORD', 'DB_PASSWORD', 'NEXUSDAV_SMTP_PASSWORD', 'NEXUSDAV_METRICS_TOKEN', 'NEXUSDAV_BACKUP_TARGET_PASSWORD'];
 
     /**
      * SHA-256 of each value this process took from a file, by NAME.

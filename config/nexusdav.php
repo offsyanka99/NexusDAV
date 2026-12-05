@@ -166,15 +166,27 @@ return [
     |
     | Archives written by the backup scheduled task. The
     | image sets /data/backups on the data volume; it is not a panel setting.
-    | keep is how many archives are kept, files whether the file storage is
-    | included (Settings page).
+    | enabled turns backups on or off, keep is how many archives are kept,
+    | files whether the file storage is included (Settings page). target is
+    | where each archive is copied as well (PR 112): off, a folder mounted
+    | into the container, or a WebDAV or SFTP URL.
     |
     */
 
     'backup' => [
+        'enabled' => env('NEXUSDAV_BACKUP', true),
         'path' => env('NEXUSDAV_BACKUP_PATH', storage_path('app/backups')),
         'keep' => env('NEXUSDAV_BACKUP_KEEP', 7),
         'files' => env('NEXUSDAV_BACKUP_FILES', false),
+        'target' => [
+            'type' => env('NEXUSDAV_BACKUP_TARGET', 'off'),
+            'path' => env('NEXUSDAV_BACKUP_TARGET_PATH', ''),
+            'url' => env('NEXUSDAV_BACKUP_TARGET_URL', ''),
+            'username' => env('NEXUSDAV_BACKUP_TARGET_USERNAME', ''),
+            'password' => env('NEXUSDAV_BACKUP_TARGET_PASSWORD', ''),
+            'host_key' => env('NEXUSDAV_BACKUP_TARGET_HOST_KEY', ''),
+            'keep' => env('NEXUSDAV_BACKUP_TARGET_KEEP', 0),
+        ],
     ],
 
     /*

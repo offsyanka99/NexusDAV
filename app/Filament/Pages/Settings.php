@@ -2,16 +2,24 @@
 
 namespace App\Filament\Pages;
 
+use App\Services\Backup\BackupTargetFailed;
+use App\Services\Backup\BackupTargets;
 use App\Services\SettingsService;
 use App\Services\WorkerStatus;
 use BackedEnum;
+use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Log;
 
 /**
  * DAV services, the user portal and the log level. Configuration holds
@@ -40,7 +48,7 @@ class Settings extends SettingsPage
      */
     protected function settingKeys(): array
     {
-        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'calendar_links', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days', 'backup_keep', 'backup_files'];
+        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'calendar_links', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days', 'backup', 'backup_keep', 'backup_files', 'backup_target', 'backup_target_path', 'backup_target_url', 'backup_target_username', 'backup_target_password', 'backup_target_host_key', 'backup_target_keep'];
     }
 
     public function form(Schema $schema): Schema
@@ -204,19 +212,174 @@ class Settings extends SettingsPage
                     ->description(__('The Back up the server task writes an archive of the database, and optionally of the files, to the backups folder on the data volume. The Backups page lists them.'))
                     ->schema([
                         $this->lockable(
+                            Toggle::make('backup')
+                                ->label(__('Backups'))
+                                ->live()
+                                ->helperText(__('When off, the Back up the server task writes no archive and Back up now is hidden. The archives already written are kept on the Backups page.')),
+                            'backup',
+                        ),
+                        $this->lockable(
                             $this->number('backup_keep', __('Backups to keep'))
+                                ->visible(fn (Get $get): bool => (bool) $get('backup'))
                                 ->helperText(__('After a backup, older archives beyond this number are deleted.')),
                             'backup_keep',
                         ),
                         $this->lockable(
                             Toggle::make('backup_files')
                                 ->label(__('Include files in backups'))
+                                ->visible(fn (Get $get): bool => (bool) $get('backup'))
                                 ->helperText(__('Adds every user file and the file trash to each archive. Files can be far larger than the database, and a run on the queue worker stops after 14 minutes: for a large file storage, back up the data volume instead.')),
                             'backup_files',
                         ),
+                        ...$this->backupTargetFields(),
                     ]),
             ])
             ->statePath('data');
+    }
+
+    /**
+     * Where each archive is copied as well (PR 112).
+     *
+     * @return list<Component>
+     */
+    private function backupTargetFields(): array
+    {
+        $on = fn (Get $get): bool => (bool) $get('backup') && in_array($get('backup_target'), ['folder', 'url'], true);
+        $url = fn (Get $get): bool => (bool) $get('backup') && $get('backup_target') === 'url';
+        $sftp = fn (Get $get): bool => $url($get) && str_starts_with(strtolower(trim((string) $get('backup_target_url'))), 'sftp:');
+
+        return [
+            $this->lockable(
+                Select::make('backup_target')
+                    ->label(__('Copy to'))
+                    ->options(['off' => __('Off'), 'folder' => __('Folder'), 'url' => __('URL')])
+                    ->required()
+                    ->selectablePlaceholder(false)
+                    ->live()
+                    ->visible(fn (Get $get): bool => (bool) $get('backup'))
+                    ->helperText(__('After each backup, a copy of the archive goes to a folder or server outside the container, so it survives the loss of the data volume. The archive in the backups folder stays either way.')),
+                'backup_target',
+            ),
+            $this->lockable(
+                TextInput::make('backup_target_path')
+                    ->label(__('Folder'))
+                    ->maxLength(1000)
+                    ->required(fn (Get $get): bool => $get('backup_target') === 'folder')
+                    ->visible(fn (Get $get): bool => (bool) $get('backup') && $get('backup_target') === 'folder')
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        $problem = is_string($value) && $value !== '' ? BackupTargets::pathProblem($value) : null;
+
+                        if ($problem !== null) {
+                            $fail($problem);
+                        }
+                    })
+                    ->helperText(__('A path inside the container, mounted from the host or a NAS share, such as /backup-target. It must already exist and be writable: it is never created, so a share that is not mounted fails the copy instead of filling the data volume.')),
+                'backup_target_path',
+            ),
+            $this->lockable(
+                TextInput::make('backup_target_url')
+                    ->label(__('URL'))
+                    ->maxLength(1000)
+                    ->required(fn (Get $get): bool => $get('backup_target') === 'url')
+                    ->visible($url)
+                    ->live(onBlur: true)
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        $problem = is_string($value) && $value !== '' ? BackupTargets::urlProblem(trim($value)) : null;
+
+                        if ($problem !== null) {
+                            $fail($problem);
+                        }
+                    })
+                    ->helperText(__('A WebDAV folder, such as https://cloud.example.com/remote.php/dav/files/me/backups/, or an SFTP folder, such as sftp://nas.lan/backups. Plain http:// only to an address on your own network.')),
+                'backup_target_url',
+            ),
+            $this->lockable(
+                TextInput::make('backup_target_username')
+                    ->label(__('Username'))
+                    ->maxLength(255)
+                    ->autocomplete(false)
+                    ->visible($url),
+                'backup_target_username',
+            ),
+            $this->lockable(
+                TextInput::make('backup_target_password')
+                    ->label(__('Password'))
+                    ->password()
+                    ->revealable()
+                    ->maxLength(255)
+                    ->autocomplete('new-password')
+                    ->visible($url)
+                    ->helperText(fn (): string => app(SettingsService::class)->isSaved('backup_target_password')
+                        ? __('A password is saved, encrypted. Leave this empty to keep it.')
+                        : __('Stored encrypted. It is never shown again and is not in the settings file.')),
+                'backup_target_password',
+            ),
+            $this->lockable(
+                TextInput::make('backup_target_host_key')
+                    ->label(__('SFTP host key'))
+                    ->maxLength(100)
+                    ->visible($sftp)
+                    ->helperText(__('Filled in by Check on the first connection; a copy to a server with another key fails. When the key changes on purpose, empty this field, save, and press Check again.')),
+                'backup_target_host_key',
+            ),
+            $this->lockable(
+                $this->number('backup_target_keep', __('Copies to keep on the target'))
+                    ->visible($on)
+                    ->helperText(__('After a copy, older archives on the target beyond this number are deleted; other files there are left alone. 0 keeps as many as Backups to keep.')),
+                'backup_target_keep',
+            ),
+            Actions::make([
+                Action::make('checkBackupTarget')
+                    ->label(__('Check'))
+                    ->icon(Heroicon::OutlinedSignal)
+                    ->color('gray')
+                    ->tooltip(__('Uses the saved settings. Writes a small file to the target, finds it and deletes it.'))
+                    ->action(fn () => $this->checkBackupTarget()),
+            ])->key('backupTargetActions')->visible($on)->columnSpanFull(),
+        ];
+    }
+
+    private function checkBackupTarget(): void
+    {
+        $targets = app(BackupTargets::class);
+        $kind = $targets->kind();
+
+        if ($kind === 'off' || ! config('nexusdav.backup.enabled')) {
+            Notification::make()
+                ->warning()
+                ->title(__('No backup target is saved'))
+                ->body(__('Choose a folder or URL and save first.'))
+                ->send();
+
+            return;
+        }
+
+        try {
+            $trusted = $targets->check();
+        } catch (BackupTargetFailed $exception) {
+            Log::warning('Backup target check failed', ['target' => $kind, 'reason' => $exception->getMessage()]);
+            Notification::make()
+                ->danger()
+                ->title(__('The check failed: :reason', ['reason' => BackupTargetFailed::label($exception->getMessage())]))
+                ->body(__('Check the saved settings. A folder must be mounted into the container and writable.'))
+                ->send();
+
+            return;
+        }
+
+        Log::info('Backup target checked', ['target' => $kind]);
+
+        if ($trusted !== null) {
+            $this->data['backup_target_host_key'] = $trusted;
+        }
+
+        Notification::make()
+            ->success()
+            ->title(__('The backup target works'))
+            ->body($trusted === null
+                ? __('A test file was written and deleted.')
+                : __('A test file was written and deleted. The server host key :key is now trusted; compare it with the one the server shows.', ['key' => $trusted]))
+            ->send();
     }
 
     private function number(string $key, string $label): TextInput

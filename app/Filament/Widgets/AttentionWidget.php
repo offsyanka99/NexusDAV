@@ -2,8 +2,10 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\Backups;
 use App\Filament\Pages\Diagnostics;
 use App\Filament\Pages\ScheduledTasks;
+use App\Services\Backup\BackupTargets;
 use App\Services\DiagnosticsSummary;
 use App\Services\Mail\MailQueue;
 use App\Services\Scheduling\ScheduledTaskRunner;
@@ -124,6 +126,16 @@ class AttentionWidget extends SchemaWidget
                 ->icon(Heroicon::ExclamationTriangle)
                 ->iconColor('danger')
                 ->url(ScheduledTasks::getUrl());
+        }
+
+        if (app(BackupTargets::class)->lastCopy()['reason'] ?? null) {
+            $lines[] = TextEntry::make('backup_copy')
+                ->label(__('Backups'))
+                ->hiddenLabel()
+                ->state(__('The last backup was not copied to the backup target'))
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('warning')
+                ->url(Backups::getUrl());
         }
 
         if ($lines === []) {

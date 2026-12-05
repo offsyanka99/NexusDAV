@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Filament\Widgets\Diagnostics\AccountChangesTable;
 use App\Filament\Widgets\Diagnostics\AppPasswordsTable;
 use App\Filament\Widgets\Diagnostics\DavErrorsTable;
+use App\Filament\Widgets\Diagnostics\FailedJobsTable;
 use App\Filament\Widgets\Diagnostics\FailedLoginsTable;
 use App\Filament\Widgets\Diagnostics\HealthCard;
 use App\Filament\Widgets\Diagnostics\MailQueueTable;
@@ -24,7 +25,7 @@ use Illuminate\Support\Number;
  * queue, failed logins, account changes made by an admin, DAV errors, every app
  * password and every push subscription (each with revoke), the calendars and
  * address books no client has opened lately, the queue
- * worker, and the mail on the queue. The 24-hour numbers match the Dashboard.
+ * worker and its failed jobs, and the mail on the queue. The 24-hour numbers match the Dashboard.
  */
 class Diagnostics extends Page
 {
@@ -69,6 +70,7 @@ class Diagnostics extends Page
                 AppPasswordsTable::class,
                 UnsyncedCollectionsTable::class,
                 QueueWorkerCard::class,
+                FailedJobsTable::class,
                 MailQueueTable::class,
                 PushSubscriptionsTable::class,
             ])),

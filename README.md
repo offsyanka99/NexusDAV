@@ -1,5 +1,13 @@
 # NexusDAV
 
+[![CI](https://github.com/offsyanka99/NexusDAV/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/offsyanka99/NexusDAV/actions/workflows/ci.yml)
+[![Security audit](https://github.com/offsyanka99/NexusDAV/actions/workflows/audit.yml/badge.svg?branch=main)](https://github.com/offsyanka99/NexusDAV/actions/workflows/audit.yml)
+[![Release](https://img.shields.io/github/v/release/offsyanka99/NexusDAV)](https://github.com/offsyanka99/NexusDAV/releases/latest)
+[![Container image](https://img.shields.io/badge/ghcr.io-nexusdav-blue?logo=docker)](https://github.com/offsyanka99/NexusDAV/pkgs/container/nexusdav)
+![PHP 8.4](https://img.shields.io/badge/PHP-8.4-777BB4?logo=php&logoColor=white)
+![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
+[![License: MIT](https://img.shields.io/github/license/offsyanka99/NexusDAV)](LICENSE)
+
 ![NexusDAV logo](docs/images/NexusDAV_new_logo.jpg)
 
 **Self-hosted CalDAV / CardDAV / WebDAV server** with an admin panel and a web portal for every user. Calendars, contacts, tasks, notes and files in one container, built on [sabre/dav](https://sabre.io/), Laravel and Filament.
@@ -8,7 +16,7 @@
 
 ## Status
 
-The current release is **2.2.1**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
+The current release is **2.2.3**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
@@ -62,7 +70,7 @@ Setup, configuration, backup and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.1`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.3`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git

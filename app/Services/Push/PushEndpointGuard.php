@@ -40,6 +40,80 @@ final class PushEndpointGuard
 
     public function __construct(private PushResolver $resolver) {}
 
+    /**
+     * A backup target an admin set (PR 112): https, sftp, or http to a
+     * private address only. Private networks are allowed, as the target is
+     * usually a NAS; loopback, link-local (cloud metadata), multicast and
+     * the unspecified address are not.
+     */
+    public function checkBackupTarget(string $url): PushEndpoint
+    {
+        $parts = parse_url($url);
+        $scheme = strtolower((string) (is_array($parts) ? ($parts['scheme'] ?? '') : ''));
+        $host = strtolower(trim((string) (is_array($parts) ? ($parts['host'] ?? '') : ''), '[]'));
+
+        if (! is_array($parts) || $host === '' || isset($parts['user']) || isset($parts['pass']) || ! in_array($scheme, ['https', 'http', 'sftp'], true)) {
+            throw new PushEndpointRefused('The backup target is not an https, http or sftp URL.');
+        }
+
+        $port = (int) ($parts['port'] ?? match ($scheme) {
+            'https' => 443,
+            'http' => 80,
+            default => 22,
+        });
+        $addresses = $this->addresses($host);
+
+        foreach ($addresses as $address) {
+            if (self::isLocal($address) || ($scheme === 'http' && self::isPublic($address))) {
+                throw new PushEndpointRefused('The backup target is on a network it may not use.');
+            }
+        }
+
+        return new PushEndpoint($scheme, $host, $port, $addresses[0]);
+    }
+
+    /**
+     * Loopback, link-local, multicast, unspecified or reserved for the future.
+     */
+    public static function isLocal(string $address): bool
+    {
+        $packed = @inet_pton($address);
+
+        if (! is_string($packed)) {
+            return true;
+        }
+
+        if (strlen($packed) === 16) {
+            $packed = self::embeddedIpv4($packed) ?? $packed;
+        }
+
+        return strlen($packed) === 4
+            ? self::inAny($packed, ['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '240.0.0.0/4'])
+            : self::inAny($packed, ['::/127', 'fe80::/10', 'fec0::/10', 'ff00::/8']);
+    }
+
+    /**
+     * @return non-empty-list<string>
+     */
+    private function addresses(string $host): array
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return [$host];
+        }
+
+        if (preg_match('/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/', $host) !== 1) {
+            throw new PushEndpointRefused('The URL has an invalid host name.');
+        }
+
+        $addresses = $this->resolver->addresses($host);
+
+        if ($addresses === []) {
+            throw new PushEndpointUnresolved('The host name does not resolve.');
+        }
+
+        return $addresses;
+    }
+
     public function check(string $url): PushEndpoint
     {
         $parts = parse_url($url);

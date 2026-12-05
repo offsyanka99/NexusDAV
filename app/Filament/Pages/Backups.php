@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Models\ScheduledTaskRun;
 use App\Services\Backup\Backups as BackupArchives;
+use App\Services\Backup\BackupTargetFailed;
+use App\Services\Backup\BackupTargets;
 use App\Services\Scheduling\ScheduledTaskRunner;
 use App\Services\Scheduling\Tasks\BackupTask;
 use App\Services\WorkerStatus;
@@ -65,6 +67,7 @@ class Backups extends Page implements HasTable
             Action::make('backUpNow')
                 ->label(__('Back up now'))
                 ->icon(Heroicon::OutlinedArchiveBoxArrowDown)
+                ->visible(fn (): bool => (bool) config('nexusdav.backup.enabled'))
                 ->action(function (): void {
                     if (app(ScheduledTaskRunner::class)->queue(new BackupTask, ScheduledTaskRun::TRIGGER_MANUAL) === null) {
                         Notification::make()->warning()->title(__('This task is already waiting or running'))->send();
@@ -146,6 +149,10 @@ class Backups extends Page implements HasTable
 
     private function lastRun(): string
     {
+        if (! config('nexusdav.backup.enabled')) {
+            return __('Backups are off; turn them on in Settings.');
+        }
+
         $runner = app(ScheduledTaskRunner::class);
         $task = new BackupTask;
         $latest = $runner->latest($task);
@@ -157,6 +164,27 @@ class Backups extends Page implements HasTable
 
         return $last.' '.($next === null
             ? __('The Back up the server task is off; set its schedule on Scheduled tasks.')
-            : __('Next run: :when', ['when' => ScheduledTaskLabels::when($next)]));
+            : __('Next run: :when', ['when' => ScheduledTaskLabels::when($next)])).$this->copyLine();
+    }
+
+    private function copyLine(): string
+    {
+        $targets = app(BackupTargets::class);
+        $kind = $targets->kind();
+
+        if ($kind === 'off') {
+            return '';
+        }
+
+        $line = ' '.__('Copy to: :target.', ['target' => $kind === 'folder' ? __('Folder') : __('URL')]);
+        $copy = $targets->lastCopy();
+
+        if ($copy === null) {
+            return $line;
+        }
+
+        return $line.' '.($copy['reason'] === null
+            ? __('Last copy: :when.', ['when' => ScheduledTaskLabels::when($copy['at'])])
+            : __('Last copy failed: :reason.', ['reason' => BackupTargetFailed::label($copy['reason'])]));
     }
 }

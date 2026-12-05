@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Backup\BackupTargetFailed;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 
@@ -96,6 +97,10 @@ class ScheduledTaskRun extends Model
         }
 
         $parameters = $this->summary_parameters ?? [];
+
+        if (isset($parameters['reason']) && is_string($parameters['reason'])) {
+            $parameters['reason'] = BackupTargetFailed::label($parameters['reason']);
+        }
 
         return isset($parameters['count']) && is_numeric($parameters['count'])
             ? trans_choice($this->summary, (int) $parameters['count'], $parameters)

@@ -8,7 +8,7 @@ Related documents:
 - [Data model](data-model.md) — tables and relationships
 - [DAV endpoints](dav-endpoints.md) — sabre/dav paths
 
-Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.2.1` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. 2.1.1 adds outbound email through one SMTP account, Dashboard health for the disk, the queue and email, a portal upload that continues after a reload, and a queued import for a calendar or address-book file over 20 MB. 2.1.2 adds read-only viewing of images, PDFs, video and text files in Files, and a markdown toolbar on a note. 2.2.0 adds two-factor sign-in, automatic backups with restore, a Trash for events, tasks, notes and contacts, read-only calendar links, app password scopes, a Not synced list on Diagnostics, secrets from files and a Prometheus metrics endpoint. 2.2.1 is the first published image of 2.2.0 (its build stopped on a failing test) and adds security updates of Laravel and web-token/jwt-library. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
+Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.2.3` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. 2.1.1 adds outbound email through one SMTP account, Dashboard health for the disk, the queue and email, a portal upload that continues after a reload, and a queued import for a calendar or address-book file over 20 MB. 2.1.2 adds read-only viewing of images, PDFs, video and text files in Files, and a markdown toolbar on a note. 2.2.0 adds two-factor sign-in, automatic backups with restore, a Trash for events, tasks, notes and contacts, read-only calendar links, app password scopes, a Not synced list on Diagnostics, secrets from files and a Prometheus metrics endpoint. 2.2.1 is the first published image of 2.2.0 (its build stopped on a failing test) and adds security updates of Laravel and web-token/jwt-library. 2.2.3 copies each backup to a mounted folder, a WebDAV folder or an SFTP folder, adds a Backups on/off switch and lists failed queue jobs on Diagnostics. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
 
 NexusDAV is built for homelabs and small teams that want calendars, contacts, tasks, notes and files without running a full groupware suite.
 
@@ -26,7 +26,7 @@ Current limitations:
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.1`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.3`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -143,7 +143,7 @@ A second container, `nexusdav-worker`, runs the same image in worker mode: it ta
 - **Is it running?** `docker compose exec nexusdav php artisan nexusdav:worker-status` prints "Worker running", "Worker stale" (no heartbeat for five minutes) or "No worker has been seen". `--probe` also sends a test job and waits for the worker to run it. The worker writes its heartbeat to the database about once a minute, and the worker container's health check uses the same command.
 - **Restarts:** `queue:work` stops by itself after an hour, or above 128 MB, and starts again inside the container. On `docker compose stop` the job that is running finishes first.
 - **TrueNAS:** the custom app files have a worker block that is commented out; remove the `# ` from its lines to use it. To stop only the worker, run `docker stop <worker container>` in the TrueNAS shell (`docker ps` shows its name); it starts again when the app is restarted or updated.
-- **In the panel:** the Dashboard's **Server status** and the **Health** card on Diagnostics show **Queue**: "Running" or "Not running", with the jobs waiting (jobs that are due; a reminder waiting for its time does not count) and the failed jobs (beside **Database** and **Disk**: "Low" when free space is under twice **Keep this much free space**). Needs attention warns when push is on and the worker does not run, when a job has failed and when free space is low. Diagnostics also shows its last heartbeat. `GET /health` checks only the database, so a stopped worker or a full disk does not restart the container.
+- **In the panel:** the Dashboard's **Server status** and the **Health** card on Diagnostics show **Queue**: "Running" or "Not running", with the jobs waiting (jobs that are due; a reminder waiting for its time does not count) and the failed jobs (beside **Database** and **Disk**: "Low" when free space is under twice **Keep this much free space**). Needs attention warns when push is on and the worker does not run, when a job has failed and when free space is low. Diagnostics also shows its last heartbeat, and a **Failed jobs** table: the time, the job, the queue and the first line of the error (quoted values, addresses, paths and URLs hidden), with **Retry** and **Delete** for one job or all of them. From the shell, `php artisan queue:failed` lists the same jobs. `GET /health` checks only the database, so a stopped worker or a full disk does not restart the container.
 
 ### Scheduled tasks
 
@@ -199,7 +199,7 @@ The variables used in this guide are listed in `.env.example` with safe placehol
 | `NEXUSDAV_VERSION` | No | set at build | No | Shown on the Dashboard. The image sets it from the `NEXUSDAV_VERSION` build argument: a release uses its version and the tagged commit (for example `0.1.6+4f82db8`), CI uses `ci+<commit>`, and a local build shows `dev`. |
 | `NEXUSDAV_METRICS_TOKEN` | No | empty | No | Bearer token of [`GET /metrics`](#prometheus-metrics). Empty or shorter than 16 characters keeps `/metrics` off (404); a token that is set but too short gets a notice from `nexusdav:prepare`. Can come from `NEXUSDAV_METRICS_TOKEN_FILE`. |
 
-**Secrets from files (Docker secrets).** `ADMIN_PASSWORD`, `DB_PASSWORD`, `NEXUSDAV_SMTP_PASSWORD` and `NEXUSDAV_METRICS_TOKEN` can be read from a file instead: set `ADMIN_PASSWORD_FILE`, `DB_PASSWORD_FILE`, `NEXUSDAV_SMTP_PASSWORD_FILE` or `NEXUSDAV_METRICS_TOKEN_FILE` to its path and leave the variable itself unset or empty. Built in PR 108 of the Version 2.1.x plan, in 2.2.0.
+**Secrets from files (Docker secrets).** `ADMIN_PASSWORD`, `DB_PASSWORD`, `NEXUSDAV_SMTP_PASSWORD`, `NEXUSDAV_METRICS_TOKEN` and `NEXUSDAV_BACKUP_TARGET_PASSWORD` can be read from a file instead: set `ADMIN_PASSWORD_FILE`, `DB_PASSWORD_FILE`, `NEXUSDAV_SMTP_PASSWORD_FILE`, `NEXUSDAV_METRICS_TOKEN_FILE` or `NEXUSDAV_BACKUP_TARGET_PASSWORD_FILE` to its path and leave the variable itself unset or empty. Built in PR 108 of the Version 2.1.x plan, in 2.2.0 (the backup target password in 2.2.3).
 
 - The file is read at every start of the app and the worker, and for each command; it is not copied into `.env` or the settings file, and its contents are never logged or printed.
 - One trailing newline is removed (a secret file usually ends with one). Any other space is kept.
@@ -261,8 +261,16 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 | Portal log level | Settings | `NEXUSDAV_PORTAL_LOG_LEVEL` | `info` |
 | Log level | Settings | `LOG_LEVEL` | `debug` |
 | Keep sync history for (days) | Settings | `NEXUSDAV_SYNC_HISTORY_DAYS` | `90` |
+| Backups on or off | Settings | `NEXUSDAV_BACKUP` | on |
 | Backups to keep (1 to 365) | Settings | `NEXUSDAV_BACKUP_KEEP` | `7` |
 | Include files in backups | Settings | `NEXUSDAV_BACKUP_FILES` | off |
+| Copy backups to (off, folder, URL) | Settings | `NEXUSDAV_BACKUP_TARGET` (`off`, `folder`, `url`) | off |
+| Backup copy folder | Settings | `NEXUSDAV_BACKUP_TARGET_PATH` | empty |
+| Backup copy URL | Settings | `NEXUSDAV_BACKUP_TARGET_URL` | empty |
+| Backup copy username | Settings | `NEXUSDAV_BACKUP_TARGET_USERNAME` | empty |
+| Backup copy password (stored encrypted) | Settings | `NEXUSDAV_BACKUP_TARGET_PASSWORD` (or `_FILE`) | empty |
+| SFTP host key | Settings | `NEXUSDAV_BACKUP_TARGET_HOST_KEY` | empty, filled by **Check** |
+| Copies to keep on the target (0 to 365) | Settings | `NEXUSDAV_BACKUP_TARGET_KEEP` | `0` (as many as Backups to keep) |
 | Default panel language (`en` or `ru`) | Configuration | `NEXUSDAV_LOCALE` | `en` |
 | Server time zone | Configuration | `NEXUSDAV_TIMEZONE` | `UTC` |
 | Time format (`24` or `12`) | Configuration | `NEXUSDAV_TIME_FORMAT` | `24` |
@@ -731,7 +739,7 @@ What each app includes, version by version, is described in [apps](apps/README.m
 
 #### Infrastructure and operations (long-term)
 
-- Automatic backups: local archives with download and restore **released in 2.2.0**; remote copies (S3, Backblaze, etc.) later
+- Automatic backups: local archives with download and restore **released in 2.2.0**; copies to a mounted folder, WebDAV or SFTP **released in 2.2.3**; cloud storage (S3, Backblaze, etc.) later
 - A listing in the official TrueNAS SCALE Apps catalog (a Custom App YAML already works today, see the [guide](guide.md#installing-on-truenas-scale))
 - Prometheus metrics endpoint. **Released in 2.2.0** ([Prometheus metrics](#prometheus-metrics))
 - Maintenance mode and read-only mode for upgrades
@@ -756,7 +764,7 @@ Keep at least three copies on two kinds of storage, with one off-site, and encry
 
 ### Automatic backups
 
-The scheduled task **Back up the server** (`backup`, daily at 03:00 in the server time zone, on the [queue worker](#queue-worker-optional)) writes an archive to the backups folder, `/data/backups` on the data volume (`NEXUSDAV_BACKUP_PATH`), and then deletes the oldest archives beyond **Backups to keep** (Settings → Backups, 7 by default, `NEXUSDAV_BACKUP_KEEP`). Change its time or turn it off on **Scheduled tasks**, or with `NEXUSDAV_SCHEDULE_BACKUP`. Without the worker, a host cron with `nexusdav:schedule-run --due` runs it too ([Scheduled tasks](#scheduled-tasks)).
+The scheduled task **Back up the server** (`backup`, daily at 03:00 in the server time zone, on the [queue worker](#queue-worker-optional)) writes an archive to the backups folder, `/data/backups` on the data volume (`NEXUSDAV_BACKUP_PATH`), and then deletes the oldest archives beyond **Backups to keep** (Settings → Backups, 7 by default, `NEXUSDAV_BACKUP_KEEP`). Change its time or turn it off on **Scheduled tasks**, or with `NEXUSDAV_SCHEDULE_BACKUP`. The **Backups** switch on Settings (`NEXUSDAV_BACKUP`, on by default) turns backups off as a whole: the task then writes nothing (its history says "No backup: backups are off."), **Back up now** is hidden, and the archives already written stay on the Backups page for download. Without the worker, a host cron with `nexusdav:schedule-run --due` runs it too ([Scheduled tasks](#scheduled-tasks)).
 
 - **What an archive is:** `nexusdav-backup-<date>-<time>.tar.gz` (the time in UTC), an ordinary gzip tar that `tar tzf` can list. It holds `manifest.json` (the NexusDAV version, the database system, the migrations, the row count of each table, and a fingerprint of the app key, never the key) and `database/<table>.jsonl`, one JSON line per row: users, app passwords (hashed, as stored), calendars and their events, tasks and notes, address books and contacts, shares, sync history, properties, holiday, birthday and reminder state, calendar links, the item index and trash, push subscriptions and the settings. Sessions, queued jobs, caches, locks, imports in progress, diagnostics and the history of scheduled tasks are left out.
 - **Consistent while clients write:** the database is read in one read-only transaction (`REPEATABLE READ` on PostgreSQL, a read transaction on SQLite), so the archive is one moment of the database even while devices sync. Nothing waits for the backup.
@@ -765,8 +773,21 @@ The scheduled task **Back up the server** (`backup`, daily at 03:00 in the serve
 - **Disk space:** a run stops, with a warning in its history, and leaves nothing behind when the volume would have less free space than **Keep this much free space** (and never less than 256 MB); it checks at the start and every 64 MB. An archive is written as `.part` and renamed when complete, so an archive with its final name is whole. A leftover of a stopped run is removed after a day.
 - **Access:** the folder is `0700` and each archive `0600`, owned by the app user. Archives hold every user's data, so treat them like the database.
 - **The Backups page** in the admin panel lists the archives, newest first, with their time and size, and **Download** and **Delete** for each. It shows the last run and the next one, and **Back up now** queues a run on the worker. Only admins see the page and can download.
-- **Off-site copies** are up to you: copy `/data/backups` from the host with the tool you already use (rclone, restic, borg, a NAS replication task). Uploads to S3 or other remote storage are not built in.
-- **Log:** `INFO Backup created` (archive name, size, rows, files), `INFO Backup downloaded` and `INFO Backup deleted` (the admin and the archive name), `WARNING Backup restored`.
+- **Off-site copies:** see [Copy to a folder or server](#copy-to-a-folder-or-server) below, or copy `/data/backups` from the host with the tool you already use (rclone, restic, borg, a NAS replication task). Uploads to S3 or other cloud storage are not built in yet.
+- **Log:** `INFO Backup created` (archive name, size, rows, files), `INFO Backup downloaded` and `INFO Backup deleted` (the admin and the archive name), `INFO Backup copied` and `WARNING Backup copy failed` (archive name, target kind, and the reason), `WARNING Backup restored`. No line has the folder, URL, username or password of the target.
+
+**Copy to a folder or server**
+
+**Copy to** (Settings → Backups, `NEXUSDAV_BACKUP_TARGET`, off by default) copies each new archive outside the container after it is written, so it survives the loss of the data volume. The archive in `/data/backups` stays either way.
+
+- **Folder:** a path inside the container that you mount from the host or a NAS share, such as `/backup-target`. NexusDAV never mounts anything and never creates the folder: when the share is not mounted, the copy fails instead of filling the data volume. The folder may not be on the data volume, contain it, or be a symbolic link. With Compose, add a bind mount, for example `- /mnt/nas/nexusdav:/backup-target` under `volumes:`; on TrueNAS, add the dataset as an extra host path. The folder must be writable by the app user (uid 568 in the image).
+- **URL:** a WebDAV folder (`https://cloud.example.com/remote.php/dav/files/me/backups/` on Nextcloud, or a NAS's WebDAV share) or an SFTP folder (`sftp://nas.lan/backups`, `sftp://nas.lan:2222/backups`). **Username** and **Password** sign in (Basic auth on WebDAV, a password on SFTP); the password is stored encrypted and never shown again. A URL with a username or password in it is refused. Plain `http://` is allowed only to an address on your own network; loopback, link-local (such as `169.254.169.254`) and multicast addresses are refused, redirects are not followed, no proxy is used and the certificate is verified, so a self-signed certificate fails: use a certificate the container trusts, or `http://` on your own network.
+- **SFTP host key:** press **Check** once after saving an SFTP URL: it trusts the server's host key and shows its SHA-256 fingerprint (compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server). Every later copy to a server with another key fails with "host key changed". When the key changes on purpose, empty **SFTP host key**, save, and press **Check** again. Before the first Check, a copy fails with "host key not checked".
+- **Check** uses the saved settings: it writes a small file `.nexusdav-check-…`, finds it in the listing and deletes it.
+- **How a copy is written:** as `<archive>.part`, renamed when complete (a WebDAV `MOVE`), with mode `0600` in a folder and on SFTP. Then the oldest archives on the target beyond **Copies to keep on the target** (0, the default, keeps as many as **Backups to keep**) are deleted, with the parts an earlier copy left. Only files named like a backup archive are touched; other files there stay.
+- **A failed copy** leaves the local archive and makes the run a warning: "Backup of … written, but the copy failed: <reason>", where the reason is one of not allowed, not reachable, timed out, sign-in refused, no space, folder missing, host key changed, host key not checked, or refused by the target. The Backups page shows **Copy to** and the last copy, and **Needs attention** on the Dashboard lists a failed last copy. The next run copies only its own archive.
+- **Restore from a copy:** copy the archive back into the container (`docker compose cp nexusdav-backup-….tar.gz nexusdav:/data/backups/`) and run `nexusdav:restore-backup` with its name, as below.
+- A copy is a plain archive, not encrypted. Keep the app key apart from it, and use a target you trust.
 
 **Restore from an archive**
 
@@ -816,9 +837,9 @@ Export the settings before an upgrade and keep the file with your other backups.
 **Upgrade**
 
 1. Back up first.
-2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `2.1.2` to `2.2.1`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
+2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `2.2.1` to `2.2.3`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
 3. Run `docker compose pull` and `docker compose up -d`, with the same `-f` files as at install. Database migrations run automatically on start. With `compose.build.yaml`, update the checkout instead and run `up -d --build`.
-4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, 1.6.1 follows 1.6.0, 2.0.0 follows 1.6.1, 2.0.1 follows 2.0.0, 2.1.0 follows 2.0.1, 2.1.1 follows 2.1.0, 2.1.2 follows 2.1.1, and 2.2.1 follows 2.1.2 (2.2.0 has no image). There is no rollback other than restoring the backup.
+4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, 1.6.1 follows 1.6.0, 2.0.0 follows 1.6.1, 2.0.1 follows 2.0.0, 2.1.0 follows 2.0.1, 2.1.1 follows 2.1.0, 2.1.2 follows 2.1.1, 2.2.1 follows 2.1.2 (2.2.0 has no image), and 2.2.3 follows 2.2.1 (there is no 2.2.2). There is no rollback other than restoring the backup.
 5. **Files is off after an upgrade to 0.4.0** until an admin switches it on under **Settings → Files** (see [Files](#files)). The upgrade needs no migration and changes no setting.
 6. **WebDAV-Push is off after an upgrade to 0.5.0** until an admin switches it on under **Settings → WebDAV-Push**, and it needs the queue worker (see [WebDAV-Push](#webdav-push)). Set the new image tag on the worker too. The upgrade adds tables for the worker and push; nothing else changes.
 7. **Upgrading to 1.6.0** needs no migration and changes no setting. It adds **Settings backup** and **Danger Zone** at the bottom of **Configuration**. Their hand pass (export and import, and a reset with clients, the worker and WebDAV-Push afterwards) passed on 1.6.0+65ad562 on PostgreSQL and SQLite ([admin testing](testing/admin-testing.md#results)).
@@ -854,6 +875,10 @@ Export the settings before an upgrade and keep the file with your other backups.
    - **App password scopes:** a new app password can be limited to calendars, contacts or files; existing app passwords keep all three.
    - A **Not synced** list on Diagnostics shows collections no client has opened; it adds a timestamp column on `calendars` and on `addressbooks`.
    - **Prometheus metrics** at `GET /metrics`, off until `NEXUSDAV_METRICS_TOKEN` is set ([Prometheus metrics](#prometheus-metrics)). `GET /health` is unchanged.
+16. **Upgrading to 2.2.3** follows 2.2.1. No migrations; set the new image tag on the worker too. Changes an admin may notice:
+   - **Copy to** on Settings → Backups (off by default) copies each archive to a mounted folder, a WebDAV folder or an SFTP folder ([Copy to a folder or server](#copy-to-a-folder-or-server)). For a folder, add the bind mount to `compose.yaml` first. For SFTP, press **Check** once to trust the host key.
+   - A **Backups** switch on Settings (`NEXUSDAV_BACKUP`, on) turns automatic backups off as a whole.
+   - Diagnostics lists **Failed jobs** of the queue worker.
 
 **PostgreSQL major version changes** (for example 17 → 18): the official Postgres images changed their data directory layout starting with 18 (a single volume mount, with data stored under a version-specific subdirectory). An existing 17 data volume cannot be reused as-is by an 18 image. `pg_dump` your database first, then either keep using the matching Postgres major version, or follow [upstream's upgrade guidance](https://github.com/docker-library/postgres/issues/37) (`pg_upgrade` or dump-and-restore into a fresh volume) before switching image tags.
 
@@ -1030,7 +1055,7 @@ n == 0 { print }
 - A markdown toolbar on a note. The stored note stays a `VJOURNAL`. **Released in 2.1.2**
 - Logs / audit trail
 - Health checks on the Dashboard and Diagnostics (database, disk, queue and email). **Released in 2.1.1**
-- Automatic local backups, with download and restore. **Released in 2.2.0.** Copies to remote storage stay later
+- Automatic local backups, with download and restore. **Released in 2.2.0.** Copies to a folder, WebDAV or SFTP **released in 2.2.3**; cloud storage stays later
 - Multilingual user portal
 - Optional 2FA. **Released in 2.2.0**
 - Trash and restore of events, tasks, notes and contacts (**released in 2.2.0**), direct import from Radicale, Baïkal and Nextcloud, and editing office documents in the browser

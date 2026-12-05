@@ -366,6 +366,31 @@ class BackupTest extends TestCase
         $this->assertSame([], app(Backups::class)->all());
     }
 
+    public function test_backups_turned_off_write_no_archive_and_keep_the_old_ones(): void
+    {
+        $kept = app(BackupWriter::class)->create(false)['name'];
+        app(SettingsService::class)->save(['backup' => false]);
+
+        $run = app(ScheduledTaskRunner::class)->runNow(new BackupTask, ScheduledTaskRun::TRIGGER_SCHEDULED);
+
+        $this->assertSame(ScheduledTaskRun::OK, $run->status);
+        $this->assertSame('No backup: backups are off.', $run->summaryText());
+        $this->assertSame([$kept], array_column(app(Backups::class)->all(), 'name'));
+
+        $this->actingAs($this->admin);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(BackupsPage::class)
+            ->assertOk()
+            ->assertSee($kept)
+            ->assertSee('Backups are off; turn them on in Settings.')
+            ->assertActionHidden('backUpNow');
+
+        app(SettingsService::class)->save(['backup' => true]);
+
+        Livewire::test(BackupsPage::class)->assertActionVisible('backUpNow');
+    }
+
     public function test_only_an_admin_downloads_an_archive_by_its_name(): void
     {
         $name = app(BackupWriter::class)->create(false)['name'];
