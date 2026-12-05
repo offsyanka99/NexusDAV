@@ -115,7 +115,10 @@ class Notes extends PortalPage implements HasTable
                     ->label(__('Calendar'))
                     ->options(fn (): array => $this->listOptions($this->lists())),
             ])
-            ->headerActions([$this->createNoteAction()])
+            ->headerActions([
+                $this->createNoteAction(),
+                Action::make('trash')->label(__('Trash'))->icon('heroicon-o-trash')->color('gray')->url(fn (): string => NotesTrash::getUrl()),
+            ])
             ->recordActions([
                 $this->viewNoteAction(),
                 $this->editNoteAction(),

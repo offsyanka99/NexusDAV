@@ -6,8 +6,10 @@ use App\Events\DavServerCreated;
 use App\Http\Middleware\RequestLog;
 use App\Services\AuthThrottle;
 use App\Services\Dav\BusyDatabase;
+use App\Services\Dav\CollectionAccess;
 use App\Services\Dav\DavServerFactory;
 use App\Services\Dav\DavWriteLock;
+use App\Services\Dav\ItemTrash;
 use App\Services\DiagnosticEventWriter;
 use App\Services\Push\PushChanges;
 use App\Services\RequestBody;
@@ -125,6 +127,9 @@ class DavController extends Controller
         $server = $factory->make();
         $writeLock = new DavWriteLock;
         $writeLock->attach($server);
+        $access = new CollectionAccess;
+        $access->attach($server);
+        app(ItemTrash::class)->attach($server);
         event(new DavServerCreated($server));
 
         $failure = null;
@@ -145,12 +150,16 @@ class DavController extends Controller
             // escaped it, so the transaction never outlives the request.
             $writeLock->abort();
             app(PushChanges::class)->reset();
+            app(ItemTrash::class)->reset();
 
             throw $exception;
         }
 
         try {
             $writeLock->finish();
+            // Its own statement after the commit: a failed one inside the
+            // transaction would abort it on PostgreSQL.
+            $access->record($server);
         } catch (Throwable $exception) {
             if (! BusyDatabase::caused($exception)) {
                 throw $exception;
@@ -161,6 +170,7 @@ class DavController extends Controller
         } finally {
             // Push-Dont-Notify belongs to this request only.
             app(PushChanges::class)->reset();
+            app(ItemTrash::class)->reset();
         }
 
         return [$server, $failure];

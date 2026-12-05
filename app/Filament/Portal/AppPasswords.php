@@ -13,6 +13,7 @@ use Closure;
 use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -57,6 +58,10 @@ class AppPasswords extends PortalPage implements HasTable
             ->description(__('Calendar, contacts and files apps on your devices sign in with an app password, never with your main password. Create one per device, and revoke it when the device is lost or replaced.'))
             ->columns([
                 TextColumn::make('name')->label(__('Name')),
+                TextColumn::make('scopes')
+                    ->label(__('Scopes'))
+                    ->state(fn (AppPassword $record): array => array_map(AppPassword::labelFor(...), $record->grantedScopes()))
+                    ->badge(),
                 TextColumn::make('created_at')
                     ->label(__('Created'))
                     ->dateTime()
@@ -101,6 +106,12 @@ class AppPasswords extends PortalPage implements HasTable
                         DateTimePicker::make('expires_at')
                             ->label(__('Expires'))
                             ->helperText(__('Optional.')),
+                        CheckboxList::make('scopes')
+                            ->label(__('Scopes'))
+                            ->options(AppPassword::choices())
+                            ->default(AppPassword::SCOPES)
+                            ->required()
+                            ->helperText(__('What a device with this password can open. It cannot be changed later.')),
                     ])
                     ->action(function (array $data): void {
                         $user = $this->user();
@@ -111,6 +122,7 @@ class AppPasswords extends PortalPage implements HasTable
                                 $user,
                                 (string) $data['name'],
                                 is_string($expiresAt) || $expiresAt instanceof DateTimeInterface ? $expiresAt : null,
+                                (array) ($data['scopes'] ?? []),
                             );
                         } catch (InvalidArgumentException $exception) {
                             $this->notifyError(__('Could not create the app password'), PanelErrorTranslator::translate($exception->getMessage()));

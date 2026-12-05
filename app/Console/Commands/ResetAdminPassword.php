@@ -21,7 +21,8 @@ class ResetAdminPassword extends Command
     protected $signature = 'nexusdav:reset-admin-password
         {--email= : Email of the admin account. May be left out when there is only one admin}
         {--generate : Generate a random password and print it once instead of asking}
-        {--revoke-app-passwords : Also revoke every app password of this admin}';
+        {--revoke-app-passwords : Also revoke every app password of this admin}
+        {--clear-two-factor : Also turn off two-factor sign-in for this admin}';
 
     protected $description = 'Set a new password for an admin account and sign out its sessions';
 
@@ -52,17 +53,29 @@ class ResetAdminPassword extends Command
 
         $sessions = $this->endSessions($admin);
         $revoked = $this->shouldRevoke($admin) ? $this->revokeAppPasswords($admin, $appPasswords) : 0;
+        $clearTwoFactor = $this->option('clear-two-factor') && $admin->hasTwoFactor();
+
+        if ($clearTwoFactor) {
+            $admin->clearTwoFactor();
+        }
 
         Log::warning('Admin password reset from the command line', [
             'username' => $admin->username,
             'sessions_ended' => $sessions,
             'app_passwords_revoked' => $revoked,
+            'two_factor_cleared' => $clearTwoFactor,
         ]);
 
         $this->info('The password of '.$admin->email.' was changed. Existing sessions are signed out.');
 
         if ($revoked > 0) {
             $this->info($revoked.' app password(s) revoked.');
+        }
+
+        if ($clearTwoFactor) {
+            $this->info('Two-factor sign-in is off. Set it up again after signing in.');
+        } elseif ($admin->hasTwoFactor()) {
+            $this->line('Two-factor sign-in stays on. Add --clear-two-factor if the authenticator app and the recovery codes are lost.');
         }
 
         if (! $admin->is_active) {

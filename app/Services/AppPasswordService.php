@@ -40,14 +40,25 @@ final class AppPasswordService
      * The plaintext is returned once and is not written to the database.
      * High-entropy tokens are looked up by public id, so a slow password hash is unnecessary.
      *
+     * The scopes are fixed for the life of the password.
+     *
+     * @param  array<array-key, mixed>  $scopes
      * @return array{app_password: AppPassword, token: string}
      */
-    public function issue(User $user, string $name, DateTimeInterface|string|null $expiresAt = null): array
+    public function issue(User $user, string $name, DateTimeInterface|string|null $expiresAt = null, array $scopes = AppPassword::SCOPES): array
     {
         $name = trim($name);
 
         if ($name === '' || mb_strlen($name) > 255) {
             throw new InvalidArgumentException('App password name must be between 1 and 255 characters.');
+        }
+
+        if ($scopes === []) {
+            throw new InvalidArgumentException('Choose at least one of calendars, contacts and files.');
+        }
+
+        if (array_filter($scopes, static fn (mixed $scope): bool => ! in_array($scope, AppPassword::SCOPES, true)) !== []) {
+            throw new InvalidArgumentException('An app password can only be limited to calendars, contacts and files.');
         }
 
         $usable = AppPassword::query()
@@ -67,6 +78,7 @@ final class AppPasswordService
             'name' => $name,
             'public_id' => $publicId,
             'token_hash' => $this->hashSecret($secret),
+            'scopes' => implode(',', array_values(array_intersect(AppPassword::SCOPES, $scopes))),
             'expires_at' => $this->expiresAt($expiresAt),
         ]);
 

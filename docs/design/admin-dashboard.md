@@ -1,6 +1,6 @@
 # Admin panel — Dashboard (UI draft)
 
-This is a design note, not part of the official documentation. The high-level description lives in [admin.md](../apps/admin.md#after-sign-in). It was built in PR 6 of the [implementation plan](../plans/implementation-plan-v1.md); this note describes it as built.
+This is a design note, not part of the official documentation. The high-level description lives in [admin.md](../apps/admin.md#after-sign-in). It was built in PR 6 of the implementation plan; this note describes it as built.
 
 ## Purpose
 

@@ -48,6 +48,7 @@ class ServicesWidget extends SchemaWidget
             'tasks' => __('Tasks'),
             'notes' => __('Notes'),
             'sharing' => __('Sharing'),
+            'calendar_links' => __('Calendar links'),
             'files' => __('Files'),
             'push' => __('WebDAV-Push'),
         ] as $key => $label) {

@@ -35,6 +35,7 @@ use App\Portal\Cards\UpcomingEventsCard;
 use App\Services\AppPasswordService;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\FileStorage;
+use App\Services\Portal\CalendarLinks;
 use App\Services\Portal\ContactFields;
 use App\Services\Portal\ContactStore;
 use App\Services\Portal\FileStore;
@@ -494,7 +495,7 @@ class LocalizationTest extends TestCase
 
         $this->actingAs($root);
 
-        foreach (['/', '/calendar', '/tasks', '/notes', '/contacts', '/account', '/app-passwords', '/admin', '/admin/users', '/admin/users/create', '/admin/users/'.$ada->getKey().'/edit', '/admin/settings', '/admin/configuration', '/admin/diagnostics', '/admin/scheduled-tasks'] as $page) {
+        foreach (['/', '/calendar', '/tasks', '/notes', '/contacts', '/account', '/app-passwords', '/admin', '/admin/users', '/admin/users/create', '/admin/users/'.$ada->getKey().'/edit', '/admin/settings', '/admin/configuration', '/admin/diagnostics', '/admin/scheduled-tasks', '/admin/backups', '/calendar/trash', '/tasks/trash', '/notes/trash', '/contacts/trash'] as $page) {
             $leaks[$page] = $this->untranslated($this->get($page)->assertOk()->getContent());
         }
 
@@ -556,6 +557,12 @@ class LocalizationTest extends TestCase
         $leaks['contacts duplicates: merge'] = $this->untranslated(Livewire::test(PortalContactsDuplicates::class)->mountAction(TestAction::make('merge')->table($group))->getMountedActionModalHtml());
 
         $leaks['calendar: importCollection'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importCollection', ['type' => 'calendar', 'id' => $rootCalendar])->getMountedActionModalHtml());
+        config(['nexusdav.features.calendar_links' => true]);
+        $leaks['calendar: calendarLink'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('calendarLink', ['calendar' => $rootCalendar])->getMountedActionModalHtml());
+        $link = app(CalendarLinks::class)->create($root, $rootCalendar);
+        $url = (string) app(CalendarLinks::class)->url($link);
+        array_push($this->sampleData, $url, CalendarLinks::webcal($url));
+        $leaks['calendar: calendarLink with a link'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('calendarLink', ['calendar' => $rootCalendar])->getMountedActionModalHtml());
         $leaks['calendar: importResult'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importResult', ['name' => 'Pixel', 'result' => ['added' => 1, 'replaced' => 1, 'skipped' => 1, 'notHeld' => 1, 'refusedCount' => 2, 'refused' => [['position' => 3, 'label' => null, 'reason' => __('The item has no UID.')]]]])->getMountedActionModalHtml());
 
         foreach (['newCalendar' => [], 'addHolidayCalendar' => [], 'addBirthdayCalendar' => [], 'editCalendar' => ['calendar' => $rootCalendar], 'deleteCalendar' => ['calendar' => $rootCalendar], 'shareCollection' => ['type' => 'calendar', 'id' => $rootCalendar]] as $action => $arguments) {
@@ -644,7 +651,7 @@ class LocalizationTest extends TestCase
         $allowed = [
             '/[\w.+-]+@example\.com/u',
             ...array_map(fn (string $value): string => '/'.preg_quote($value, '/').'/u', $this->sampleData),
-            '/\b(NexusDAV|CalDAV|CardDAV|WebDAV|DAV|URI|HTTPS|SQLite|PostgreSQL|VTODO|VJOURNAL|UTC|dev)\b/u',
+            '/\b(NexusDAV|CalDAV|CardDAV|WebDAV|DAV|URI|HTTPS|SQLite|PostgreSQL|VTODO|VJOURNAL|UTC|2FA|dev)\b/u',
             '/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/u',
             '/\b(PROPFIND|REPORT|GET|PUT|DELETE|Tab|Escape)\b/u',
             '/\b(Root|root|Ada|ada|Pixel|Calendar|Contacts|principals|default|English|Pseudo|Debug|Info|Notice|Warning|Error|Critical|Alert|Emergency)\b/u',
@@ -655,6 +662,8 @@ class LocalizationTest extends TestCase
             '/\b(Russian)\b/u',
             '/\b(January|February|March|April|June|July|August|September|October|November|December|Mo|Tu|We|Th|Fr|Sa|Su|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/u',
             '/\b[0-9a-f]{8,}(-[0-9a-f]+)*\b/u',
+            // Number::fileSize() units are the same in every language.
+            '/\b\d[\d.,]*\s(B|KB|MB|GB|TB|PB)\b/u',
         ];
         $leaks = [];
 

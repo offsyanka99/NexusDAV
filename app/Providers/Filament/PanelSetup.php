@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Auth\TwoFactorAuthentication;
 use App\Http\Middleware\AuthenticateAdmin;
 use App\Http\Middleware\PanelIdleTimeout;
 use App\Http\Middleware\SecurityHeaders;
@@ -31,8 +32,9 @@ use Livewire\Livewire;
 
 /**
  * What the admin panel and the user portal share: the colors, the
- * middleware stack with the per-panel idle lifetime, the language action of
- * the user menu, the session timeout script and the notification duration.
+ * middleware stack with the per-panel idle lifetime, two-factor sign-in, the
+ * language action of the user menu, the session timeout script and the
+ * notification duration.
  */
 final class PanelSetup
 {
@@ -69,6 +71,10 @@ final class PanelSetup
             ])
             // Livewire compares persistent middleware without parameters.
             ->persistentMiddleware([PanelIdleTimeout::class])
+            // Optional per user (PR 107): the current step and one on either side.
+            ->multiFactorAuthentication([
+                TwoFactorAuthentication::make()->recoverable()->codeWindow(1),
+            ])
             // The admin panel shows Access denied to a signed-in user who is not an admin.
             ->authMiddleware([
                 $id === 'admin' ? AuthenticateAdmin::class : Authenticate::class,

@@ -10,7 +10,7 @@ A task is a CalDAV `VTODO`. Tasks are not a separate server and not a separate p
 
 **Version 2.** Import and export of `.ics` files includes tasks. The user portal can manage that person's own tasks (built: PR 56): a list of the tasks of every calendar that holds them, with subtasks, filters and overdue marks; create, edit, complete, reopen and delete; and an **Overdue tasks** card on the Dashboard. Recurring tasks are edited and deleted for one occurrence, the following ones or all (PR 78), and completed in a client. Search across apps in this version covers events and contacts; the portal's Tasks page has its own search over its tasks.
 
-**Version 2.x.** No task-specific mail. A reminder email belongs to a calendar event alarm, described in [Calendar](calendar.md). Trash and restore of a deleted task is added.
+**Version 2.x.** No task-specific mail. A reminder email belongs to a calendar event alarm, described in [Calendar](calendar.md). Trash and restore of a deleted task is added (built: PR 87): a task deleted from a client or the portal waits in the owner's **Trash** (`/tasks/trash`) for **Keep deleted items for** days. Deleting a task with subtasks puts each of them in the Trash.
 
 ## Who does what
 

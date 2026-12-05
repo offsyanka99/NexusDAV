@@ -1,12 +1,15 @@
 <?php
 
+use App\Http\Controllers\CalendarFeedController;
 use App\Http\Controllers\DavController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\MetricsController;
 use App\Http\Middleware\RefuseWhileResetting;
 use App\Http\Middleware\RequestLog;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\TrustProxies;
 use App\Http\Middleware\ValidatePostSize;
+use App\Support\SecretFiles;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -37,17 +40,21 @@ if ((! is_string($appKey) || $appKey === '') && is_file('/data/app.key') && is_r
     }
 }
 
-return Application::configure(basePath: dirname(__DIR__))
+$app = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function (): void {
             Route::get('/health', HealthController::class);
+            Route::get('/metrics', MetricsController::class);
 
             // Route::any only matches the standard verbs, so PROPFIND and the rest would never hit the controller.
             $davMethods = ['OPTIONS', 'GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PROPFIND', 'PROPPATCH', 'REPORT', 'MKCOL', 'MKCALENDAR', 'COPY', 'MOVE', 'LOCK', 'UNLOCK'];
             Route::match($davMethods, '/dav/{path?}', DavController::class)->where('path', '.*');
+
+            // A read-only calendar link: no session, no sign-in; the token is the secret.
+            Route::get('/ical/{token}.ics', CalendarFeedController::class)->where('token', '[A-Za-z0-9]{32,128}');
 
             // Built from APP_URL, so a forged X-Forwarded-Host cannot choose the target.
             $redirectToDav = function (): RedirectResponse {
@@ -81,3 +88,21 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
     })->create();
+
+// Docker secrets: NAME_FILE fills NAME after .env is read and before the configuration is.
+$app->afterLoadingEnvironment(static function (Application $app): void {
+    try {
+        SecretFiles::load();
+    } catch (RuntimeException $exception) {
+        if (! $app->runningInConsole()) {
+            throw $exception;
+        }
+
+        // The logger and the exception handler need the configuration, which is not loaded yet.
+        fwrite(STDERR, $exception->getMessage().PHP_EOL);
+
+        exit(1);
+    }
+});
+
+return $app;

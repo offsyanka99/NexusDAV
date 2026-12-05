@@ -265,6 +265,7 @@ final class AddressBookBackend extends SabreAddressBookBackend
 
     public function deleteCard($addressBookId, $cardUri)
     {
+        app(ItemTrash::class)->card((int) $addressBookId, (string) $cardUri);
         $deleted = parent::deleteCard($addressBookId, $cardUri);
 
         app(ItemIndexer::class)->forgetCard((int) $addressBookId, (string) $cardUri);

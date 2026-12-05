@@ -3,6 +3,7 @@
 namespace App\Services\Portal;
 
 use App\Models\User;
+use App\Services\Dav\ItemTrash;
 use App\Services\Portal\Exceptions\AlreadyExists;
 use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
@@ -127,18 +128,19 @@ abstract class ItemStore
 
     /**
      * Deletes the object, if it still has the ETag the caller read. A task
-     * or note can be deleted while its switch is off, as on DAV.
+     * or note can be deleted while its switch is off, as on DAV. A copy
+     * goes to the owner's trash (PR 87).
      */
     public function delete(User $user, int $collectionId, string $uri, string $etag): void
     {
-        $this->pipeline->write($user, $this->type(), $collectionId, function (CollectionRef $ref) use ($uri, $etag): void {
+        $this->pipeline->write($user, $this->type(), $collectionId, function (CollectionRef $ref) use ($user, $uri, $etag): void {
             $current = $this->current($ref, $uri) ?? throw new NotFound;
 
             if ($current['etag'] !== $etag) {
                 throw new ChangedElsewhere;
             }
 
-            $this->backendDelete($ref, $uri);
+            app(ItemTrash::class)->keeping($user, fn () => $this->backendDelete($ref, $uri));
         });
     }
 
@@ -147,13 +149,13 @@ abstract class ItemStore
      * one transaction, one push per topic. If any object is missing, has
      * changed since it was read (ETag), is locked or refused, nothing is
      * deleted and that object's refusal is thrown. Objects are deleted in the
-     * order given.
+     * order given, each with a copy in the owner's trash.
      *
      * @param  list<array{uri: string, etag: string}>  $items
      */
     public function deleteMany(User $user, int $collectionId, array $items): void
     {
-        $this->pipeline->write($user, $this->type(), $collectionId, function (CollectionRef $ref) use ($items): void {
+        $this->pipeline->write($user, $this->type(), $collectionId, function (CollectionRef $ref) use ($user, $items): void {
             $seen = [];
 
             foreach ($items as $item) {
@@ -168,7 +170,7 @@ abstract class ItemStore
                     throw new ChangedElsewhere;
                 }
 
-                $this->backendDelete($ref, $item['uri']);
+                app(ItemTrash::class)->keeping($user, fn () => $this->backendDelete($ref, $item['uri']));
             }
         });
     }

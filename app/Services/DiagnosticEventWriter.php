@@ -39,6 +39,9 @@ final class DiagnosticEventWriter
         } elseif ($branch === 'panel') {
             $username = $user->username;
             $reason = $portal && ! $user->is_active ? 'user disabled' : 'panel refused';
+        } elseif ($branch === 'code') {
+            $username = $user->username;
+            $reason = 'bad code';
         } elseif ($portal && ! $user->hasPassword()) {
             $username = $user->username;
             $reason = 'no password';
@@ -146,6 +149,37 @@ final class DiagnosticEventWriter
         if ($inserted === 0) {
             DiagnosticEvent::query()->where($key)->increment('repeat_count', $count);
         }
+    }
+
+    /**
+     * An admin changed another user's account from the panel: one row per
+     * change, never collapsed, and one log line.
+     */
+    public function recordAccountChange(string $admin, string $username, string $reason): void
+    {
+        $requestId = RequestLog::id();
+
+        DiagnosticEvent::query()->insertOrIgnore([
+            'source' => DiagnosticEvent::SOURCE_ADMIN,
+            'kind' => DiagnosticEvent::KIND_ACCOUNT_CHANGE,
+            'ip' => $this->clip($this->throttle->clientIp(), 45),
+            'username' => $this->clip($username, 255),
+            'actor' => $this->clip($admin, 255),
+            'path' => '',
+            'reason' => $this->clip($reason, 64),
+            'bucket' => now()->getTimestamp(),
+            'request_id' => $requestId === null ? null : $this->clip($requestId, 64),
+            'method' => '',
+            'status' => 0,
+            'repeat_count' => 1,
+            'occurred_at' => now(),
+        ]);
+
+        Log::warning('Account changed by an admin', [
+            'admin' => $admin,
+            'username' => $username,
+            'reason' => $reason,
+        ]);
     }
 
     /**

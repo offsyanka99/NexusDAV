@@ -397,6 +397,7 @@ class CalendarBackend extends SabreCalendarBackend
     {
         $id = self::calendarIdOf($calendarId);
         $before = $this->stored($id, (string) $objectUri);
+        app(ItemTrash::class)->calendarObject($id, (string) $objectUri);
         parent::deleteCalendarObject($calendarId, $objectUri);
 
         app(ItemIndexer::class)->forgetCalendarObject($id, (string) $objectUri);

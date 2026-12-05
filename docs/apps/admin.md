@@ -36,6 +36,8 @@ The Settings page holds system-level controls for services and related options. 
 
 **Version 2.x.**
 - Enable or disable Managed Attachments.
+- **Calendar links** (Services, `NEXUSDAV_CALENDAR_LINKS`, off; built): lets owners publish a calendar at a secret read-only `/ical/` address. Off answers 404 on every link and keeps them.
+- **Keep deleted items for** also covers deleted events, tasks, notes and contacts (PR 87).
 
 ### Configuration
 
@@ -54,7 +56,7 @@ The Configuration page holds server-wide preferences. A UI draft is kept in [doc
 - **Settings backup** (1.6.0): export the settings of the Settings and Configuration pages as JSON, and import such a file after a preview of what changes. Values that come from the environment and secrets are not exported, and the file has no users, calendars or contacts (see the guide's [Backup, restore and upgrade](../guide.md#backup-restore-and-upgrade)).
 
 **Version 2.x.**
-- Backup and restore settings for configuration and data.
+- Backup and restore settings for configuration and data. Built: **Backups** section on Settings with **Backups to keep** (`NEXUSDAV_BACKUP_KEEP`, 7) and **Include files in backups** (`NEXUSDAV_BACKUP_FILES`, off); the schedule is the **Back up the server** task. A restore runs from the container shell (`nexusdav:restore-backup`), never from the panel.
 - Health check settings.
 - SMTP settings and the From address used for outbound email. Built (PR 95): section **Email** with **Outbound email**, SMTP server, port, encryption (STARTTLS, TLS or none), username, password (stored encrypted with `APP_KEY`, never shown again, not exported), From address and From name, each lockable by its `NEXUSDAV_*` variable, and **Send a test message** to the signed-in admin, which reports could not connect, sign-in refused or address refused without the host or the server's answer. **Sign-in notices** and **Lockout notices** (PR 96, `NEXUSDAV_MAIL_LOGIN` and `NEXUSDAV_MAIL_LOCKOUT`, both off) are in the same section.
 
@@ -66,7 +68,7 @@ The Users page lists all accounts. An administrator can search the list by usern
 
 **Storage quota (GB)** on the user form limits the user's files (Version 2.x, built). Decimals are allowed (1.5); empty means no limit. Calendars and contacts do not count. A write that would go over it is refused; deleting and moving always work.
 
-Selecting a user shows their basic information together with the calendars and address books that belong to them. **Portal sign-in** says whether the user can sign in to the user portal: possible, no password, user disabled, or the portal is off. The password help says that the password signs in to the user portal (and admins to the admin panel), never to DAV. From there the administrator can create a new calendar or address book for that user.
+Selecting a user shows their basic information together with the calendars and address books that belong to them. **Files storage** shows the Users table's storage text with the quota; **Calendar data** and **Contact data** show the bytes of the calendars and address books the user owns (PR 89; a share counts for its owner only, refreshed every minute). **Portal sign-in** says whether the user can sign in to the user portal: possible, no password, user disabled, or the portal is off. The password help says that the password signs in to the user portal (and admins to the admin panel), never to DAV. From there the administrator can create a new calendar or address book for that user.
 
 Creating a calendar includes choosing a URI, display name, description, a color, and whether the collection holds tasks (VTODO) or notes (VJOURNAL). The color is Filament's color picker: the swatch opens a hue and saturation panel, the field still shows the hex code, and the stored value is `#RRGGBB` (default `#1A73E8`). Creating an address book includes a URI, display name and description.
 
@@ -88,12 +90,12 @@ The Diagnostics page shows operational status and recent problems. Its heading g
 - The queue worker: running or not, its last heartbeat and the jobs waiting, with a warning while push is on and the worker is not running. Released in 0.5.0
 
 **Version 2.x**
-- Collections without recent sync (no requests for a configurable period, for example 30 days)
-- Quotas and usage per user (size of calendars and contacts; the file quota and file usage are built)
+- Collections without recent sync. Built in 2.2.0 (PR 109) as **Not synced**: calendars and address books no client has opened in 7, 30, 90 or 365 days (30 by default), with the owner, the type and the last access or **Never**
+- Quotas and usage per user (size of calendars and contacts on the user's page, PR 89; the file quota and file usage are built)
 - Extended health check (database, disk, queue, SMTP, WebDAV-Push worker). Database, disk and queue are built: a **Health** card on Diagnostics and the same three entries in the Dashboard's **Server status** (disk OK below twice **Keep this much free space** is Low; queue Running or Not running, with the waiting and failed job counts). **Needs attention** lists low free space (also with Files off) and failed jobs. The queue worker card adds the failed job count. SMTP is built as the Dashboard's **Email** entry (Off, OK with when the last mail went out, or Unavailable after a failed **Check**). `GET /health` stays the database only
 - Mail queue: built. A **Mail** section lists the mail waiting, waiting to try again, failed and not sent while email was off, by type and recipient domain, with **Retry** and **Delete** on a failed one. **Needs attention** counts failed mail
 - User log filter (filter server logs by username or principal)
-- Backups (last successful backup, size, errors)
+- Backups (last successful backup, size, errors). Built as the **Backups** page (after Scheduled tasks): the archives with time and size, **Download** and **Delete**, the last and next run, and **Back up now**. A failed run is listed under **Needs attention** like any scheduled task
 
 ### Scheduled tasks (Version 2)
 
@@ -105,7 +107,7 @@ The **Scheduled tasks** page lists the server's maintenance tasks: each one's sc
 
 - Sign in, and reset a lost admin password from the container shell. The reset is logged. It signs out existing sessions and can revoke app passwords. It does not send email.
 - Create and disable users. Passwords are stored with Argon2id.
-- Create an app password for a user, one per device. The main password is not accepted on the DAV endpoint.
+- Create an app password for a user, one per device, for calendars, contacts, files or a mix of them (built in 2.2.0, PR 110). The main password is not accepted on the DAV endpoint.
 - Rate limiting and brute-force protection on the login form and on DAV Basic authentication.
 - A simple Diagnostics page: recent failed logins, latest DAV errors and an overview of app passwords. Failed logins and DAV errors are kept for a limited time and then pruned.
 - Create collections: calendars and address books, including collections that hold [tasks](tasks.md) or [notes](notes.md).
@@ -130,8 +132,8 @@ The **Scheduled tasks** page lists the server's maintenance tasks: each one's sc
 
 - Outbound email settings for the external SMTP server: invitations to people without an account, reminders, share notices, account notices, and reports. Login notifications and account-lockout emails can each be switched off. The panel does not read incoming mail.
 - A password reset can also email a link, once SMTP is configured. The shell command from Version 1 still works without mail. Built (PR 96): **Forgot password?** on both sign-in pages, and **Email a sign-in link** when a user is created without a password (see the guide's [Email](../guide.md#email)).
-- Storage statistics, an audit log of logins and admin actions, and fuller health checks. (The file quota per user is built.)
-- Optional two-factor authentication for the panel.
+- Storage statistics, an audit log of logins and admin actions, and fuller health checks. (The file quota per user is built. Calendar and contact bytes are built: PR 89, on the Dashboard's Calendars and Contacts cards and the user's page.)
+- Optional two-factor authentication for the panel. Built in 2.2.0 (PR 107): each user turns it on for the panel and the portal (**Two-factor sign-in** in the user menu); an admin can turn it off for another user from the user's page, recorded on Diagnostics under **Account changes** (see the guide's [Two-factor sign-in](../guide.md#two-factor-sign-in)).
 - A layout optimised for mobile. Filament's layout is already responsive, and its light, dark and system theme switcher is already on.
 
 ## Who does what

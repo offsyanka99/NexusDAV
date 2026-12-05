@@ -5,6 +5,7 @@ namespace App\Filament\Portal;
 use App\Models\User;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
+use App\Services\DavUsage;
 use App\Services\FileQuota;
 use App\Services\FileUsage;
 use App\Services\Portal\ChunkedUploads;
@@ -16,6 +17,7 @@ use App\Services\Portal\FilePreview;
 use App\Services\Portal\FileStore;
 use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
+use App\Services\SettingsService;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -666,6 +668,29 @@ class Files extends PortalPage implements HasTable
     }
 
     /**
+     * The user's calendar and contact bytes for the Storage box and card, for
+     * the services that are on.
+     *
+     * @return list<array{label: string, size: string}>
+     */
+    public static function davUsage(User $user): array
+    {
+        $settings = app(SettingsService::class);
+        $bytes = app(DavUsage::class)->forUser($user);
+        $lines = [];
+
+        if ((bool) $settings->get('caldav')) {
+            $lines[] = ['label' => __('Calendar data'), 'size' => Number::fileSize($bytes['calendars'], 0, 1)];
+        }
+
+        if ((bool) $settings->get('carddav')) {
+            $lines[] = ['label' => __('Contact data'), 'size' => Number::fileSize($bytes['contacts'], 0, 1)];
+        }
+
+        return $lines;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     protected function getViewData(): array
@@ -688,6 +713,7 @@ class Files extends PortalPage implements HasTable
             'storage' => $storage,
             'trash' => self::trashText(app(FileStore::class)->trashSize($this->user())),
             'trashUrl' => FilesTrash::getUrl(),
+            'davUsage' => self::davUsage($this->user()),
             'quota' => $storage === null ? null : self::quota($this->user(), $storage),
             'storageCounting' => app(FileUsage::class)->isCountingUser($this->user()),
             'uploader' => [

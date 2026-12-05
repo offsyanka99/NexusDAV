@@ -1,6 +1,6 @@
 # Admin panel — Settings page (UI draft)
 
-This is a design note. The high-level description lives in [admin.md](../apps/admin.md#settings). The Version 1 page was built in PR 6 of the [implementation plan](../plans/implementation-plan-v1.md); the environment variables and defaults are listed in [Settings in the admin panel](../guide.md#settings-in-the-admin-panel).
+This is a design note. The high-level description lives in [admin.md](../apps/admin.md#settings). The Version 1 page was built in PR 6 of the implementation plan; the environment variables and defaults are listed in [Settings in the admin panel](../guide.md#settings-in-the-admin-panel).
 
 ## Purpose
 
@@ -42,7 +42,7 @@ File storage is on the data volume, so it has no path setting. Per-user quotas, 
 
 ## Version 2
 
-- **User portal** section (PR 48 of the [Version 2 plan](../plans/implementation-plan-v2.md)):
+- **User portal** section (PR 48 of the Version 2 plan):
   - User portal (`NEXUSDAV_PORTAL`, default on since 2.0.0; off before). Help: "Lets every active user with a password sign in at the server's address to manage their own calendars, contacts, tasks, notes and files. Off: the address opens the admin panel."
   - Portal log level (`NEXUSDAV_PORTAL_LOG_LEVEL`, default `info`), shown while the portal is on: the least severe portal line that is logged (sign-ins, sessions ended by inactivity, later changes and imports). Lines name the user, never what they entered
 - Enable or disable on-server Scheduling
@@ -50,6 +50,12 @@ File storage is on the data volume, so it has no path setting. Per-user quotas, 
 ## Version 2.x
 
 - Enable or disable Managed Attachments
+- **Calendar links** in Services, after Sharing (`NEXUSDAV_CALENDAR_LINKS`, default off). Lets an owner publish a calendar at a secret read-only `/ical/<token>.ics` address. Off: every link answers 404 and is kept.
+- **Keep deleted items for** also keeps deleted events, tasks, notes and contacts (PR 87); its help names them.
+- **Backups** section, last on the page:
+  - Backups to keep (`NEXUSDAV_BACKUP_KEEP`, default `7`, 1 to 365): the newest archives kept in the backups folder after each run.
+  - Include files in backups (`NEXUSDAV_BACKUP_FILES`, default off): the archive also holds `/data/files`. The help says to copy the volume instead for a large library.
+  The schedule is the **Back up the server** task on Scheduled tasks; the folder is `NEXUSDAV_BACKUP_PATH` (`/data/backups` in the image) and not a panel setting.
 
 ## Notes
 

@@ -8,6 +8,7 @@
     @if ($quota !== null)
         <div class="py-1">@include('filament.portal.storage-quota', ['quota' => $quota])</div>
     @endif
+    {!! $davUsage !!}
     <div class="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
         <span>{{ $counted }}</span>
         <button type="button" wire:click="refreshStorage" wire:loading.attr="disabled" class="font-medium text-primary-600 hover:underline dark:text-primary-400">{{ __('Refresh') }}</button>

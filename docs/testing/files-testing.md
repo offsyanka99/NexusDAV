@@ -1,6 +1,6 @@
 # Files testing (M4)
 
-Hand checks for Files, the WebDAV file storage at `/dav/files/<username>/` ([M4 in the plan](../plans/implementation-plan-v1x.md#m4--files-effort-high)). Each M4 PR adds its steps here: PR 28 (the file home and the basic methods), PR 29 (copy, move, locks), and PR 30 and PR 31 (the upload limit, large uploads, a full disk, and the panel). The release PR 32 runs all of them with GNOME Files, rclone and DAVx5 (step F22) over HTTPS on both databases, plus two regression steps, and the results go in the guide's [client compatibility](../guide.md#client-compatibility) table, as for the [client checklist](client-checklist.md).
+Hand checks for Files, the WebDAV file storage at `/dav/files/<username>/` (M4 in the plan). Each M4 PR adds its steps here: PR 28 (the file home and the basic methods), PR 29 (copy, move, locks), and PR 30 and PR 31 (the upload limit, large uploads, a full disk, and the panel). The release PR 32 runs all of them with GNOME Files, rclone and DAVx5 (step F22) over HTTPS on both databases, plus two regression steps, and the results go in the guide's [client compatibility](../guide.md#client-compatibility) table, as for the [client checklist](client-checklist.md).
 
 ## Setup
 

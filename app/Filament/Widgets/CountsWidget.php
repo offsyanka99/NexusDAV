@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Pages\Diagnostics;
 use App\Filament\Resources\Users\UserResource;
+use App\Services\DavUsage;
 use App\Services\ServerCounts;
 use App\Services\SettingsService;
 use Filament\Widgets\StatsOverviewWidget;
@@ -50,6 +51,7 @@ class CountsWidget extends StatsOverviewWidget
     {
         $settings = app(SettingsService::class);
         $counts = app(ServerCounts::class)->all();
+        $bytes = app(DavUsage::class)->total();
         $caldav = (bool) $settings->get('caldav');
         $carddav = (bool) $settings->get('carddav');
         $tasks = (bool) $settings->get('tasks');
@@ -63,7 +65,9 @@ class CountsWidget extends StatsOverviewWidget
         ];
 
         if ($caldav) {
-            $stats[] = Stat::make(__('Calendars'), Number::format($counts['calendars']))->url($users);
+            $stats[] = Stat::make(__('Calendars'), Number::format($counts['calendars']))
+                ->description(__(':size of data', ['size' => Number::fileSize($bytes['calendars'], 0, 1)]))
+                ->url($users);
         }
 
         if ($carddav) {
@@ -85,7 +89,8 @@ class CountsWidget extends StatsOverviewWidget
         }
 
         if ($carddav) {
-            $stats[] = Stat::make(__('Contacts'), Number::format($counts['contacts']));
+            $stats[] = Stat::make(__('Contacts'), Number::format($counts['contacts']))
+                ->description(__(':size of data', ['size' => Number::fileSize($bytes['contacts'], 0, 1)]));
         }
 
         return $stats;

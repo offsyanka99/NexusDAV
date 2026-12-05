@@ -3,6 +3,7 @@
 namespace App\Portal\Apps;
 
 use App\Filament\Portal\Notes;
+use App\Filament\Portal\NotesTrash;
 use App\Portal\PortalApp;
 use Filament\Support\Icons\Heroicon;
 
@@ -35,6 +36,6 @@ final class NotesApp extends PortalApp
 
     public function pages(): array
     {
-        return [Notes::class];
+        return [Notes::class, NotesTrash::class];
     }
 }

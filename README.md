@@ -2,19 +2,13 @@
 
 ![NexusDAV logo](docs/images/NexusDAV_new_logo.jpg)
 
-**Self-hosted CalDAV / CardDAV / WebDAV server** with a dedicated admin panel and user portal.
-
-Built on top of the [sabre/dav](https://sabre.io/) PHP library.
+**Self-hosted CalDAV / CardDAV / WebDAV server** with an admin panel and a web portal for every user. Calendars, contacts, tasks, notes and files in one container, built on [sabre/dav](https://sabre.io/), Laravel and Filament.
 
 **How is it different?** Unlike Radicale, Baïkal and standalone sabre/dav, NexusDAV comes with a full admin panel built on Filament and a user portal for every user; unlike Nextcloud, it stays focused on calendars, contacts, tasks, notes and files instead of being a full groupware suite.
 
 ## Status
 
-The current release is **2.1.2**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`.
-
-The admin panel, in English and Russian, creates users and their calendars and address books, and holds the server settings. The user portal is on at the server's address: each person signs in with their account password and works with their own calendars, contacts, tasks, notes, and files, and can share a calendar or an address book with someone else on this server. A client uses an app password and finds its collections from `/dav/`.
-
-NexusDAV is for a homelab or a small team that wants those collections in one place.
+The current release is **2.2.0**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
@@ -24,11 +18,51 @@ A few limits matter before you install:
 - Notes show up in few clients. The one the project uses is DAVx⁵ with jtx Board.
 - DAVx⁵, Thunderbird, and Apple Calendar and Contacts have been used with it. The client table is in the [guide](docs/guide.md#client-compatibility).
 
-Setup, backup, and the roadmap are in the [guide](docs/guide.md).
+## Features
+
+### DAV server
+
+- **CalDAV** for events, tasks (`VTODO`) and notes (`VJOURNAL`); **CardDAV** for contacts; **WebDAV** file storage.
+- Sync tokens, recurring events with exceptions, and discovery through `/.well-known/caldav` and `/.well-known/carddav`.
+- **Sharing** of calendars and address books with other users, read-only or read-write.
+- **WebDAV-Push**: a client is told when a collection changes, so it syncs without polling.
+- **App passwords**, one per device, optionally limited to calendars, contacts or files. The account password is not accepted on `/dav`.
+- **Read-only calendar links**: an owner publishes a calendar as an `.ics` subscription at a secret address, with no account needed.
+
+### User portal
+
+Each person signs in at the server's address, in English or Russian, and works with their own data:
+
+- **Calendar** with Day, Week, Workweek and Month views, repeating events (this occurrence, the following ones, or all), drag and drop, a color per event, holiday calendars, birthday calendars built from contacts, and `.ics` import and export.
+- **Contacts** with photos, groups and categories, search, duplicate detection and merge, and `.vcf` import and export.
+- **Tasks** with subtasks, filters and overdue marks, and **Notes** with a markdown toolbar.
+- **Files** with resumable upload, folders, move, copy, zip download, a quota, and a read-only view of images, PDFs, video and text files.
+- **Trash** for files, events, tasks, notes and contacts, with restore.
+- Sharing, app passwords, two-factor sign-in with an authenticator app, and search across events and contacts.
+
+### Admin panel
+
+- Users, their calendars and address books, shares, and server settings (each setting also has an environment variable).
+- A **Dashboard** with counts and health checks (database, disk, queue, email), and **Diagnostics** with push subscriptions, app passwords, account changes and **Not synced**, the collections no client has opened lately.
+- **Automatic backups** every night, with download and **Back up now**; restore from the container shell. Export and import of settings, and a factory reset.
+- **Scheduled tasks** with a history, run by the queue worker.
+- **Outbound email** through your SMTP account: invitations, reminders, share notices, account notices and reports.
+- English and Russian.
+
+### Security and operations
+
+- Every query is scoped to the owner or an explicit share; another user's path answers 404, never 403.
+- Optional two-factor sign-in; app-password clients are not affected.
+- A login throttle, and no passwords, secrets or request bodies in the logs.
+- Secrets from files (`*_FILE`) for Docker secrets, `GET /health` for container health, and a request log with an ID on every line.
+- **Prometheus metrics** at `GET /metrics`, off until a token is set.
+- Runs as a Docker container (PostgreSQL or SQLite) or as a TrueNAS SCALE Custom App.
+
+Setup, configuration, backup and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.1.2`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.0`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -71,9 +105,10 @@ Lost the admin password? With email on, **Forgot password?** on the sign-in page
 ## Documentation
 
 - [Guide](docs/guide.md) — requirements, configuration, clients, backup, troubleshooting and roadmap
-- [Architecture](docs/architecture.md) — how Laravel, Filament and sabre/dav fit together (Version 1)
+- [Apps](docs/apps/README.md) — what Calendar, Contacts, Tasks, Notes, Files and the admin panel include
+- [Architecture](docs/architecture.md) — how Laravel, Filament and sabre/dav fit together
 - [Data model](docs/data-model.md) — tables and relationships
-- [DAV endpoints](docs/dav-endpoints.md) — sabre/dav paths used in Version 1
+- [DAV endpoints](docs/dav-endpoints.md) — sabre/dav paths and behavior
 
 ## Contributing
 

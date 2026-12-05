@@ -1,6 +1,6 @@
 # Address book sharing design
 
-Design note for the spike in [PR 20](../plans/implementation-plan-v1x.md#pr-20--spike-address-book-sharing-design-effort-medium). The decisions below keep address book sharing consistent with the calendar model (sabre's `calendarinstances`) and with principal isolation (Decision 5). sabre/dav 4.7.1 has calendar sharing and no address book sharing plugin. CardDAV stays on sabre's `addressbooks` table. Shares are a separate instance row, not a second ACL store.
+Design note for the spike in PR 20. The decisions below keep address book sharing consistent with the calendar model (sabre's `calendarinstances`) and with principal isolation (Decision 5). sabre/dav 4.7.1 has calendar sharing and no address book sharing plugin. CardDAV stays on sabre's `addressbooks` table. Shares are a separate instance row, not a second ACL store.
 
 ## In short
 

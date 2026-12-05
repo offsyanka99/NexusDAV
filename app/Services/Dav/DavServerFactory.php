@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Models\AppPassword;
 use App\Services\Dav\Push\PushPlugin;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,7 @@ use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\Locks\Backend\PDO as LockBackend;
 use Sabre\DAV\Locks\Plugin as LockPlugin;
 use Sabre\DAV\PropertyStorage\Plugin as PropertyPlugin;
+use Sabre\DAV\PropFind;
 use Sabre\DAV\Server;
 use Sabre\DAV\Sync\Plugin as SyncPlugin;
 use Sabre\DAVACL\Plugin as AclPlugin;
@@ -31,6 +33,16 @@ use function Sabre\HTTP\decodePath;
  */
 final class DavServerFactory
 {
+    /**
+     * The app password scope each root needs. Any scope opens the server
+     * root, principals and push.
+     */
+    private const SCOPE_ROOTS = [
+        'calendars' => AppPassword::SCOPE_CALENDARS,
+        'addressbooks' => AppPassword::SCOPE_CONTACTS,
+        'files' => AppPassword::SCOPE_FILES,
+    ];
+
     public function __construct(private DavAuthBackend $auth) {}
 
     public function make(): Server
@@ -122,10 +134,18 @@ final class DavServerFactory
         // and plugin are not loaded, and the stored data is kept.
         $server->on('beforeMethod:*', function (RequestInterface $request) use ($server, $files): void {
             $this->refuseDisabledService($request);
+            $this->refuseOutsideScopes($server, $request);
             $this->refuseOtherHomes($server, $request);
             $this->refuseCopyAcrossFiles($server, $request);
             $this->limitUpload($files, $request);
         });
+
+        // A root the app password cannot open is left out of a listing (before
+        // the ACL plugin, 20), and so is the home set it cannot use.
+        $server->on('propFind', fn (PropFind $propFind): bool => $this->inScope($propFind->getPath()), 15);
+        $server->on('propFind', function (PropFind $propFind): void {
+            $this->omitHomesOutsideScopes($propFind);
+        }, 200);
 
         // Shares are created in the admin panel. sabre's sharing plugins are
         // not loaded; a client share or invite-reply is still refused.
@@ -180,6 +200,67 @@ final class DavServerFactory
 
         if ($root === 'files' && ! $this->enabled('files')) {
             throw new Forbidden('Files is turned off on this server.');
+        }
+    }
+
+    /**
+     * The answer depends only on the first path segment, so it says nothing
+     * about another user's home.
+     */
+    private function refuseOutsideScopes(Server $server, RequestInterface $request): void
+    {
+        $this->refuseOutsideScope($request->getPath());
+
+        $destination = $request->getHeader('Destination');
+
+        if (! in_array(strtoupper($request->getMethod()), ['COPY', 'MOVE'], true) || ! is_string($destination) || $destination === '') {
+            return;
+        }
+
+        try {
+            $target = $server->calculateUri($destination);
+        } catch (DavException) {
+            return;
+        }
+
+        $this->refuseOutsideScope($target);
+    }
+
+    private function refuseOutsideScope(string $path): void
+    {
+        if ($this->inScope($path)) {
+            return;
+        }
+
+        throw new Forbidden(match (explode('/', trim($path, '/'), 2)[0]) {
+            'calendars' => 'This app password cannot access calendars.',
+            'addressbooks' => 'This app password cannot access contacts.',
+            default => 'This app password cannot access files.',
+        });
+    }
+
+    private function inScope(string $path): bool
+    {
+        $scopes = $this->auth->scopes();
+        $scope = self::SCOPE_ROOTS[explode('/', trim($path, '/'), 2)[0]] ?? null;
+
+        return $scopes === null || $scope === null || in_array($scope, $scopes, true);
+    }
+
+    private function omitHomesOutsideScopes(PropFind $propFind): void
+    {
+        $scopes = $this->auth->scopes();
+
+        if ($scopes === null) {
+            return;
+        }
+
+        if (! in_array(AppPassword::SCOPE_CALENDARS, $scopes, true)) {
+            $propFind->set('{'.CalDavPlugin::NS_CALDAV.'}calendar-home-set', null, 404);
+        }
+
+        if (! in_array(AppPassword::SCOPE_CONTACTS, $scopes, true)) {
+            $propFind->set('{'.CardDavPlugin::NS_CARDDAV.'}addressbook-home-set', null, 404);
         }
     }
 

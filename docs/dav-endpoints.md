@@ -62,6 +62,7 @@ Not in Version 1 (later):
 - Collection identifiers (`<calendar-id>`, `<addressbook-id>`) are URI tokens, not display names.
 - Another user's principal, homes and collections answer **404**, exactly like a username that does not exist, so a signed-in user cannot find out which usernames exist. A write into them fails the same way (404, or 409 when the parent is missing).
 - **Service switches** (admin panel Settings page): with CalDAV off, every path under `/dav/calendars/` answers 403 "CalDAV is turned off on this server.", and the principal no longer offers `calendar-home-set`. CardDAV off does the same for `/dav/addressbooks/`. With Tasks or Notes off, `supported-calendar-component-set` leaves out `VTODO` or `VJOURNAL`, so a PUT of that component is refused (403) while existing items stay readable and deletable.
+- **App password scopes:** an app password opens calendars, contacts and files, or only those chosen when it was created. A request under `/dav/calendars/`, `/dav/addressbooks/` or `/dav/files/` outside them answers **403** "This app password cannot access calendars." (or contacts, or files); a `COPY` or `MOVE` is checked on its `Destination` too. The answer depends only on that first path segment, so another user's path gets the same 403. `/dav/`, `/dav/principals/` and `/dav/push/` are open to every scope, and any other path under `/dav/` answers sabre's 404 for every password. The principal leaves out `calendar-home-set` without calendars and `addressbook-home-set` without contacts, and a `PROPFIND` of `/dav/` does not list a root the password cannot open. A switched-off service still answers with its own 403 first. A push registration is a `POST` to the collection, so it is refused the same way.
 - A new calendar gets a `calendar-timezone` for its owner's time zone, or the server time zone from Configuration when the owner has none.
 - Client values are checked against the column sizes on both databases: collection and resource names and UIDs at most 200 characters, display names at most 255, `calendar-color` at most 10, `calendar-order` a 32-bit integer, and dead property names at most 255. MKCALENDAR, MKCOL and PUT answer 400 when a value is too long. PROPPATCH answers 207 with 403 for that property and 424 for the others, and changes nothing.
 - A request body is limited to PHP's `post_max_size` (128 MB in the image), except a `PUT` into a file home, which has Maximum upload size instead. Over it the answer is **413**, also for a chunked body without `Content-Length`, and before the password is checked. Whether a `PUT` is a file upload is decided after dot segments are resolved: `/dav/files/../calendars/...` is a calendar write.
@@ -71,13 +72,14 @@ Not in Version 1 (later):
 
 ## Sync tokens
 
-A calendar or address book token is `http://sabre.io/ns/sync/<collection id>-<change number>`, and `getctag` has the same value. The id is the database id of the collection, which is never reused, so a collection that is deleted and created again with the same URI has a different token and ctag even when the change numbers match. Added in PR 14 of the [Version 1.x plan](plans/implementation-plan-v1x.md).
+A calendar or address book token is `http://sabre.io/ns/sync/<collection id>-<change number>`, and `getctag` has the same value. The id is the database id of the collection, which is never reused (a restore from a backup keeps new ids above the highest used before it), so a collection that is deleted and created again with the same URI has a different token and ctag even when the change numbers match. Added in PR 14 of the Version 1.x plan.
 
 `sync-collection` answers **403** with `DAV:valid-sync-token` when the token:
 
 - belongs to another collection, for example one deleted and created again with the same URI;
 - is ahead of the collection's current change number;
 - is older than the change history the collection still keeps (`NEXUSDAV_SYNC_HISTORY_DAYS`, default 90 days);
+- was issued before a restore from a backup: the restore moves every collection's change number 100,000 past the highest one before and after it and drops the history below, so a device that synced after the archive was made cannot be taken for one that is up to date;
 - is malformed, or has a prefix other than `http://sabre.io/ns/sync/`.
 
 The client then syncs the collection from the start (an empty `sync-token`), as RFC 6578 describes. A token issued by 0.1.3 or earlier is the bare change number. It is accepted while it is not ahead, and the reply carries a token in the new form.
@@ -99,7 +101,28 @@ An admin shares a calendar in the panel (see [sharing.md](design/sharing.md)). T
 
 ## Items moved in the user portal
 
-The portal moves an event, a task (with its subtasks) or a note to another calendar the user may write (PR 77 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)). A client sees what it would see if another client had moved it: a delete in the source calendar and a create in the target, with the same `UID`, in one transaction that holds both calendars' locks. Both sync tokens move and both calendars push. The item keeps its name unless the target already has it; then it gets a new one. A move is refused, and nothing changes, when either calendar is read-only or a holiday calendar, the target has an item with the same `UID` or does not take the kind of item, the item changed since it was opened, or a client holds a `LOCK` on the item or on either calendar.
+The portal moves an event, a task (with its subtasks) or a note to another calendar the user may write (PR 77 of the Version 2.x.x plan). A client sees what it would see if another client had moved it: a delete in the source calendar and a create in the target, with the same `UID`, in one transaction that holds both calendars' locks. Both sync tokens move and both calendars push. The item keeps its name unless the target already has it; then it gets a new one. A move is refused, and nothing changes, when either calendar is read-only or a holiday calendar, the target has an item with the same `UID` or does not take the kind of item, the item changed since it was opened, or a client holds a `LOCK` on the item or on either calendar.
+
+## Deleted items and the trash
+
+A `DELETE` of one event, task, note or contact (PR 87 of the Version 2.x.x plan) answers and syncs exactly as before: 204, the item is gone, the sync token moves, the change shows up as a removal in `sync-collection`, and push is sent. In the same transaction, before the item goes, a copy of it is written to `deleted_objects` for the owner of the calendar or address book, whoever sent the `DELETE` (the owner, a sharee with write access, or the portal). The owner can restore it from the portal's **Trash** until **Keep deleted items for** days pass. A restore is a new create through the backend: a new ETag, the same `UID`, under the old name unless it is taken, one push.
+
+No copy is kept for a `MOVE`, a `DELETE` of a whole calendar or address book (its trash rows go with it), or the server's own rewrites of holiday and birthday calendars. A read-only share and a holiday or birthday calendar still refuse a `DELETE` (403), so they leave nothing in the trash.
+
+## Calendar links (ICS subscriptions)
+
+`GET /ical/<token>.ics` (outside `/dav/`, no sign-in) returns the events of one calendar, read only, for a calendar app that subscribes to a URL. Its owner creates the link in the portal while **Calendar links** is on (Settings, off by default, `NEXUSDAV_CALENDAR_LINKS`). The token is 48 random characters.
+
+| Case | Answer |
+|---|---|
+| Link exists, owner active and still the owner, Calendar links on | **200** `text/calendar; charset=utf-8`, `Content-Disposition: inline; filename="calendar.ics"`, `ETag`, `Cache-Control: private, max-age=300`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` |
+| `If-None-Match` with the current `ETag` | **304** |
+| Unknown or replaced token, link turned off, Calendar links or CalDAV off, owner deactivated, calendar deleted | **404**, and the miss counts against the client address like a failed sign-in |
+| Too many misses from one address | **429** with `Retry-After` |
+
+- The body is one `VCALENDAR` with `NAME`, `X-WR-CALNAME`, `REFRESH-INTERVAL` and `X-PUBLISHED-TTL` of one hour, each `VTIMEZONE` once, and every `VEVENT` (with its overrides) as stored, without `VALARM`. Tasks and notes are left out. It is streamed, so a large calendar does not build in memory.
+- The `ETag` changes with the calendar's sync token, its name and the link, so a poll without a change gets 304.
+- The request log carries the path with the token replaced, never the token itself. Only the token's hash is used to look it up.
 
 ## Holiday calendars
 
@@ -112,7 +135,7 @@ A holiday calendar is a calendar in its owner's home whose events the server mak
 
 ## Birthday calendars
 
-A birthday calendar (PR 92 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)) is a calendar in its owner's home whose events the server makes from the birthdays (`BDAY`) of the contacts in the address books its owner chose (see [data-model.md](data-model.md#birthday_calendars)). It behaves like a holiday calendar:
+A birthday calendar (PR 92 of the Version 2.x.x plan) is a calendar in its owner's home whose events the server makes from the birthdays (`BDAY`) of the contacts in the address books its owner chose (see [data-model.md](data-model.md#birthday_calendars)). It behaves like a holiday calendar:
 
 - **Read only for every client, the owner too.** A `PUT` or `DELETE` of an event, a `PROPPATCH` of an event, a `MOVE` into or out of it and a `COPY` into it are **403**; `current-user-privilege-set` holds `read` and `write-properties` on the calendar and `read` on its events. It offers `VEVENT` only.
 - The owner can rename it, recolour it and delete it; it can be shared read only, and a read-and-write share is refused.
@@ -140,6 +163,7 @@ Ordinary WebDAV at `/dav/files/<username>/` (0.4.0). It is off until an admin sw
 | Request | Answer |
 |---|---|
 | Any request, Files off | **403** "Files is turned off on this server." The files are kept |
+| Any request with an app password without files | **403** "This app password cannot access files.", for any user's home |
 | Any request into another user's home | **404**, as for a username that does not exist. A new name there fails like a name under a missing user (404 or 409). This is decided right after sign-in, before lock tokens are checked |
 | `GET`, `HEAD` | The file; `Range` is supported (206, or 416 when the range is past the end). `ETag` and `Last-Modified` come from the file |
 | `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full, when the write would go over the user's storage quota (set on the user form; a smaller replace is allowed), or when the write would leave less free space than **Keep this much free space** (Settings → Files, 1024 MB by default; checked before the body is written when `Content-Length` gives its size, and again once it is written). A failed upload leaves nothing and keeps the old file |

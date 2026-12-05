@@ -35,9 +35,10 @@ final class RequestLog
     public const REASON_ATTRIBUTE = 'nexusdav.reason';
 
     /**
-     * Healthchecks run every 30 seconds. They get a line only when they fail.
+     * Healthchecks run every 30 seconds and Prometheus scrapes as often.
+     * They get a line only when they fail.
      */
-    private const QUIET_PATHS = ['/health', '/up'];
+    private const QUIET_PATHS = ['/health', '/up', '/metrics'];
 
     public function __construct(private AuthThrottle $throttle) {}
 
@@ -70,6 +71,11 @@ final class RequestLog
     {
         $path = substr($request->getPathInfo(), 0, 512);
 
+        // A calendar link's token is its password.
+        if (str_starts_with($path, '/ical/')) {
+            $path = '/ical/(…)';
+        }
+
         if ($status < 400 && in_array($path, self::QUIET_PATHS, true)) {
             return;
         }
@@ -90,10 +96,11 @@ final class RequestLog
         }
 
         // 401 is the normal challenge before a client sends its password;
-        // a rejected password has its own warning line.
+        // a rejected password has its own warning line. A scrape sends its
+        // token every time, so its 401 is a wrong token.
         match (true) {
             $status >= 500 => Log::error('Request', $context),
-            $status >= 400 && $status !== 401 => Log::warning('Request', $context),
+            $status >= 400 && ($status !== 401 || $path === '/metrics') => Log::warning('Request', $context),
             default => Log::info('Request', $context),
         };
     }

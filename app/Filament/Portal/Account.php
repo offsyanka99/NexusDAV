@@ -2,6 +2,7 @@
 
 namespace App\Filament\Portal;
 
+use App\Filament\Auth\TwoFactorAuthentication;
 use App\Models\User;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
@@ -31,7 +32,7 @@ use SensitiveParameter;
 
 /**
  * The signed-in user's own settings: time zone, week numbers, the daily
- * agenda mail, and the main password. Every action reads the user from the session again, never from
+ * agenda mail, the main password and two-factor sign-in. Every action reads the user from the session again, never from
  * the page's state.
  *
  * @property-read Schema $form
@@ -122,6 +123,7 @@ class Account extends PortalPage
                             ->keyBindings(['mod+s']),
                     ]),
                 ]),
+            TwoFactorAuthentication::section(),
         ]);
     }
 

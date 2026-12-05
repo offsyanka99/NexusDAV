@@ -5,15 +5,19 @@ namespace App\Filament\Auth;
 use App\Models\DiagnosticEvent;
 use App\Services\AuthThrottle;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
+use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\Pages\Login as BaseLogin;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\Guard;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
 class Login extends BaseLogin
@@ -69,6 +73,55 @@ class Login extends BaseLogin
             ->revealable(filament()->arePasswordsRevealable())
             ->autocomplete('current-password')
             ->required();
+    }
+
+    /**
+     * Filament gives the two-factor challenge its own limit and no Failed
+     * event (PR 107). Here each code submission also counts toward the
+     * account's sign-in limit, and a wrong code is a failed login with the
+     * reason "bad code", so it reaches the address limit and Diagnostics. A
+     * secret that cannot be decrypted refuses the sign-in like a wrong password.
+     */
+    public function authenticate(): ?LoginResponse
+    {
+        $challenge = $this->isSubmittingMultiFactorChallenge();
+
+        if ($challenge) {
+            try {
+                $this->rateLimit(5);
+            } catch (TooManyRequestsException $exception) {
+                $this->getRateLimitedNotification($exception)?->send();
+
+                return null;
+            }
+        }
+
+        try {
+            return parent::authenticate();
+        } catch (DecryptException) {
+            $this->userUndertakingMultiFactorAuthentication = null;
+
+            $this->throwFailureValidationException();
+        } catch (ValidationException $exception) {
+            if ($challenge && $this->isCodeFailure($exception)) {
+                request()->attributes->set('nexusdav.panel_auth_failure', 'code');
+
+                parent::fireFailedEvent(Filament::auth(), $this->getUserUndertakingMultiFactorAuthentication(), []);
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function isCodeFailure(ValidationException $exception): bool
+    {
+        foreach (array_keys($exception->errors()) as $key) {
+            if (str_starts_with((string) $key, 'data.multiFactor.')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

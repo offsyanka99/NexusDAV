@@ -7,9 +7,8 @@ Related documents:
 - [Architecture](architecture.md) — components and request flow for Version 1
 - [Data model](data-model.md) — tables and relationships
 - [DAV endpoints](dav-endpoints.md) — sabre/dav paths
-- [Plan for Version 2 and later](plans/version-2-and-later.md) — features for 2.0, 2.x and beyond
 
-Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.1.2` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. 2.1.1 adds outbound email through one SMTP account, Dashboard health for the disk, the queue and email, a portal upload that continues after a reload, and a queued import for a calendar or address-book file over 20 MB. 2.1.2 adds read-only viewing of images, PDFs, video and text files in Files, and a markdown toolbar on a note. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
+Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.2.0` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. 2.1.1 adds outbound email through one SMTP account, Dashboard health for the disk, the queue and email, a portal upload that continues after a reload, and a queued import for a calendar or address-book file over 20 MB. 2.1.2 adds read-only viewing of images, PDFs, video and text files in Files, and a markdown toolbar on a note. 2.2.0 adds two-factor sign-in, automatic backups with restore, a Trash for events, tasks, notes and contacts, read-only calendar links, app password scopes, a Not synced list on Diagnostics, secrets from files and a Prometheus metrics endpoint. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
 
 NexusDAV is built for homelabs and small teams that want calendars, contacts, tasks, notes and files without running a full groupware suite.
 
@@ -27,7 +26,7 @@ Current limitations:
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.1.2`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.0`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -166,7 +165,8 @@ Server maintenance runs on a schedule (Version 2): **Scheduled tasks** in the ad
   | Remove expired push subscriptions (`prune-push-subscriptions`) | Daily at 02:15 | Deletes WebDAV-Push subscriptions that expired, or were removed more than an hour ago. |
   | Remove old sync history (`prune-sync-history`) | Daily at 02:30 | Deletes calendar and address book changes older than **Keep sync history for**, in batches. |
   | Remove expired records (`clean-expired-records`) | Daily at 02:45 | Deletes DAV locks whose timeout passed and push messages that were never sent (older than a day). Expired and revoked app passwords stay, shown as such. |
-  | Empty the trash (`empty-trash`) | Daily at 04:30 | Removes the files and folders that have been in a user's Trash for longer than **Keep deleted items for**. |
+  | Empty the trash (`empty-trash`) | Daily at 04:30 | Removes the files, folders, events, tasks, notes and contacts that have been in a user's Trash for longer than **Keep deleted items for**. |
+  | Back up the server (`backup`) | Daily at 03:00 | Writes an archive of the database, and of the files when **Include files in backups** is on, to the backups folder, and deletes the oldest beyond **Backups to keep** ([Automatic backups](#automatic-backups)). Time limit 14 minutes. |
   | Count file storage (`count-file-storage`) | Weekly, Sunday at 03:30 | Counts the space every user's files take, for the Dashboard and the users' Storage cards (5 minutes at most; users left keep their last count). |
   | Email daily agendas (`agenda-mail`) | Daily at 06:30 | Emails each user who turned on **Daily agenda by email** their events and overdue tasks ([Email](#email)). Nothing is sent while email or the portal is off. |
   | Email the admin summary (`admin-report`) | Daily at 07:00 | Emails each active admin the counts of the last day ([Email](#email)). Nothing is sent while email is off. |
@@ -195,9 +195,44 @@ The variables used in this guide are listed in `.env.example` with safe placehol
 | `LOG_CHANNEL` | No | `stderr` in the image | No | Set by the Dockerfile so logs reach `docker compose logs`. Leave it unset in `.env`. |
 | `TRUSTED_PROXIES` | No | private ranges | No | Peers whose `X-Forwarded-For`, `-Proto` and `-Host` are trusted. Unset or empty means the private ranges `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`, `::1` and `fc00::/7`, which covers a reverse proxy in the same Docker network or LAN. Otherwise list your proxy's address or subnet. `*` trusts every peer: the brute-force limit then sees every client as the proxy's address, the per-address limit is turned off, and `nexusdav:prepare` prints a warning. A device inside the private ranges can set `X-Forwarded-For` itself; list only your proxy if that matters. While it is unset, `nexusdav:prepare` prints a notice at start. |
 | `PUID`, `PGID` | No | `568` | No | User and group that own `/data` inside the container. |
+| `NEXUSDAV_BACKUP_PATH` | No | `/data/backups` in the image | No | Folder of the [automatic backups](#automatic-backups). Keep it on the data volume, or on another mounted volume, outside `/data/files`. |
 | `NEXUSDAV_VERSION` | No | set at build | No | Shown on the Dashboard. The image sets it from the `NEXUSDAV_VERSION` build argument: a release uses its version and the tagged commit (for example `0.1.6+4f82db8`), CI uses `ci+<commit>`, and a local build shows `dev`. |
+| `NEXUSDAV_METRICS_TOKEN` | No | empty | No | Bearer token of [`GET /metrics`](#prometheus-metrics). Empty or shorter than 16 characters keeps `/metrics` off (404); a token that is set but too short gets a notice from `nexusdav:prepare`. Can come from `NEXUSDAV_METRICS_TOKEN_FILE`. |
 
-Secrets can also be supplied as files (for example `DB_PASSWORD_FILE`) for use with Docker secrets; this is planned. The application stops at start with a clear message if a required variable is missing.
+**Secrets from files (Docker secrets).** `ADMIN_PASSWORD`, `DB_PASSWORD`, `NEXUSDAV_SMTP_PASSWORD` and `NEXUSDAV_METRICS_TOKEN` can be read from a file instead: set `ADMIN_PASSWORD_FILE`, `DB_PASSWORD_FILE`, `NEXUSDAV_SMTP_PASSWORD_FILE` or `NEXUSDAV_METRICS_TOKEN_FILE` to its path and leave the variable itself unset or empty. Built in PR 108 of the Version 2.1.x plan, in 2.2.0.
+
+- The file is read at every start of the app and the worker, and for each command; it is not copied into `.env` or the settings file, and its contents are never logged or printed.
+- One trailing newline is removed (a secret file usually ends with one). Any other space is kept.
+- The start stops, naming only the variables and the path, when both `NAME` and `NAME_FILE` are set (even to the same value), or when the file is missing, unreadable or empty.
+- The file must be readable by `PUID`/`PGID` (568 by default): the server reads it after dropping root.
+- A password from a file locks its field in the panel like the variable does, showing the variable's name (for example `NEXUSDAV_SMTP_PASSWORD`).
+- No other variable has a `_FILE` form. `APP_KEY` stays the file `/data/app.key`.
+
+With Compose, put the secret in a file next to `compose.yaml` and add an override, for example `compose.secrets.yaml`, after the database file (`docker compose -f compose.yaml -f compose.postgres.yaml -f compose.secrets.yaml up -d`):
+
+```yaml
+services:
+  nexusdav:
+    environment:
+      - DB_PASSWORD_FILE=/run/secrets/db_password
+    secrets: [db_password]
+  nexusdav-worker:
+    environment:
+      - DB_PASSWORD_FILE=/run/secrets/db_password
+    secrets: [db_password]
+  postgres:
+    environment:
+      - POSTGRES_PASSWORD_FILE=/run/secrets/db_password
+    secrets: [db_password]
+
+secrets:
+  db_password:
+    file: ./db_password.txt
+```
+
+Leave `DB_PASSWORD` out of `.env` then; Compose passes it on as empty, which counts as unset. The `postgres` image reads `POSTGRES_PASSWORD_FILE` itself, but only when it creates the database; an existing database keeps its password.
+
+The application stops at start with a clear message if a required variable is missing.
 
 If you lose access to the admin account, see [Resetting the admin password](#resetting-the-admin-password).
 
@@ -212,6 +247,7 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 | Tasks (VTODO) on or off | Settings | `NEXUSDAV_TASKS` | on |
 | Notes (VJOURNAL) on or off | Settings | `NEXUSDAV_NOTES` | on |
 | Sharing on or off | Settings | `NEXUSDAV_SHARING` | on |
+| Calendar links on or off | Settings | `NEXUSDAV_CALENDAR_LINKS` | off |
 | Files on or off | Settings | `NEXUSDAV_FILES` | off |
 | Maximum upload size for Files (MB, 1 to 102400) | Settings | `NEXUSDAV_FILES_MAX_UPLOAD_MB` | `128` |
 | Keep this much free space (MB, 0 is off) | Settings | `NEXUSDAV_FILES_MIN_FREE_MB` | `1024` |
@@ -225,6 +261,8 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 | Portal log level | Settings | `NEXUSDAV_PORTAL_LOG_LEVEL` | `info` |
 | Log level | Settings | `LOG_LEVEL` | `debug` |
 | Keep sync history for (days) | Settings | `NEXUSDAV_SYNC_HISTORY_DAYS` | `90` |
+| Backups to keep (1 to 365) | Settings | `NEXUSDAV_BACKUP_KEEP` | `7` |
+| Include files in backups | Settings | `NEXUSDAV_BACKUP_FILES` | off |
 | Default panel language (`en` or `ru`) | Configuration | `NEXUSDAV_LOCALE` | `en` |
 | Server time zone | Configuration | `NEXUSDAV_TIMEZONE` | `UTC` |
 | Time format (`24` or `12`) | Configuration | `NEXUSDAV_TIME_FORMAT` | `24` |
@@ -253,7 +291,7 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 **User portal.** Version 2 (released in 2.0.0) adds a user portal at the server's address, `/`, where every active user with a password signs in with their **email or username** and their **main password** to manage their own data. The **User portal** switch (Settings → User portal) is on by default; while it is off, `/` and every portal address open the admin panel, as in 1.x. It has its sign-in page, a Dashboard with **Upcoming events** (the next seven days, by day; an event opens its day in Calendar), **Overdue tasks** (how late each is) and **Storage** (with Refresh) cards, one per app that is on, a navigation with one page per app (Calendar, Tasks, Notes, Contacts, Files; an app is hidden while its service is off on the Settings page), and in the user menu:
 
 - **Account:** the user's time zone (empty: the server's), **Show week numbers**, **Working hours** (start and end, default 9:00 to 17:00; the calendar shades the hours outside them and weekends), **Daily agenda by email** (off by default; see [Email](#email)), and **Change password** (needs the current password; at least 12 characters; signs out the user's other sessions, not their devices).
-- **App passwords:** the user's own app passwords for their devices: generate one (shown once), see when each was last used, and revoke it. A user can have at most 100 app passwords in use (not revoked and not expired); revoke one to make room. The same limit applies when an admin generates one.
+- **App passwords:** the user's own app passwords for their devices: generate one (shown once) for calendars, contacts, files or a mix of them, see when each was last used, and revoke it. A user can have at most 100 app passwords in use (not revoked and not expired); revoke one to make room. The same limit applies when an admin generates one.
 - **Language** and the light, dark or system **theme**.
 
 **Search in the portal:** every app but the Dashboard has one search field, at the right of the page heading, in the same place and size: **Search events**, **Search contacts**, **Search tasks**, **Search notes** and **Search files**. On a phone it is under the heading.
@@ -273,6 +311,10 @@ These settings are changed on the **Settings** and **Configuration** pages. A ch
 **Holiday calendars:** **Add holiday calendar** asks for a country, then a region where the country has them (empty: the whole country), the language of the names (the place's own, English or Russian), and the holiday types (**Official holiday** is on). The name and the language are filled in from the place, and can be changed. The server makes one all-day event per holiday from last year to three years ahead, and the message says how many. Every device shows the calendar read only, the owner's too; it can be shared read only. Its `...` menu has **Edit details** (the same choices; the events follow) and **Refresh** (makes the events again), which report "N added, M changed, K removed" or "Nothing changed". At every start, the web container runs `nexusdav:holidays-refresh`, which moves each holiday calendar forward to three years ahead and remakes those made with an older version of the holiday data; it writes only the events that differ, and a failure is logged without stopping the start. The admin panel's **Calendars** tab marks a holiday calendar with its place, and its Share dialog offers read only.
 
 **Birthday calendar:** **Add birthdays calendar** (shown when the user can open an address book) makes a calendar named "Birthdays" with one all-day yearly event per contact that has a birthday, from the user's own address books, or from the ones ticked (address books shared with the user can be ticked too). The event is "<name>'s birthday"; when the year is known its description says how old the person turns next. A birthday without a year is still a yearly event, and one on February 29 falls on the last day of February. A contact without a UID is skipped. Every device shows the calendar read only, the owner's too; it can be renamed, recoloured, shared read only and deleted. A change to a contact in a ticked address book refreshes the calendar in the background a few seconds later (with the queue worker running); the `...` menu's **Refresh** does it now, and the scheduled task **Refresh birthday calendars** does it every morning, so "Turns N" moves on after each birthday. An address book that is no longer shared with the user stops being read.
+
+**Trash for events, tasks, notes and contacts:** an event, task, note or contact deleted from one of the user's own calendars or address books, in the portal, by a client (a DAV `DELETE`) or by someone it is shared with, is kept in the owner's **Trash** for **Keep deleted items for** days (30 by default). Calendar, Tasks, Notes and Contacts each have a **Trash** link in the sidebar (`/calendar/trash`, `/tasks/trash`, `/notes/trash`, `/contacts/trash`) that lists that kind: the name, its calendar or address book, and when it was deleted. **Restore** puts it back as it was, as a new item that every device syncs and is told about by push; it is refused, and stays in the Trash, when another item of that calendar or address book has its UID, when the user can no longer change it, or when it no longer holds that kind (tasks turned off). **Delete for good** removes it. A recurring event is one item, with all its occurrences. Deleting a whole calendar or address book takes its trash with it. Moving an item to another calendar, and the refresh of a holiday or birthday calendar, keep nothing. Items in a read-only share cannot be deleted, so they never reach the Trash. The daily **Empty the trash** task removes what is older than the setting.
+
+**Calendar links:** with **Calendar links** on (Settings → Services, off by default, `NEXUSDAV_CALENDAR_LINKS`), the `...` menu of a calendar the user owns has **Calendar link**. **Create link** makes a secret address, `https://dav.example.com/ical/<48 random characters>.ics`, and shows it with its `webcal://` form, both with a copy button, and when it was last used. Any calendar app (Google Calendar, Outlook, Apple Calendar, Thunderbird) can subscribe to it without a password and sees the calendar's events, read only, updated when the app polls (the feed suggests every hour). Tasks, notes and reminders (alarms) are not in it; attendees and descriptions are, so share the link only where the events may be seen. **New link** replaces the address, and apps that use the old one stop updating; **Turn off link** removes it. One calendar has at most one link. The link answers 404 when it is turned off, while the setting is off, while the owner is deactivated, and after the calendar is deleted; holiday and birthday calendars can have one too. Unknown addresses count against the client's address like failed sign-ins, so guessing is throttled (429). The response carries an `ETag` (a poll without a change gets 304), `Cache-Control: private, max-age=300` and `X-Robots-Tag: noindex`, and the token never appears in the log. The token is stored hashed, and encrypted with the app key so the dialog can show it again; after a change of the app key the dialog asks for a new link.
 
 The portal shows times in the user's time zone, with the server's time format and week start (Configuration). A signed-in user who is not an admin and opens `/admin` sees **Access denied** with a link back to the portal, and stays signed in.
 
@@ -312,6 +354,7 @@ The command asks for the new password twice (input hidden, at least 12 character
 | `--email=` | The admin account to reset. May be left out when there is only one admin. A non-admin email is refused. |
 | `--generate` | Generate a 24-character password and print it once, instead of asking. Use it for `--no-interaction` runs. |
 | `--revoke-app-passwords` | Also revoke every app password of that admin. Without it, an interactive run asks; a non-interactive run keeps them. |
+| `--clear-two-factor` | Also turn off the admin's [two-factor sign-in](#two-factor-sign-in), for when the authenticator app and the recovery codes are lost. Without it, two-factor stays on and the command says so. |
 
 The reset signs out the admin's existing sessions: their rows are removed from the session table, and any other session ends on its next request because the password changed. The reset is logged with the username and the counts of ended sessions and revoked app passwords, never with the password. A command run with `docker compose exec` writes that log line to its own output, not to `docker compose logs`, so keep the output if you need a record. If the admin account is disabled, the command says so; enable it from another admin account. The command sends no email, and works with email off.
 
@@ -330,8 +373,23 @@ Every admin can run it. It is refused if another admin demoted or disabled you m
 ### Authentication
 
 - Main user passwords: **Argon2id**
-- **App passwords / personal access tokens** (for DAVx5, Thunderbird and other clients), available from Version 1. An app password is not limited to one service: it works for calendars and contacts, and also for the user's [files](#files) (from 0.4.0), so give each device its own and revoke it when the device is lost
+- **App passwords / personal access tokens** (for DAVx5, Thunderbird and other clients), available from Version 1. Each one opens **Calendars**, **Contacts** and **Files**, or only the ones ticked when it was generated (tasks and notes are part of calendars). The choice is fixed: to change it, revoke the password and generate another. A password from before this choice existed opens all three. Both lists of app passwords show the choice in **Scopes**. Give each device its own and revoke it when the device is lost. A request outside the password's choice answers 403 "This app password cannot access files." (or calendars, or contacts), and discovery does not offer that home
 - **Rate limiting and brute-force protection** on the login form and the DAV endpoints, available from Version 1
+- **Two-factor sign-in** with an authenticator app, optional per user (see below)
+
+### Two-factor sign-in
+
+Each user can turn on a 6-digit code from an authenticator app (Aegis, Google Authenticator, Microsoft Authenticator, 1Password, any app for RFC 6238 codes) after the password. It is off until the user turns it on, and it covers the panel and the portal only: an app password on `/dav/` never asks for a code, so calendar, contacts and files clients keep syncing as before.
+
+- **Where:** the portal's **Account** page, and **Two-factor sign-in** in the admin panel's user menu. The section shows On or Off and how many recovery codes are left.
+- **Set up:** your password, then scan the QR code (or type the secret shown under it), then enter a current code from the app. Nothing is stored until that code matches. Eight recovery codes are shown once: copy or download them and keep them apart from the phone. Turning it on signs out your other sessions (with the database session driver); this one stays.
+- **Sign in:** the password first, then the code on the same page, or **Use a recovery code**. A code is accepted once, within 30 seconds either side of the server's time. Each recovery code works once. One sign-in covers both the portal and the admin panel, as without two-factor.
+- **The clock:** codes depend on the server's time. Keep the host in sync with NTP (a container uses the host's clock); a clock more than about a minute off refuses every code.
+- **Wrong codes** count like wrong passwords: five in a minute lock the account's sign-in for a minute, and each one is on Diagnostics with the reason **bad code** (never the code).
+- **New recovery codes** need your password and a current code; the old ones stop working. **Turn off** needs your password and a current code or a recovery code.
+- **Lost phone and recovery codes:** an admin opens the user's page and uses **Turn off two-factor**, with the admin's own password. Diagnostics → **Account changes** records who did it, for whom and when, and the log gets a warning line. An admin cannot turn off their own from that page; for a locked-out admin, run [`nexusdav:reset-admin-password --clear-two-factor`](#resetting-the-admin-password) from the container shell.
+- A password change, a password-reset link and a factory reset do not turn it off.
+- The secret is stored encrypted with `APP_KEY`, the recovery codes hashed. If the secret cannot be read (the key was changed by hand), the sign-in is refused with the usual message and the log names the account; turn it off as above.
 
 ### Database
 
@@ -540,7 +598,7 @@ Files is each user's own WebDAV storage for documents and other files. It is not
 
 **Where the files are.** In `/data/files/<username>/` on the data volume, created on the user's first request. The path is not a setting. A user's page in the panel shows whether their file home exists. Deleting the user deletes the home with every file in it, and the confirmation says so.
 
-**URL and sign-in.** `https://dav.example.com/dav/files/<username>/`. Sign in with the username and an **app password**; the admin panel password does not work for DAV. An app password is not limited to one service, so the one a phone uses for calendars and contacts also opens the user's files. Give each device its own.
+**URL and sign-in.** `https://dav.example.com/dav/files/<username>/`. Sign in with the username and an **app password**; the admin panel password does not work for DAV. An app password opens the user's files unless **Files** was unticked when it was generated, so the one a phone uses for calendars and contacts may open them too. Give each device its own.
 
 **Clients.** Files has no discovery, so a client needs the full URL.
 
@@ -555,7 +613,7 @@ Files is each user's own WebDAV storage for documents and other files. It is not
 
 **Isolation.** A home is private. Another user's home answers 404, exactly like a username that does not exist, and a path with `..` is refused. A symbolic link put on the disk by an admin or another process is never listed, opened or followed.
 
-**Backup.** `/data/files` is part of the data volume, so back it up together with the database (see [Backup, restore and upgrade](#backup-restore-and-upgrade)). Files can be many times larger than the database. `/data/files/.uploads/` holds uploads in progress and needs no backup.
+**Backup.** `/data/files` is part of the data volume, so back it up together with the database (see [Backup, restore and upgrade](#backup-restore-and-upgrade)). The [automatic backups](#automatic-backups) leave the files out unless **Include files in backups** is on. Files can be many times larger than the database; for a large library copy the volume instead. `/data/files/.uploads/` holds uploads in progress and needs no backup.
 
 **Known client behaviour.** GNOME Files shows "Operation not supported. Do you want to skip it?" after a copy and paste into another folder, although the copy is complete: it tries to set the copy's modification time, which its WebDAV support cannot do. Choose **Skip**. **Retry** makes a second copy.
 
@@ -595,6 +653,7 @@ Most clients need only the root URL; they discover the rest on their own. Use th
 | Address books | `/dav/addressbooks/<username>/<addressbook-id>/` |
 | Files (WebDAV, off until an admin switches it on) | `/dav/files/<username>/` |
 | WebDAV-Push registration (only `DELETE`, by the client that registered) | `/dav/push/<id>` |
+| Calendar link (read-only ICS subscription, no sign-in; while **Calendar links** is on) | `/ical/<token>.ics` |
 
 Creating a user creates the two homes and, inside them, a default calendar and a default address book (both named `default`). A client signed in with that user's app password discovers them from the root (`current-user-principal`, `calendar-home-set`, `addressbook-home-set`). Another user's homes are not returned. The admin panel can add, edit, and delete calendars and address books. Calendar and address book URLs use the collection identifier, not its display name.
 
@@ -638,18 +697,18 @@ What each app includes, version by version, is described in [apps](apps/README.m
 #### Admin panel (long-term)
 
 - User quotas for calendars and contacts (the file quota is built)
-- Per-user and server storage statistics
+- Per-user and server storage statistics (calendars and contacts built: PR 89)
 - WebDAV-Push subscriptions (view and manage)
 - Health checks (database, disk, queue and email on the Dashboard and Diagnostics). **Released in 2.1.1**
 
 #### Security (long-term)
 
-- Optional 2FA
+- Optional 2FA. **Released in 2.2.0** ([Two-factor sign-in](#two-factor-sign-in))
 - Audit log of logins and admin actions
 
 #### Calendar (long-term)
 
-- Public read-only calendar links / ICS subscriptions
+- Public read-only calendar links / ICS subscriptions. **Released in 2.2.0**
 - Birthdays calendar generated from contacts. **Released in 2.1.0**
 - Holidays calendar (the country is selected first). **Released in 2.0.0**
 - Custom color for a specific event. **Released in 2.1.0**
@@ -661,7 +720,7 @@ What each app includes, version by version, is described in [apps](apps/README.m
 
 #### Data (long-term)
 
-- Trash and restore of events, tasks, notes and contacts — Version 2.x
+- Trash and restore of events, tasks, notes and contacts. **Released in 2.2.0**
 - Trash for files in the user portal. **Released in 2.1.0**
 - Direct import from Radicale, Baïkal and Nextcloud — Version 2.x
 - Editing office documents in the browser — Version 2.x
@@ -672,9 +731,9 @@ What each app includes, version by version, is described in [apps](apps/README.m
 
 #### Infrastructure and operations (long-term)
 
-- Automatic backups (local + remote: S3, Backblaze, etc.)
+- Automatic backups: local archives with download and restore **released in 2.2.0**; remote copies (S3, Backblaze, etc.) later
 - A listing in the official TrueNAS SCALE Apps catalog (a Custom App YAML already works today, see the [guide](guide.md#installing-on-truenas-scale))
-- Prometheus metrics endpoint
+- Prometheus metrics endpoint. **Released in 2.2.0** ([Prometheus metrics](#prometheus-metrics))
 - Maintenance mode and read-only mode for upgrades
 
 #### Accessibility (long-term)
@@ -682,18 +741,50 @@ What each app includes, version by version, is described in [apps](apps/README.m
 - Mobile-friendly admin panel and user portal (the admin panel's layout is already responsive) — Version 2.x
 - Dark mode for the user portal (the admin panel already has a light, dark and system theme switcher) — Version 2.x
 
-Items marked with a version are scheduled in the [plan for Version 2 and later](plans/version-2-and-later.md). The others are not assigned to a version yet; they will be added to the [Roadmap](#roadmap) as they are scheduled.
+Items marked with a version are planned for that release. The others are not assigned to a version yet; they will be added to the [Roadmap](#roadmap) as they are scheduled.
 
 ## Backup, restore and upgrade
 
-The database backup commands below were run against the image. The restore steps are not tested yet.
+NexusDAV makes its own backups ([Automatic backups](#automatic-backups)); the manual `pg_dump` and `sqlite3` commands under [Manual backup and upgrade](#manual-backup-and-upgrade) still work and suit a copy taken by the host's own backup tools.
 
 **What to back up**
 
 - The database and the data volume, taken at the same time (or with the application briefly stopped) so they stay consistent. The data volume holds `APP_KEY` (`/data/app.key`) and, with Files on, every user's files in `/data/files`, which can be far larger than the database (see [Files](#files)).
-- `.env`. It holds `APP_URL`, the database password and the other boot settings. `APP_KEY` is not in it, so keep a separate copy of `/data/app.key`: without it, encrypted values cannot be read after a restore. Those include the WebDAV-Push keys; without them the server makes new ones and devices subscribe again within a day. Store that copy apart from the database backup.
+- `.env`. It holds `APP_URL`, the database password and the other boot settings. `APP_KEY` is not in it, so keep a separate copy of `/data/app.key`: without it, encrypted values cannot be read after a restore. Those include the WebDAV-Push keys (without them the server makes new ones and devices subscribe again within a day), the SMTP password and the calendar links. Store that copy apart from the backups.
 
-**Database backup**
+Keep at least three copies on two kinds of storage, with one off-site, and encrypt remote copies. Test a restore on a clean machine regularly.
+
+### Automatic backups
+
+The scheduled task **Back up the server** (`backup`, daily at 03:00 in the server time zone, on the [queue worker](#queue-worker-optional)) writes an archive to the backups folder, `/data/backups` on the data volume (`NEXUSDAV_BACKUP_PATH`), and then deletes the oldest archives beyond **Backups to keep** (Settings → Backups, 7 by default, `NEXUSDAV_BACKUP_KEEP`). Change its time or turn it off on **Scheduled tasks**, or with `NEXUSDAV_SCHEDULE_BACKUP`. Without the worker, a host cron with `nexusdav:schedule-run --due` runs it too ([Scheduled tasks](#scheduled-tasks)).
+
+- **What an archive is:** `nexusdav-backup-<date>-<time>.tar.gz` (the time in UTC), an ordinary gzip tar that `tar tzf` can list. It holds `manifest.json` (the NexusDAV version, the database system, the migrations, the row count of each table, and a fingerprint of the app key, never the key) and `database/<table>.jsonl`, one JSON line per row: users, app passwords (hashed, as stored), calendars and their events, tasks and notes, address books and contacts, shares, sync history, properties, holiday, birthday and reminder state, calendar links, the item index and trash, push subscriptions and the settings. Sessions, queued jobs, caches, locks, imports in progress, diagnostics and the history of scheduled tasks are left out.
+- **Consistent while clients write:** the database is read in one read-only transaction (`REPEATABLE READ` on PostgreSQL, a read transaction on SQLite), so the archive is one moment of the database even while devices sync. Nothing waits for the backup.
+- **Files:** with **Include files in backups** on (off by default, `NEXUSDAV_BACKUP_FILES`), the archive also has `files/`: every home and the file trash, without uploads in progress and without symbolic links. Files are read after the database, so a file changed during the run can be newer than the database; a file deleted during the run is left out, and the run's summary says how many. A run stops after 14 minutes, so for a large library leave this off and copy `/data/files` with the volume (a snapshot, `rsync`, the NAS's replication).
+- **Not in the archive:** `/data/app.key` and `.env`, on purpose: an archive alone cannot decrypt anything. Keep those two apart from the archives.
+- **Disk space:** a run stops, with a warning in its history, and leaves nothing behind when the volume would have less free space than **Keep this much free space** (and never less than 256 MB); it checks at the start and every 64 MB. An archive is written as `.part` and renamed when complete, so an archive with its final name is whole. A leftover of a stopped run is removed after a day.
+- **Access:** the folder is `0700` and each archive `0600`, owned by the app user. Archives hold every user's data, so treat them like the database.
+- **The Backups page** in the admin panel lists the archives, newest first, with their time and size, and **Download** and **Delete** for each. It shows the last run and the next one, and **Back up now** queues a run on the worker. Only admins see the page and can download.
+- **Off-site copies** are up to you: copy `/data/backups` from the host with the tool you already use (rclone, restic, borg, a NAS replication task). Uploads to S3 or other remote storage are not built in.
+- **Log:** `INFO Backup created` (archive name, size, rows, files), `INFO Backup downloaded` and `INFO Backup deleted` (the admin and the archive name), `WARNING Backup restored`.
+
+**Restore from an archive**
+
+A restore replaces every user, password, app password, calendar, address book, share and setting on the server with those of the archive, and, when the archive has files, every file. It runs from the container shell only, never from the panel:
+
+```bash
+docker compose exec -u nexusdav nexusdav php artisan nexusdav:restore-backup nexusdav-backup-20261204-030000.tar.gz
+```
+
+1. Give a name from the backups folder, or a path inside the container (copy an archive in with `docker compose cp` first). The command shows the archive's date, version, rows and whether it has files, and asks to continue (`--force` skips the question). It warns when the archive has no files (the current files are kept as they are) and when it was made with another app key: put that key in `/data/app.key` and restart first, or the calendar links, push keys and SMTP password of the archive cannot be read, and two-factor sign-in is turned off for every user who had it (the command prints their usernames afterwards; they sign in with the password and set it up again).
+2. It backs up the current state into the backups folder first, so a restore can be undone with another restore (`--no-backup` skips that; when the safety backup fails, nothing is changed).
+3. The archive is checked and unpacked beside the target before anything changes. A damaged or incomplete archive, an archive from a newer NexusDAV, one from the other database system (SQLite and PostgreSQL archives are not interchangeable) or one with unexpected entries is refused, and nothing is changed.
+4. While it runs, DAV, the portal and the panel answer 503 and the worker waits. The database is replaced in one transaction: the tables are recreated at the archive's migrations, filled, and the migrations added since then run, so an archive from an older NexusDAV restores into a newer one. A failure rolls everything back. The files are swapped in afterwards.
+5. Afterwards everyone signs in to the panel and the portal again; devices keep working with their app passwords. No restart is needed. Every calendar and address book starts a new sync history: each device's next sync of it gets `DAV:valid-sync-token` and syncs it from scratch once, so no device keeps changes the restore took back or misses the ones made after it. Expect one full sync per collection on every device.
+
+### Manual backup and upgrade
+
+**Manual database backup**
 
 ```bash
 # PostgreSQL (do not copy the live data directory)
@@ -705,9 +796,7 @@ docker compose -f compose.yaml -f compose.sqlite.yaml exec -u nexusdav nexusdav 
 docker compose -f compose.yaml -f compose.sqlite.yaml cp nexusdav:/tmp/nexusdav.sqlite ./nexusdav.sqlite
 ```
 
-Keep at least three copies on two kinds of storage, with one off-site, and encrypt remote copies. Test a restore on a clean machine regularly.
-
-**Restore**
+These commands were run against the image. To restore such a copy:
 
 1. Stop the stack.
 2. Restore the database and the data volume.
@@ -727,9 +816,9 @@ Export the settings before an upgrade and keep the file with your other backups.
 **Upgrade**
 
 1. Back up first.
-2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `2.1.1` to `2.1.2`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
+2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `2.1.2` to `2.2.0`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
 3. Run `docker compose pull` and `docker compose up -d`, with the same `-f` files as at install. Database migrations run automatically on start. With `compose.build.yaml`, update the checkout instead and run `up -d --build`.
-4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, 1.6.1 follows 1.6.0, 2.0.0 follows 1.6.1, 2.0.1 follows 2.0.0, 2.1.0 follows 2.0.1, 2.1.1 follows 2.1.0, and 2.1.2 follows 2.1.1. There is no rollback other than restoring the backup.
+4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, 1.6.1 follows 1.6.0, 2.0.0 follows 1.6.1, 2.0.1 follows 2.0.0, 2.1.0 follows 2.0.1, 2.1.1 follows 2.1.0, 2.1.2 follows 2.1.1, and 2.2.0 follows 2.1.2. There is no rollback other than restoring the backup.
 5. **Files is off after an upgrade to 0.4.0** until an admin switches it on under **Settings → Files** (see [Files](#files)). The upgrade needs no migration and changes no setting.
 6. **WebDAV-Push is off after an upgrade to 0.5.0** until an admin switches it on under **Settings → WebDAV-Push**, and it needs the queue worker (see [WebDAV-Push](#webdav-push)). Set the new image tag on the worker too. The upgrade adds tables for the worker and push; nothing else changes.
 7. **Upgrading to 1.6.0** needs no migration and changes no setting. It adds **Settings backup** and **Danger Zone** at the bottom of **Configuration**. Their hand pass (export and import, and a reset with clients, the worker and WebDAV-Push afterwards) passed on 1.6.0+65ad562 on PostgreSQL and SQLite ([admin testing](testing/admin-testing.md#results)).
@@ -755,17 +844,26 @@ Export the settings before an upgrade and keep the file with your other backups.
 14. **Upgrading to 2.1.2** follows 2.1.1. Set the new image tag on the worker too; on TrueNAS the worker block has its own `image:` line. There is no migration and no new setting. Other changes an admin may notice:
    - On Files, **View** on one file shows a JPEG, PNG, GIF or WebP, a PDF (up to 20 MB), an MP4 or WebM, or a text file up to 1 MB (including `.md`, `.json`, `.html` and `.svg` as source). **Download** is unchanged. A WebDAV lock does not block viewing, and viewing does not change the file. Office documents are not shown.
    - On Notes, the **Text** field has a formatting toolbar. The stored note is still a `VJOURNAL`; the description holds the markdown source, which a client that shows the description will show as written. **Preview** renders it in the portal.
+15. **Upgrading to 2.2.0** follows 2.1.2. Set the new image tag on the worker too; on TrueNAS the worker block has its own `image:` line. The start-up migrations add the `deleted_objects` and `calendar_links` tables and new columns on `users`, `app_passwords`, `calendars`, `addressbooks` and `diagnostic_events`. Other changes an admin may notice:
+   - **Automatic backups are on:** the new scheduled task **Back up the server** writes a database archive to `/data/backups` every day at 03:00 and keeps 7 ([Automatic backups](#automatic-backups)). Check that the volume has room for them, or turn the task off on **Scheduled tasks**. The new **Backups** page lists them; `nexusdav:restore-backup` restores one.
+   - An event, task, note or contact deleted by a client or in the portal is kept in its owner's **Trash** for **Keep deleted items for** days, as files already were; the portal can restore it. The client still sees a delete, the sync token moves and a push is sent as before. **Empty the trash** now removes those too.
+   - **Calendar links** (Settings → Services, off by default) let a user publish a calendar read only at a secret `/ical/` address for subscription without a password.
+   - The Dashboard, a user's edit page and the portal's Storage card also show how much space calendars and contacts take.
+   - `ADMIN_PASSWORD`, `DB_PASSWORD` and `NEXUSDAV_SMTP_PASSWORD` can come from a file (`DB_PASSWORD_FILE` and so on) for Docker secrets ([Environment variables](#environment-variables)). Nothing changes while no `_FILE` variable is set.
+   - **Two-factor sign-in** is off until a user turns it on; it adds two columns on `users` ([Two-factor sign-in](#two-factor-sign-in)).
+   - **App password scopes:** a new app password can be limited to calendars, contacts or files; existing app passwords keep all three.
+   - A **Not synced** list on Diagnostics shows collections no client has opened; it adds a timestamp column on `calendars` and on `addressbooks`.
+   - **Prometheus metrics** at `GET /metrics`, off until `NEXUSDAV_METRICS_TOKEN` is set ([Prometheus metrics](#prometheus-metrics)). `GET /health` is unchanged.
 
 **PostgreSQL major version changes** (for example 17 → 18): the official Postgres images changed their data directory layout starting with 18 (a single volume mount, with data stored under a version-specific subdirectory). An existing 17 data volume cannot be reused as-is by an 18 image. `pg_dump` your database first, then either keep using the matching Postgres major version, or follow [upstream's upgrade guidance](https://github.com/docker-library/postgres/issues/37) (`pg_upgrade` or dump-and-restore into a fresh volume) before switching image tags.
 
-**Switching databases:** not supported in Version 1 (see [Database](#database)). Choose before the first start.
-
-Automatic backups are a long-term goal (see [Roadmap](#roadmap)).
+**Switching databases:** not supported in Version 1 (see [Database](#database)). Choose before the first start. An automatic backup cannot move a server between SQLite and PostgreSQL either.
 
 ### Health check and logging
 
 - **Health check:** `GET /health` is unauthenticated. It returns `{"status":"ok"}` when the application and the database are up, and `{"status":"unavailable"}` with HTTP 503 otherwise. It does not include versions, paths, or SQL. Compose uses it as the container healthcheck. A healthy check is not logged, so the log does not fill with a line every 30 seconds; a failing one is. The admin Dashboard shows the same database check, and also disk, queue and email status (released in 2.1.1). `GET /health` stays the database check, so those other states do not restart the container.
 - **Logs:** written to stderr, so `docker compose logs` works. The image sets `LOG_CHANNEL=stderr`. Nothing is written to `storage/logs` inside the container. `LOG_LEVEL` defaults to `debug` when unset. Use `info` or higher in production. Log lines show the time in the server time zone (Configuration).
+- **Not synced** (Diagnostics, after **App passwords**; released in 2.2.0): calendars and address books no client has opened within the period, 7, 30, 90 or 365 days (30 when the page opens), with the owner, the type and the last access (**Never** when no client has opened it). Any successful client request inside the collection counts, and so does a check of the whole calendar or contacts list that returns its change tag, which is how Apple Calendar looks for changes; a read of its calendar link counts too. A sharee's sync counts for the owner's collection. The portal does not count, so a calendar made in the portal shows **Never** until a client opens it. Holiday and birthday calendars are listed like any other. The time is recorded at most once a minute per collection and is not a change: clients do not sync again because of it.
 - **What is logged:**
   - **One line per request,** with the method, the path without the query string, the status, the signed-in user (DAV or admin panel, otherwise `null`), the client address and the duration. When the DAV server refuses a request with a 4xx status (other than 401 and 404), the line also has a `reason`, for example `"reason":"Validation error in vCard: The supplied value (…) is not a correct DATE-AND-OR-TIME property"` for a contact the server cannot accept. Values from the request body are masked as `(…)` or `"…"`. The level follows the status: `ERROR` for 5xx, `WARNING` for 4xx, and `INFO` for the rest. A 401 is `INFO`, because clients get one on every first contact before they send the password; a rejected password has its own `WARNING` line. For example:
 
@@ -775,7 +873,7 @@ Automatic backups are a long-term goal (see [Roadmap](#roadmap)).
 
     Every line starts with the time and the level, so log viewers such as Dozzle show errors and warnings in their own color and can filter by level. Up to 0.1.4 the line started with `[time] production.INFO:`, which those viewers could not read. Set `LOG_STDERR_FORMATTER` to a Monolog formatter class, for example `Monolog\Formatter\JsonFormatter`, for a different format.
 
-    `/health` and `/up` get a line only when they fail. Static files (CSS, fonts) are served without PHP and are not logged.
+    `/health`, `/up` and a successful `/metrics` scrape get a line only when they fail. A `/metrics` request with a wrong or missing token is a `WARNING` line, not `INFO`, because a scraper always sends its token. Static files (CSS, fonts) are served without PHP and are not logged.
   - **A request ID** on every line written during the request, in the `X-Request-Id` response header, and on the request's Diagnostics row (the **Request ID** column). To see what happened around a DAV error, copy its ID from Diagnostics and search for it: `docker compose logs nexusdav | grep <id>`. A Diagnostics row that counts repeats keeps the ID of the first one.
   - **Unexpected errors** inside a DAV request, with the stack trace.
   - **Rejected logins** (admin or DAV), with source, IP, username, path, status, and reason. They are also stored in `diagnostic_events`. One address gets at most 10 rows per minute; further failures from it are counted on one `many usernames` row and logged once.
@@ -783,6 +881,46 @@ Automatic backups are a long-term goal (see [Roadmap](#roadmap)).
   - **Push:** subscriptions registered, renewed and removed, and messages that could not be delivered, at **Push log level**. Only the push service's host is logged.
   - **User portal:** sign-ins and sessions ended by inactivity, at **Portal log level**, with the username only.
   - **Item index:** a warning when a calendar object or contact could not be indexed (with the collection's id and the error type, never the content), and a summary line when `nexusdav:index-items` changed rows.
+  - **Backups and trash:** `Backup created` (archive name, size, rows, files), `Backup downloaded` and `Backup deleted` (with the admin), `Backup restored` (`WARNING`), and the portal's `Portal item restored` and `Portal trash entry deleted` with the username. Never an item's content or name.
+
+### Prometheus metrics
+
+`GET /metrics` gives the Dashboard's counts and the health checks in the Prometheus text format (released in 2.2.0). It is off, answering 404 with an empty body, until `NEXUSDAV_METRICS_TOKEN` is set to at least 16 characters (for example `openssl rand -hex 32`); it can come from `NEXUSDAV_METRICS_TOKEN_FILE`.
+
+- **The token** is read from `Authorization: Bearer <token>` only; a token in the query string is ignored. A wrong or missing token answers 401 with `WWW-Authenticate: Bearer` and an empty body, and a `WARNING` request line; it is not a Diagnostics row. Wrong tokens count toward the per-address sign-in limit: over it, even the right token gets 429 with `Retry-After` until the limit clears.
+- **No session and no cookie.** During a factory reset or a restore it answers 503, like every route but `/health`. A successful scrape is not logged.
+- **With the database down** the scrape still answers 200, with `nexusdav_database_up 0` and without the counts, so Prometheus gets a sample instead of a missing target.
+- **No SMTP check:** a scrape never connects to the mail server. `GET /health` is unchanged: no token, the database only, still the container healthcheck.
+
+Every series is a gauge with no label naming a user, a path or an address:
+
+| Series | Value |
+| --- | --- |
+| `nexusdav_database_up` | 1 when the database answers |
+| `nexusdav_disk_up` | 1 when the data volume can be read |
+| `nexusdav_disk_low` | 1 when free space is below twice **Keep this much free space**; left out when the volume or the database cannot be read |
+| `nexusdav_disk_free_bytes`, `nexusdav_disk_total_bytes` | Free space and size of the data volume; left out when it cannot be read |
+| `nexusdav_queue_up` | 1 when the queue worker sent a heartbeat in the last five minutes |
+| `nexusdav_queue_waiting`, `nexusdav_queue_failed` | Jobs due and waiting, and failed jobs; left out when the database cannot be read |
+| `nexusdav_users`, `nexusdav_disabled_users`, `nexusdav_calendars`, `nexusdav_address_books`, `nexusdav_app_passwords`, `nexusdav_events`, `nexusdav_tasks`, `nexusdav_notes`, `nexusdav_contacts` | The Dashboard's counts, cached for a minute as on the Dashboard; left out when the database is down |
+| `nexusdav_backup_last_success_timestamp_seconds` | Unix time of the newest archive in the backups folder; left out when there is none |
+| `nexusdav_info{version="…"}` | Always 1; the label is `NEXUSDAV_VERSION` |
+
+A Prometheus scrape job, with the token in a file next to `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: nexusdav
+    scheme: https
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/nexusdav_token
+    static_configs:
+      - targets: ["dav.example.com"]
+```
+
+The worker is not scraped; `nexusdav_queue_up` reports it. A reverse proxy needs no change, but you may limit `/metrics` to the Prometheus host there.
   - **Never logged or stored:** passwords, app password secrets, the `Authorization` header, other request headers, query strings and request bodies, and push service addresses or keys.
 - **Rotation:** Compose sets `max-size` `10m` and `max-file` `3`.
 - **Caching:** at each start the container caches config, routes, events, views and Filament components (`php artisan optimize`) and serves PHP with OPcache. Changing an environment variable takes a restart, which happens anyway when Compose recreates the container.
@@ -799,6 +937,7 @@ Automatic backups are a long-term goal (see [Roadmap](#roadmap)).
 | The admin panel signs you out right after you sign in | Secure session cookies are on and the panel was opened over plain HTTP. Open it over HTTPS, or set `SESSION_SECURE_COOKIE=false`. Secure cookies are on by default when `APP_URL` starts with `https://`. |
 | Large file upload fails | 413 from the app: the file is over Maximum upload size (Settings → Files). 413 from the proxy, a reset connection or a timeout: the proxy's body limit or timeouts are too low (nginx allows 1 MB by default; the files in [docs/proxy](proxy/) allow 128 MB). 507: the data volume is full, or the upload would leave less than **Keep this much free space**. See [Large file uploads](#large-file-uploads-files). |
 | `/dav/files/` answers 403 "Files is turned off on this server." | Files is off. Switch it on under **Settings → Files**. |
+| A client gets 403 "This app password cannot access files." (or calendars, or contacts) | The app password was generated without that choice. Generate one with it ticked; see [Authentication](#authentication). |
 | GNOME Files shows "Operation not supported" after a copy and paste | The copy is complete. Choose **Skip**; Retry makes a second copy (see [Files](#files)). |
 | PostgreSQL log shows `ERROR: relation "settings" does not exist` on the first start | Expected on a fresh install, not a fault. The app reads the saved settings at boot, before the migrations have created the table, and falls back to the defaults. The error stops appearing once the migrations have run. |
 | The Dashboard says WebDAV-Push is on but the queue worker is not running | The worker is not started, or stopped. Start it (see [Queue worker](#queue-worker-optional)); waiting messages are sent then. Diagnostics shows its last heartbeat. |
@@ -807,6 +946,7 @@ Automatic backups are a long-term goal (see [Roadmap](#roadmap)).
 | The log says a push subscription was removed because its push service address is not allowed | The push service is on a private network (a LAN ntfy). Turn on **Allow private networks**. |
 | You want to know what a status code on Diagnostics means | The (i) button on **Latest DAV errors** lists the codes the server returns, what each means here and what to check. |
 | A DAV error is listed on Diagnostics and you need more detail | Search the log for its Request ID: `docker compose logs nexusdav \| grep <id>`. |
+| A device may have stopped syncing a calendar or an address book | Check **Diagnostics → Not synced** for the period. A collection on it has had no client request in that time. A collection made in the portal shows **Never** until a client opens it. |
 | Tasks or notes are not visible | The client app does not display them (see [Client compatibility](#client-compatibility)). |
 | The first contact sync in DAVx5 takes many minutes | DAVx5 saves each contact into Android's contacts storage one at a time, about 0.5 s per contact on a Pixel 7 Pro: roughly 10 minutes for 2,000 contacts. The server's part is a few seconds. Later syncs fetch only changes and are quick. Calendars and other clients (Thunderbird, iPhone, iPad) are not affected ([#1](https://github.com/offsyanka99/NexusDAV/issues/1)). |
 | A client reports 503 "The server is busy" during a large import | Many writes arrived at once, and one waited for the database longer than the server retries (about 5 s per try, four tries). Nothing was saved for that item; the client sends it again later (`Retry-After: 5`). It happens mostly on SQLite with many parallel uploads; PostgreSQL handles them better. |
@@ -875,7 +1015,7 @@ n == 0 { print }
 - Search across events and contacts. **Released in 2.0.0**
 - Holidays calendar. **Released in 2.0.0**
 - Scheduled server tasks with a history, and a free-space limit for uploads. **Released in 2.0.0**
-- Moved to later releases: on-server CalDAV scheduling (Version 2.5.x); see the [plan for Version 2 and later](plans/version-2-and-later.md)
+- Moved to later releases: on-server CalDAV scheduling (Version 2.5.x)
 
 ### Version 2.x
 
@@ -890,8 +1030,9 @@ n == 0 { print }
 - A markdown toolbar on a note. The stored note stays a `VJOURNAL`. **Released in 2.1.2**
 - Logs / audit trail
 - Health checks on the Dashboard and Diagnostics (database, disk, queue and email). **Released in 2.1.1**
-- Automatic backups (local + remote)
+- Automatic local backups, with download and restore. **Released in 2.2.0.** Copies to remote storage stay later
 - Multilingual user portal
-- Optional 2FA
-- Trash and restore of events, tasks, notes and contacts, direct import from Radicale, Baïkal and Nextcloud, and editing office documents in the browser
+- Optional 2FA. **Released in 2.2.0**
+- Trash and restore of events, tasks, notes and contacts (**released in 2.2.0**), direct import from Radicale, Baïkal and Nextcloud, and editing office documents in the browser
+- Read-only calendar links (ICS subscription without a password). **Released in 2.2.0**
 - A mobile-friendly user portal with dark mode, and an admin panel optimised for mobile

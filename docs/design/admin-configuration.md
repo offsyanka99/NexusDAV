@@ -1,6 +1,6 @@
 # Admin panel — Configuration page (UI draft)
 
-This is a design note. The high-level description lives in [admin.md](../apps/admin.md#configuration). The Version 1 page was built in PR 6 of the [implementation plan](../plans/implementation-plan-v1.md); the environment variables and defaults are listed in [Settings in the admin panel](../guide.md#settings-in-the-admin-panel).
+This is a design note. The high-level description lives in [admin.md](../apps/admin.md#configuration). The Version 1 page was built in PR 6 of the implementation plan; the environment variables and defaults are listed in [Settings in the admin panel](../guide.md#settings-in-the-admin-panel).
 
 ## Purpose
 
@@ -32,7 +32,7 @@ A **Save** button stores the values. A change applies from the next request.
 
 ## Version 1.x
 
-Built in 0.1.2 (milestone M1 of the [Version 1.x plan](../plans/implementation-plan-v1x.md#m1--multilingual-admin-panel-effort-medium)).
+Built in 0.1.2 (milestone M1 of the Version 1.x plan).
 
 **Language** section, above Time:
 - Server default language (`NEXUSDAV_LOCALE`, default `en`). The options are the shipped languages, each in its own name (English, Русский); a new `lang/<code>.json` adds one. Used on the login page and for every admin who has not chosen a language.

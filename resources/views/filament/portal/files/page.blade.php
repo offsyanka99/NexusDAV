@@ -66,6 +66,7 @@
                 @if ($trash !== null)
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400" data-trash-size>{{ $trash }}</p>
                 @endif
+                @include('filament.portal.dav-usage', ['lines' => $davUsage])
                 <div class="mt-1">{{ $this->refreshStorageAction }}</div>
             </div>
         </aside>

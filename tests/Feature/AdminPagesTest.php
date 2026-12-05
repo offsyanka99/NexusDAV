@@ -101,10 +101,11 @@ class AdminPagesTest extends TestCase
     {
         config(['nexusdav.env_set' => []]);
         $this->actingAs($this->makeUser('root', true));
-        app(SettingsService::class)->save(['files' => true, 'push' => true]);
+        app(SettingsService::class)->save(['files' => true, 'push' => true, 'calendar_links' => true]);
 
         Livewire::test(ServicesWidget::class)
             ->assertSee('Sharing')
+            ->assertSee('Calendar links')
             ->assertDontSee('Set by environment');
 
         app(SettingsService::class)->save(['sharing' => false]);

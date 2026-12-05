@@ -48,5 +48,5 @@ Laravel 13 and Filament 5 are newer than most training data: when unsure about a
 - Smallest change that solves the task; no unrelated refactoring.
 - Ask before adding a dependency, a breaking schema change, or a DAV protocol change.
 - Do not implement planned features (`docs/plans/`) unless asked.
-- Update the README and `docs/` when behavior or setup changes (`docs/guide.md` for users, `docs/design/` and `docs/plans/` for plans). `docs/plans/*.md` and `docs/testing/*` are gitignored except files listed in `.gitignore`.
+- Update the README and `docs/` when behavior or setup changes (`docs/guide.md` for users, `docs/design/` and `docs/plans/` for plans). `docs/plans/` and `docs/testing/*` are gitignored except files listed in `.gitignore`.
 - Do not commit, push or tag unless asked. Releases follow CONTRIBUTING.md (Releasing).

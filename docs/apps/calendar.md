@@ -12,7 +12,7 @@ The collection URL looks like `/dav/calendars/<username>/<calendar-id>/`. The ad
 
 **Version 2.** Users on this server can invite each other and check free/busy. That scheduling stays on the server. It does not send email. The user portal can manage that person's own calendars. Import and export of `.ics` files includes events; export (PR 62) and import with skip or replace (PR 63) are built, from a calendar's `...` menu. Search can find events. A holidays calendar (the country is chosen first) is added. The server part of holiday calendars is built (PR 51): a holiday calendar is read only for every client, its owner included, and can be shared read only; users add them in the portal (PR 55), where they also change and refresh them, and the server moves each one forward to three years ahead at every start.
 
-**Version 2.x.** A file over 20 MB is imported by the queue worker, with progress and **Cancel** on the page and the result in a notification (built: PR 83, released in 2.1.1). A file of up to 20 MB is imported while the page waits. An event can have its own color (built: PR 90): the form stores RFC 7986 `COLOR` as `#RRGGBB`, **Use the calendar color** removes it, and the grid, the month and the details paint that color when it is a hex color. The sidebar swatch stays the calendar's color. Outbound email can invite someone who does not have an account here, and can send reminders (released in 2.1.1). Mail goes through an external SMTP server. NexusDAV does not read the reply, so an emailed accept or decline does not update the event. People who have an account still respond through CalDAV. Managed attachments can store files that belong to an event. Trash and restore of a deleted event, and a direct import from Radicale, Baïkal or Nextcloud, are added. Until the import exists, a connected client can import an `.ics` file.
+**Version 2.x.** A file over 20 MB is imported by the queue worker, with progress and **Cancel** on the page and the result in a notification (built: PR 83, released in 2.1.1). A file of up to 20 MB is imported while the page waits. An event can have its own color (built: PR 90): the form stores RFC 7986 `COLOR` as `#RRGGBB`, **Use the calendar color** removes it, and the grid, the month and the details paint that color when it is a hex color. The sidebar swatch stays the calendar's color. Outbound email can invite someone who does not have an account here, and can send reminders (released in 2.1.1). Mail goes through an external SMTP server. NexusDAV does not read the reply, so an emailed accept or decline does not update the event. People who have an account still respond through CalDAV. Managed attachments can store files that belong to an event. Trash and restore of a deleted event (built: PR 87): a deleted event, from a client or the portal, waits in the owner's **Trash** (`/calendar/trash`) for **Keep deleted items for** days. A read-only calendar link (built): the owner publishes a calendar at a secret `/ical/<token>.ics` address that any calendar app can subscribe to without an account; events only, without reminders; off until an admin turns on **Calendar links**. A direct import from Radicale, Baïkal or Nextcloud is added. Until the import exists, a connected client can import an `.ics` file.
 
 ## Who does what
 
@@ -31,6 +31,8 @@ The collection URL looks like `/dav/calendars/<username>/<calendar-id>/`. The ad
 | Invite another user on this server | Version 2 | No | Version 2 |
 | Invite someone who has no account | Version 2.x, by email | No | Version 2.x |
 | Turn WebDAV-Push on or off | No | Version 1.x | No |
+| Restore a deleted event | No (a delete goes to the owner's Trash) | No | Version 2.x (built: PR 87), from **Trash**, for the person's own calendars |
+| Publish a read-only link for subscription | No; an app can subscribe to the link | **Calendar links** on or off | Version 2.x (built), from the calendar's `...` menu: create, replace, turn off |
 
 Target clients for events are DAVx⁵, Thunderbird, and Apple Calendar. Automated tests with vdirsyncer and the python caldav client pass, and the [client checklist](../testing/client-checklist.md) passed by hand on 0.1.3 and 0.1.4 with DAVx⁵ and Thunderbird, including recurring events with exceptions, offline edits, and a calendar deleted and created again with the same name (fixed in 0.1.4). Apple Calendar has not been tried yet. See [Client compatibility](../guide.md#client-compatibility).
 
@@ -38,6 +40,6 @@ Target clients for events are DAVx⁵, Thunderbird, and Apple Calendar. Automate
 
 These are not assigned to a version:
 
-- A public read-only link or an ICS subscription URL for people without an account
+- A public page that shows a calendar in the browser (the read-only link is an `.ics` feed for calendar apps)
 
 NexusDAV does not run chat, and it does not edit office documents inside a calendar.

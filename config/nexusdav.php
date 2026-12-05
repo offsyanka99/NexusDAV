@@ -26,6 +26,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Prometheus metrics
+    |--------------------------------------------------------------------------
+    |
+    | GET /metrics answers only when the token has at least 16 characters and
+    | the scrape sends it as a Bearer token. Not a panel setting.
+    |
+    */
+
+    'metrics' => [
+        'token' => env('NEXUSDAV_METRICS_TOKEN', ''),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Server time
     |--------------------------------------------------------------------------
     |
@@ -73,10 +87,11 @@ return [
     | Read by DavServerFactory. CalDAV and CardDAV decide which roots and
     | plugins are loaded. Tasks (VTODO) and notes (VJOURNAL) decide which
     | calendar components a calendar may hold. Sharing decides whether a
-    | sharee's copy is listed. Files decides whether /dav/files/ is served.
-    | Push decides whether WebDAV-Push is advertised and accepts
-    | registrations. All are on by default except Files and Push, which an
-    | admin switches on.
+    | sharee's copy is listed. Calendar links decides whether an owner may
+    | publish a calendar at a secret /ical/ address. Files decides whether
+    | /dav/files/ is served. Push decides whether WebDAV-Push is advertised
+    | and accepts registrations. All are on by default except Calendar
+    | links, Files and Push, which an admin switches on.
     |
     */
 
@@ -86,6 +101,7 @@ return [
         'tasks' => env('NEXUSDAV_TASKS', true),
         'notes' => env('NEXUSDAV_NOTES', true),
         'sharing' => env('NEXUSDAV_SHARING', true),
+        'calendar_links' => env('NEXUSDAV_CALENDAR_LINKS', false),
         'files' => env('NEXUSDAV_FILES', false),
         'push' => env('NEXUSDAV_PUSH', false),
     ],
@@ -141,6 +157,24 @@ return [
 
     'trash' => [
         'days' => env('NEXUSDAV_TRASH_DAYS', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Backups
+    |--------------------------------------------------------------------------
+    |
+    | Archives written by the backup scheduled task. The
+    | image sets /data/backups on the data volume; it is not a panel setting.
+    | keep is how many archives are kept, files whether the file storage is
+    | included (Settings page).
+    |
+    */
+
+    'backup' => [
+        'path' => env('NEXUSDAV_BACKUP_PATH', storage_path('app/backups')),
+        'keep' => env('NEXUSDAV_BACKUP_KEEP', 7),
+        'files' => env('NEXUSDAV_BACKUP_FILES', false),
     ],
 
     /*

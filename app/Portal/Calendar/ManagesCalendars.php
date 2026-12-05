@@ -2,6 +2,7 @@
 
 namespace App\Portal\Calendar;
 
+use App\Models\CalendarLink;
 use App\Models\User;
 use App\Services\Birthdays\BirthdayCalendarService;
 use App\Services\Birthdays\BirthdayChanges;
@@ -9,6 +10,7 @@ use App\Services\Dav\CollectionService;
 use App\Services\Holidays\HolidayCatalog;
 use App\Services\Holidays\HolidayChanges;
 use App\Services\Holidays\HolidayEvents;
+use App\Services\Portal\CalendarLinks;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\PortalCalendars;
 use App\Services\Portal\PortalCollections;
@@ -22,10 +24,12 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Support\Enums\FontFamily;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
 use Locale;
@@ -34,7 +38,7 @@ use Throwable;
 /**
  * The calendar actions of the Calendar page (PR 54 and PR 55): New
  * calendar, Add holiday calendar, Add birthdays calendar (PR 92), and the
- * `...` menu of each calendar (Edit, Refresh, Share, Leave, Delete). Every action takes the calendar's id as an
+ * `...` menu of each calendar (Edit, Refresh, Share, Calendar link, Leave, Delete). Every action takes the calendar's id as an
  * argument and PortalCalendars looks it up again for the signed-in user.
  */
 trait ManagesCalendars
@@ -238,6 +242,71 @@ trait ManagesCalendars
     }
 
     /**
+     * The read-only link of a calendar the user owns: create it, copy it,
+     * replace it with a new one, or turn it off. The link is shown again
+     * each time the dialog opens.
+     */
+    public function calendarLinkAction(): Action
+    {
+        return Action::make('calendarLink')
+            ->label(__('Calendar link'))
+            ->icon('heroicon-o-link')
+            ->visible(fn (): bool => CalendarLinks::enabled())
+            ->modalHeading(__('Calendar link'))
+            ->modalDescription(fn (array $arguments): string => trim(__('Anyone with this link can see the events of ":name", read-only, without a password. Add it to another calendar app as a subscription. Reminders are not included.', ['name' => $this->calendarRef($arguments)->name ?? ''])
+                .($this->calendarLink($arguments) === null ? '' : ' '.__('A new link replaces this one: apps that use it stop updating.'))))
+            ->schema(function (array $arguments): array {
+                $link = $this->calendarLink($arguments);
+                $url = $link === null ? null : app(CalendarLinks::class)->url($link);
+
+                if ($link === null || $url === null) {
+                    return [
+                        TextEntry::make('none')
+                            ->label(__('Calendar link'))
+                            ->hiddenLabel()
+                            ->state($link === null ? __('This calendar has no link.') : __('This link can no longer be shown because the app key changed. Create a new link.')),
+                    ];
+                }
+
+                return [
+                    TextEntry::make('url')->label(__('Link'))->state($url)->copyable()->wrap()->fontFamily(FontFamily::Mono),
+                    TextEntry::make('webcal')->label(__('Subscription link (webcal)'))->state(CalendarLinks::webcal($url))->copyable()->wrap()->fontFamily(FontFamily::Mono),
+                    TextEntry::make('last_used_at')->label(__('Last used'))->state($link->last_used_at)->since()->placeholder(__('Never')),
+                ];
+            })
+            ->modalSubmitActionLabel(__('Create link'))
+            ->modalSubmitAction(fn (Action $action, array $arguments) => $this->calendarLink($arguments) === null ? $action : false)
+            ->extraModalFooterActions(fn (Action $action, array $arguments): array => $this->calendarLink($arguments) === null ? [] : [
+                $action->makeModalSubmitAction('newLink', ['link' => 'new'])->label(__('New link'))->color('gray'),
+                $action->makeModalSubmitAction('turnOffLink', ['link' => 'off'])->label(__('Turn off link'))->color('danger'),
+            ])
+            ->action(function (array $arguments): void {
+                $user = $this->calendarUser();
+                $calendar = (int) ($arguments['calendar'] ?? 0);
+                $off = ($arguments['link'] ?? null) === 'off';
+
+                try {
+                    $off ? app(CalendarLinks::class)->delete($user, $calendar) : app(CalendarLinks::class)->create($user, $calendar);
+                } catch (Throwable $exception) {
+                    $this->notifyFailure($exception);
+
+                    throw new Halt;
+                }
+
+                PortalLog::info($off ? 'Portal calendar link turned off' : 'Portal calendar link created', ['username' => $user->username]);
+
+                if ($off) {
+                    Notification::make()->success()->title(__('Calendar link turned off'))->send();
+
+                    return;
+                }
+
+                // Open again to show the new link.
+                $this->replaceMountedAction('calendarLink', ['calendar' => $calendar]);
+            });
+    }
+
+    /**
      * The `...` menu of a calendar in the sidebar: what the user may do with
      * it. A holiday or birthday calendar has no Edit of its events, only of
      * its choices.
@@ -285,6 +354,10 @@ trait ManagesCalendars
 
         if (PortalSharing::enabled()) {
             $items[] = ['action' => 'shareCollection', 'arguments' => $collection, 'label' => __('Share'), 'icon' => 'heroicon-m-share', 'danger' => false];
+        }
+
+        if (CalendarLinks::enabled()) {
+            $items[] = ['action' => 'calendarLink', 'arguments' => $calendar, 'label' => __('Calendar link'), 'icon' => 'heroicon-m-link', 'danger' => false];
         }
 
         $items[] = ['action' => 'deleteCalendar', 'arguments' => $calendar, 'label' => __('Delete'), 'icon' => 'heroicon-m-trash', 'danger' => true];
@@ -542,6 +615,18 @@ trait ManagesCalendars
     {
         try {
             return app(PortalCollections::class)->find($this->calendarUser(), CollectionRef::CALENDAR, (int) ($arguments['calendar'] ?? 0));
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     */
+    private function calendarLink(array $arguments): ?CalendarLink
+    {
+        try {
+            return app(CalendarLinks::class)->find($this->calendarUser(), (int) ($arguments['calendar'] ?? 0));
         } catch (Throwable) {
             return null;
         }

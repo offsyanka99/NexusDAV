@@ -63,6 +63,10 @@
                     </div>
                 @endif
             @endforeach
+            <a href="{{ \App\Filament\Portal\ContactsTrash::getUrl() }}" class="flex items-center gap-2 rounded px-2 py-1 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/5" data-item-trash>
+                <x-filament::icon icon="heroicon-m-trash" class="h-4 w-4 shrink-0" />
+                <span class="truncate">{{ __('Trash') }}</span>
+            </a>
         </aside>
 
         <div class="flex min-w-0 flex-1 flex-col gap-6 lg:flex-row">

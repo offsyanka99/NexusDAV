@@ -13,14 +13,14 @@ The user portal uses the same stack as the admin panel:
 The portal is a **second Filament panel** (id `portal`), beside the `admin` panel, with its own path, sign-in page, navigation, pages and theme. Its pages are Filament pages, its lists are Filament tables, and its dialogs and forms are Filament actions and schemas, so date pickers, tables, dialogs, notifications, the theme switcher and the user menu come from Filament, as in the admin panel.
 
 - **Calendar grid and mini calendar:** Filament has no calendar view. The Day, Week, Workweek and Month grid and the mini calendar are a custom Livewire view on a Filament page (decided in PR 52: the FullCalendar plugin for Filament 5, `saade/filament-fullcalendar` 5.0, ships FullCalendar's premium, non-MIT code in its one bundle).
-- **Access:** both panels use the same `users` table and guard. `User::canAccessPanel()` today allows only the `admin` panel, for active admins. It changes to: the `portal` panel for every active user with a password, and the `admin` panel for active admins only. A user signed in to the portal never reaches `/admin` unless they are an admin: a signed-in user who is not an admin and opens `/admin` sees an **Access denied** page ("Access denied. The admin panel is for administrators.", status 403) with a link back to the portal, and stays signed in (Decision 20 of the [Version 2 plan](../plans/implementation-plan-v2.md), PR 49).
+- **Access:** both panels use the same `users` table and guard. `User::canAccessPanel()` today allows only the `admin` panel, for active admins. It changes to: the `portal` panel for every active user with a password, and the `admin` panel for active admins only. A user signed in to the portal never reaches `/admin` unless they are an admin: a signed-in user who is not an admin and opens `/admin` sees an **Access denied** page ("Access denied. The admin panel is for administrators.", status 403) with a link back to the portal, and stays signed in (Decision 20 of the Version 2 plan, PR 49).
 - **Shared code:** what both panels need (the language action, the session timeout script, the locale middleware, notification duration) moves out of `AdminPanelProvider` so both panel providers use it.
 - **Translations:** portal text uses `__()` with entries in `lang/en.json` and `lang/ru.json`, and `LocalizationTest` covers the portal pages too.
 
 ## Where it lives and who uses it
 
 - The portal is at the root, `/` (the `portal` panel's path is empty). With the **User portal** switch on (Settings → User portal), `/` opens the portal's sign-in page or Dashboard; with it off, every portal address redirects to `/admin`, as `/` did before. `admin` keeps `/admin` and stays **Filament's default panel** (Filament uses it when no panel is current: console, queued notifications, tests); "the portal is the default" means only that `/` serves it.
-- Portal addresses are top-level slugs: `/` (Dashboard), `/calendar`, `/tasks`, `/notes`, `/contacts`, `/files`, `/account`, `/app-passwords`, `/login`, `/logout`. These are reserved for the server and are never a portal slug: `admin`, `dav`, `health`, `up`, `.well-known`, `livewire*`, `filament`, `build`, `css`, `js`, `fonts`, `storage` (`PortalPanelProvider::RESERVED_SLUGS`, checked by a test).
+- Portal addresses are top-level slugs: `/` (Dashboard), `/calendar`, `/tasks`, `/notes`, `/contacts`, `/files`, `/account`, `/app-passwords`, `/login`, `/logout`. These are reserved for the server and are never a portal slug: `admin`, `dav`, `health`, `up`, `ical`, `.well-known`, `livewire*`, `filament`, `build`, `css`, `js`, `fonts`, `storage` (`PortalPanelProvider::RESERVED_SLUGS`, checked by a test).
 - `/admin` stays the admin panel. An admin is also a user with their own calendars, contacts and files, so admins use the portal too. The user menu of the portal links to the panel for admins, and the panel's user menu links to the portal.
 - `/dav/` and `/.well-known/*` do not change.
 
@@ -179,7 +179,7 @@ Already implemented on the server. Show calendars and address books that other u
 - **App passwords** — create and revoke app passwords for the user's own devices; at most 100 in use per user (`AppPasswordService::MAX_PER_USER`)
 - **Show week numbers** — on or off, per user, stored in a new column `users.show_week_numbers` (boolean, default off). The calendar grid and the mini calendar show ISO week numbers when it is on.
 
-Language and theme are in the basic portal. The [later features plan](../plans/version-2-and-later.md) lists "Multilingual user portal" and "dark mode" under Version 2.x; they move to Version 2 with this design.
+Language and theme are in the basic portal. The later features plan lists "Multilingual user portal" and "dark mode" under Version 2.x; they move to Version 2 with this design.
 
 ## Data changes
 
@@ -231,7 +231,6 @@ As panel settings, they are in `SettingsService::DEFINITIONS`, so the environmen
 - [data-model.md](../data-model.md): `users.show_week_numbers`
 - [apps/admin.md](../apps/admin.md): the password field, the portal settings, the portal source on Diagnostics
 - The action tables in [calendar](../apps/calendar.md), [contacts](../apps/contacts.md), [tasks](../apps/tasks.md), [notes](../apps/notes.md) and [files](../apps/files.md)
-- [plans/version-2-and-later.md](../plans/version-2-and-later.md): multilingual portal and dark mode move to Version 2; holidays come with the portal; duplicate contact detection and merge moves to Version 2.x; per-user week start and time format added as a later item
 - [apps/contacts.md](../apps/contacts.md): duplicate detection and merge move from Version 2 to Version 2.x
 
 ## Notes

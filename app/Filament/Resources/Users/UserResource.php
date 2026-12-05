@@ -13,6 +13,7 @@ use App\Filament\Resources\Users\RelationManagers\ReceivedSharesRelationManager;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Dav\FileStorage;
+use App\Services\DavUsage;
 use App\Services\FileQuota;
 use App\Services\FileUsage;
 use App\Services\Mail\AccountMail;
@@ -131,6 +132,25 @@ class UserResource extends Resource
                                     ->whereIn('addressbookid', $record->addressBooks()->select('addressbooks.id'))
                                     ->count();
                             }),
+                        TextEntry::make('files_storage')
+                            ->label(__('Files storage'))
+                            ->inlineLabel()
+                            ->saved(false)
+                            ->state(fn (?User $record): string => $record instanceof User ? self::storageText($record) : '—'),
+                        TextEntry::make('calendar_bytes')
+                            ->label(__('Calendar data'))
+                            ->inlineLabel()
+                            ->saved(false)
+                            ->state(fn (?User $record): string => $record instanceof User
+                                ? Number::fileSize(app(DavUsage::class)->forUser($record)['calendars'], 0, 1)
+                                : '—'),
+                        TextEntry::make('contact_bytes')
+                            ->label(__('Contact data'))
+                            ->inlineLabel()
+                            ->saved(false)
+                            ->state(fn (?User $record): string => $record instanceof User
+                                ? Number::fileSize(app(DavUsage::class)->forUser($record)['contacts'], 0, 1)
+                                : '—'),
                         TextEntry::make('portal_sign_in')
                             ->label(__('Portal sign-in'))
                             ->inlineLabel()

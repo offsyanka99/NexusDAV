@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Widgets\Diagnostics\AccountChangesTable;
 use App\Filament\Widgets\Diagnostics\AppPasswordsTable;
 use App\Filament\Widgets\Diagnostics\DavErrorsTable;
 use App\Filament\Widgets\Diagnostics\FailedLoginsTable;
@@ -9,6 +10,7 @@ use App\Filament\Widgets\Diagnostics\HealthCard;
 use App\Filament\Widgets\Diagnostics\MailQueueTable;
 use App\Filament\Widgets\Diagnostics\PushSubscriptionsTable;
 use App\Filament\Widgets\Diagnostics\QueueWorkerCard;
+use App\Filament\Widgets\Diagnostics\UnsyncedCollectionsTable;
 use App\Services\DiagnosticsSummary;
 use BackedEnum;
 use Filament\Pages\Page;
@@ -19,8 +21,9 @@ use Illuminate\Support\Number;
 
 /**
  * Read-only view of recent problems: the health of the database, disk and
- * queue, failed logins, DAV errors, every app
- * password and every push subscription (each with revoke), the queue
+ * queue, failed logins, account changes made by an admin, DAV errors, every app
+ * password and every push subscription (each with revoke), the calendars and
+ * address books no client has opened lately, the queue
  * worker, and the mail on the queue. The 24-hour numbers match the Dashboard.
  */
 class Diagnostics extends Page
@@ -61,8 +64,10 @@ class Diagnostics extends Page
             Grid::make(1)->schema(fn (): array => $this->getWidgetsSchemaComponents([
                 HealthCard::class,
                 FailedLoginsTable::class,
+                AccountChangesTable::class,
                 DavErrorsTable::class,
                 AppPasswordsTable::class,
+                UnsyncedCollectionsTable::class,
                 QueueWorkerCard::class,
                 MailQueueTable::class,
                 PushSubscriptionsTable::class,

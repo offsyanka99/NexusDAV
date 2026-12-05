@@ -34,7 +34,7 @@ class PortalPanelProvider extends PanelProvider
     /**
      * First path segments that belong to the server, never to a portal page.
      */
-    public const RESERVED_SLUGS = ['admin', 'dav', 'health', 'up', '.well-known', 'livewire*', 'filament', 'build', 'css', 'js', 'fonts', 'storage'];
+    public const RESERVED_SLUGS = ['admin', 'dav', 'health', 'up', 'metrics', 'ical', '.well-known', 'livewire*', 'filament', 'build', 'css', 'js', 'fonts', 'storage'];
 
     public function panel(Panel $panel): Panel
     {

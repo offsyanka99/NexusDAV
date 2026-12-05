@@ -40,7 +40,7 @@ class Settings extends SettingsPage
      */
     protected function settingKeys(): array
     {
-        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days'];
+        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'calendar_links', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days', 'backup_keep', 'backup_files'];
     }
 
     public function form(Schema $schema): Schema
@@ -80,6 +80,12 @@ class Settings extends SettingsPage
                                 ->helperText(__("When off, calendars and address books shared with a user are not listed for them, and their paths answer 404. The shares are kept and come back when sharing is turned on. The owner's own calendars and address books do not change.")),
                             'sharing',
                         ),
+                        $this->lockable(
+                            Toggle::make('calendar_links')
+                                ->label(__('Calendar links'))
+                                ->helperText(__('Lets an owner publish a calendar at a secret address that any calendar app can subscribe to without a password. The link shows the events of the calendar, read-only. When off, every link answers 404; the links are kept and work again when this is turned on.')),
+                            'calendar_links',
+                        ),
                     ]),
                 Section::make(__('Files'))
                     ->description(__("Each user's own WebDAV storage at /dav/files/<username>/. App passwords reach it too."))
@@ -108,8 +114,7 @@ class Settings extends SettingsPage
                         $this->lockable(
                             $this->number('trash_days', __('Keep deleted items for'))
                                 ->suffix(__('days'))
-                                ->visible(fn (Get $get): bool => (bool) $get('files'))
-                                ->helperText(__('A deleted file or folder stays in the Trash of its owner for this long, then the daily Empty the trash task removes it. Until then it uses disk space, but not the quota of its owner.')),
+                                ->helperText(__('A deleted event, task, note, contact, file or folder stays in the Trash of its owner for this long, then the daily Empty the trash task removes it. Until then a deleted file uses disk space, but not the quota of its owner.')),
                             'trash_days',
                         ),
                     ]),
@@ -193,6 +198,21 @@ class Settings extends SettingsPage
                                 ->suffix(__('days'))
                                 ->helperText(__('Changes older than this are dropped. A client that was offline longer has to sync that collection from the start.')),
                             'sync_history_days',
+                        ),
+                    ]),
+                Section::make(__('Backups'))
+                    ->description(__('The Back up the server task writes an archive of the database, and optionally of the files, to the backups folder on the data volume. The Backups page lists them.'))
+                    ->schema([
+                        $this->lockable(
+                            $this->number('backup_keep', __('Backups to keep'))
+                                ->helperText(__('After a backup, older archives beyond this number are deleted.')),
+                            'backup_keep',
+                        ),
+                        $this->lockable(
+                            Toggle::make('backup_files')
+                                ->label(__('Include files in backups'))
+                                ->helperText(__('Adds every user file and the file trash to each archive. Files can be far larger than the database, and a run on the queue worker stops after 14 minutes: for a large file storage, back up the data volume instead.')),
+                            'backup_files',
                         ),
                     ]),
             ])

@@ -3,6 +3,7 @@
 namespace App\Portal\Apps;
 
 use App\Filament\Portal\Calendar;
+use App\Filament\Portal\CalendarTrash;
 use App\Portal\Cards\UpcomingEventsCard;
 use App\Portal\PortalApp;
 use Filament\Support\Icons\Heroicon;
@@ -36,7 +37,7 @@ final class CalendarApp extends PortalApp
 
     public function pages(): array
     {
-        return [Calendar::class];
+        return [Calendar::class, CalendarTrash::class];
     }
 
     public function cards(): array

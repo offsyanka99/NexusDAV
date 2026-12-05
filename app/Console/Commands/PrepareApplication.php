@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\MetricsController;
 use App\Models\ScheduledTaskRun;
 use App\Models\User;
 use App\Services\AuthThrottle;
@@ -88,6 +89,12 @@ class PrepareApplication extends Command
 
         if (AuthThrottle::trustsPrivateRangesByDefault()) {
             $this->line('TRUSTED_PROXIES is unset: every peer in a private range may set the client address with X-Forwarded-For. Set it to your reverse proxy\'s address.');
+        }
+
+        $metricsToken = config('nexusdav.metrics.token');
+
+        if (is_string($metricsToken) && $metricsToken !== '' && MetricsController::token() === null) {
+            $this->warn('NEXUSDAV_METRICS_TOKEN is shorter than '.MetricsController::MIN_TOKEN_LENGTH.' characters, so /metrics stays off.');
         }
 
         return self::SUCCESS;

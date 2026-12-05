@@ -5,12 +5,15 @@ namespace App\Providers\Filament;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\RequestPasswordLink;
 use App\Filament\Auth\SetPassword;
+use App\Filament\Pages\TwoFactor;
+use App\Http\Controllers\Admin\BackupDownloadController;
 use App\Services\Portal\PortalConfig;
 use Filament\Actions\Action;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Route;
 
 class AdminPanelProvider extends PanelProvider
 {
@@ -30,7 +33,16 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
             ])
+            ->authenticatedRoutes(function (): void {
+                Route::get('backups/{name}', BackupDownloadController::class)
+                    ->where('name', '[A-Za-z0-9.-]+')
+                    ->name('backups.download');
+            })
             ->userMenuItems([
+                Action::make('twoFactor')
+                    ->label(fn (): string => __('Two-factor sign-in'))
+                    ->icon(Heroicon::OutlinedShieldCheck)
+                    ->url(fn (): string => TwoFactor::getUrl()),
                 PanelSetup::languageAction(),
                 Action::make('portal')
                     ->label(fn (): string => __('User portal'))

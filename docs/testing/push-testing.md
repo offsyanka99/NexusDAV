@@ -1,6 +1,6 @@
 # WebDAV-Push and worker testing (M5)
 
-Hand checks for M5 ([the plan](../plans/implementation-plan-v1x.md#m5--webdav-push-and-the-worker-effort-extra-high)). Each M5 PR adds its steps here: PR 34 (the queue worker), PR 35 and PR 36 (push discovery, registration and the queue), PR 37 (the push that reaches DAVx⁵ on a phone through ntfy) and PR 38 (the panel). The client-side release pass is step 12 of the [client checklist](client-checklist.md#12-webdav-push). The release PR 39 runs all of them on both databases.
+Hand checks for M5 (the plan). Each M5 PR adds its steps here: PR 34 (the queue worker), PR 35 and PR 36 (push discovery, registration and the queue), PR 37 (the push that reaches DAVx⁵ on a phone through ntfy) and PR 38 (the panel). The client-side release pass is step 12 of the [client checklist](client-checklist.md#12-webdav-push). The release PR 39 runs all of them on both databases.
 
 ## Setup
 

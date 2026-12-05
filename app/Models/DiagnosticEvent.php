@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string $reason
  * @property int $repeat_count
  * @property int $bucket
+ * @property string|null $actor
  */
 #[Fillable([
     'occurred_at',
@@ -35,6 +36,7 @@ use Illuminate\Support\Carbon;
     'reason',
     'repeat_count',
     'bucket',
+    'actor',
 ])]
 class DiagnosticEvent extends Model
 {
@@ -55,6 +57,14 @@ class DiagnosticEvent extends Model
      * per user, reason and hour, counting the messages.
      */
     public const KIND_MAIL_NOT_SENT = 'mail_not_sent';
+
+    /**
+     * An admin changed another user's account (PR 107): username is the
+     * account, actor the admin.
+     */
+    public const KIND_ACCOUNT_CHANGE = 'account_change';
+
+    public const REASON_TWO_FACTOR_CLEARED = 'two-factor cleared';
 
     public const REASON_INVITATIONS_MAIL_OFF = 'invitations: email off';
 

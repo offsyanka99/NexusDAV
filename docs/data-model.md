@@ -29,6 +29,8 @@ Decisions:
 | work_hours_start, work_hours_end | tinyint, nullable | The user's working hours in the portal calendar (0–23 and 1–24). Null: the default, 9 to 17 |
 | portal_state | json | nullable. Per-user UI state of the portal, one object of keys named by the app (`App\Portal\PortalState`, at most 64 KB). The Calendar app keeps `calendar.view` (`day`, `week`, `workweek` or `month`), `calendar.date` (`Y-m-d`) and `calendar.hidden` (the ids of the calendars whose checkbox is off). The Contacts app keeps `contacts.hidden` (the ids of the address books whose checkbox is off). A write re-reads the row under a lock and changes one key, so two requests do not drop each other's keys. Settings with a meaning get their own column instead |
 | agenda_mail | boolean | default false. The user's **Daily agenda by email** switch on the portal Account page (PR 100 of the Version 2.x.x plan); the `agenda-mail` task mails only these users |
+| app_authentication_secret | text | nullable. The two-factor secret (PR 107), cast `encrypted` with `APP_KEY`. Null: two-factor is off. Saved only after a current code confirmed it |
+| app_authentication_recovery_codes | text | nullable. The unused recovery codes, cast `encrypted:array`, each a `Hash::make` hash. A used code is removed |
 | created_at | timestamp | |
 | updated_at | timestamp | |
 
@@ -41,6 +43,7 @@ Decisions:
 | name | string | human-readable label (e.g. "Pixel 7") |
 | public_id | string | unique, short, used for lookup |
 | token_hash | string | SHA-256 hex of the secret only. The plaintext token is not stored |
+| scopes | string(64) | nullable. A sorted comma list of `calendars`, `contacts` and `files`, set when the password is created and never changed. Null (every row from before the column was added) means all three |
 | revoked_at | timestamp | nullable. Set on revoke; the row is kept |
 | expires_at | timestamp | nullable |
 | last_used_at | timestamp | nullable. Updated at most once per 60 seconds |
@@ -120,22 +123,23 @@ One queued import of a calendar or an address book (PR 83). A file larger than 2
 
 ### diagnostic_events
 
-Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher other than 401 (`kind` `http_error`, source `dav`, reason the HTTP status text). A DAV request with no `Authorization` header is not stored. Mail that was not sent because email is off (`kind` `mail_not_sent`, source `mail`, one row per user, reason and hour, `repeat_count` the number of messages; `ip`, `path` and `method` empty, status 0). There is no foreign key: the username may not match an account.
+Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher other than 401 (`kind` `http_error`, source `dav`, reason the HTTP status text). A DAV request with no `Authorization` header is not stored. Mail that was not sent because email is off (`kind` `mail_not_sent`, source `mail`, one row per user, reason and hour, `repeat_count` the number of messages; `ip`, `path` and `method` empty, status 0). A change an admin made to another user's account (`kind` `account_change`, source `admin`, PR 107): one row per change, `username` the user, `actor` the admin, reason `two-factor cleared`; `path` and `method` empty, status 0, `bucket` the epoch second. There is no foreign key: the username may not match an account.
 
 | Column | Type | Notes |
 |--------|------|-------|
 | id | bigint | PK |
 | occurred_at | timestamp | Time of the first event in this repeat window |
 | source | string | `admin`, `portal`, `dav` or `mail` |
-| kind | string | `auth_failed`, `http_error` or `mail_not_sent` |
+| kind | string | `auth_failed`, `http_error`, `mail_not_sent` or `account_change` |
 | ip | string | Throttle address. The immediate peer, unless that peer is an explicitly configured proxy, in which case it is the forwarded client. A catch-all trusted-proxy list does not use `X-Forwarded-For`. Empty when the request has no peer |
 | username | string | Canonical username when the account exists, otherwise the attempted login |
+| actor | string | nullable. `account_change` only: the username of the admin who made the change |
 | public_id | string | nullable. App password public id only. The secret is not stored |
 | request_id | string(64) | nullable. Request ID of the row's first event, the same as its `X-Request-Id` header and log lines. Null when written outside a request |
 | method | string | HTTP method |
 | path | string | Path without the query string |
 | status | smallint | 401 for a rejected DAV login, 422 for a rejected admin login, the answer's status for `http_error` |
-| reason | string | DAV: unknown user, bad secret, revoked, expired, user disabled, or main password used. Admin: unknown user, bad password, or panel refused. `many usernames` on the summary row (see below). Not returned to the client |
+| reason | string | DAV: unknown user, bad secret, revoked, expired, user disabled, or main password used. Admin: unknown user, bad password, bad code (a wrong two-factor or recovery code), or panel refused. Portal: the same, plus user disabled and no password. `many usernames` on the summary row (see below). Not returned to the client |
 | repeat_count | integer | How many matching failures share this row |
 | bucket | integer | Epoch time divided by 60. The same source, kind, IP, username, path, reason, and bucket are one row |
 
@@ -242,7 +246,7 @@ Each holiday is one all-day event. Its UID is `holiday-<calendar id>-<year>-<hol
 
 ### birthday_calendars
 
-The settings of a calendar whose events the server makes from contacts' birthdays (PR 92 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)). As for `holiday_calendars`, the calendar is a normal `calendars` row with its owner's instance, offering `VEVENT` only, and its events are `calendarobjects` written through the calendar backend.
+The settings of a calendar whose events the server makes from contacts' birthdays (PR 92 of the Version 2.x.x plan). As for `holiday_calendars`, the calendar is a normal `calendars` row with its owner's instance, offering `VEVENT` only, and its events are `calendarobjects` written through the calendar backend.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -256,7 +260,7 @@ Each contact with a birthday is one all-day yearly event. Its UID is `birthday-<
 
 ### calendar_reminders
 
-The next email reminder of each `ACTION:EMAIL` alarm of an event (PR 99 of the [Version 2.x.x plan](plans/implementation-plan-v2xx.md)). The calendar backend replaces an event's rows after each write; each row has a delayed `SendReminder` job in `jobs`. The job deletes its row before it mails the calendar's owner, then adds the row of the alarm's next send in a series. A job whose row is gone or has another `fire_at` does nothing. No title, address or event text is stored here.
+The next email reminder of each `ACTION:EMAIL` alarm of an event (PR 99 of the Version 2.x.x plan). The calendar backend replaces an event's rows after each write; each row has a delayed `SendReminder` job in `jobs`. The job deletes its row before it mails the calendar's owner, then adds the row of the alarm's next send in a series. A job whose row is gone or has another `fire_at` does nothing. No title, address or event text is stored here.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -268,6 +272,43 @@ The next email reminder of each `ACTION:EMAIL` alarm of an event (PR 99 of the [
 | starts_at | timestamp | UTC, the start of the occurrence it is for |
 
 Unique on (`calendar_id`, `object_uri`, `alarm`).
+
+### deleted_objects
+
+The trash of events, tasks, notes and contacts (PR 87 of the Version 2.x.x plan). `ItemTrash` writes a row in the transaction of a DAV `DELETE` of one object or a portal delete, before the backend removes the object; a `MOVE`, a whole-collection delete and the server's rewrites of holiday and birthday calendars write none. A restore writes `body` back through the store and deletes the row; the daily **Empty the trash** task deletes rows older than `trash_days`.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| user_id | bigint | FK to `users.id`, the owner of the collection (whose Trash shows it), deleted with the user |
+| actor_id | bigint | nullable, FK to `users.id`, who deleted it (the owner or a sharee); null when that user is deleted |
+| kind | string(16) | `event`, `task`, `note` or `contact` |
+| calendar_id | bigint | nullable, FK to `calendars.id`, deleted with the calendar |
+| addressbook_id | bigint | nullable, FK to `addressbooks.id`, deleted with the address book |
+| uri | string(200) | the object's URI in the collection |
+| uid | string(200) | nullable, the `UID` |
+| title | string(255) | nullable, the summary or the contact's name, for the list |
+| body | blob / bytea | the stored iCalendar or vCard text, as in `calendardata` / `carddata` |
+| etag | string(64) | nullable, the ETag at deletion |
+| deleted_at | timestamp | |
+
+Indexed on (`user_id`, `kind`, `deleted_at`) and on `deleted_at`. Exactly one of `calendar_id` and `addressbook_id` is set.
+
+### calendar_links
+
+Read-only calendar links (ICS subscriptions): one secret address per calendar, `/ical/<token>.ics`, served by `CalendarFeedController` without a sign-in while **Calendar links** is on (`calendar_links`, `NEXUSDAV_CALENDAR_LINKS`).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| calendar_id | bigint | unique, FK to `calendars.id`, deleted with the calendar |
+| user_id | bigint | FK to `users.id`, the owner who made it, deleted with the user |
+| token_hash | string(64) | unique, SHA-256 of the token; the lookup key |
+| token | text | the token encrypted with the app key, so the owner can copy the link again; unreadable after a change of key, and then a new link is needed |
+| last_used_at | timestamp | nullable, the last request, updated at most every 15 minutes |
+| created_at, updated_at | timestamp | |
+
+A new link overwrites the token of the row, so the old token stops answering. A link answers only while its user is active and still owns the calendar.
 
 ## sabre/dav storage tables
 
@@ -296,10 +337,12 @@ Column types follow sabre's SQLite and PostgreSQL scripts for the installed 4.7.
 
 - `calendardata`, `carddata` and `propertystorage.value` are `blob` on SQLite and `bytea` on PostgreSQL. PDO may return `bytea` as a stream or a `\x` hex literal. The backends turn that back into the original string before a client reads it.
 - `calendars.components` is `varchar(255)`. sabre's PostgreSQL script uses `varchar(21)`, which cannot store `VEVENT,VTODO,VJOURNAL`.
-- `calendarchanges` and `addressbookchanges` have `created_at`, filled by the database when sabre inserts the row. `calendars.synctoken_min` and `addressbooks.synctoken_min` are the oldest token number that collection can still answer: one past the newest change number that was deleted. Rows older than the sync-history setting are deleted by the daily **Remove old sync history** scheduled task, in batches (Version 2; before, on a later DAV write), and a token below that number gets `valid-sync-token`.
+- `calendarchanges` and `addressbookchanges` have `created_at`, filled by the database when sabre inserts the row. `calendars.synctoken_min` and `addressbooks.synctoken_min` are the oldest token number that collection can still answer: one past the newest change number that was deleted. Rows older than the sync-history setting are deleted by the daily **Remove old sync history** scheduled task, in batches (Version 2; before, on a later DAV write), and a token below that number gets `valid-sync-token`. A restore from a backup sets `synctoken` and `synctoken_min` of every collection to 100,000 past the highest change number before and after it, so every earlier token gets `valid-sync-token`.
 - Unix-time columns are `bigint` on PostgreSQL: `calendarobjects.firstoccurence`, `lastoccurence` and `lastmodified`, `lastmodified` on `cards`, `calendarsubscriptions` and `schedulingobjects`, and `locks.created`. sabre's script uses 32-bit `integer`, which rejects any event after 19 January 2038. SQLite integers are already 64-bit. `locks.owner` is `text` on PostgreSQL, because sabre stores the client's LOCK owner element as sent.
 - `calendarinstances` is unique on (`calendarid`, `share_href`) on both engines: one share per sharee and calendar. sabre's PostgreSQL script has (`principaluri`, `share_href`) instead, which allowed one share per person on the whole server; a migration replaced it.
 - Child rows have foreign keys. Deleting a calendar deletes its instances, objects and changes. Deleting an address book deletes its cards, changes and shares. A principal is stored as a URI string, so those rows are not a foreign key. `DavDataCleaner` deletes them when the user is deleted, including locks and property storage under `principals/{username}`, `calendars/{username}` and `addressbooks/{username}`.
+
+`calendars.last_accessed_at` and `addressbooks.last_accessed_at` (nullable timestamps, added in 2.2.0 by PR 109) are the last time a client opened the collection, for **Not synced** on Diagnostics. They are set after a successful DAV request inside the collection, a Depth 1 `PROPFIND` of the home that returned the collection's `getctag` or `sync-token`, or a read of the calendar's link, at most once a minute, as a statement of their own after the request's transaction. A sharee's request sets the owner's row. They are not a change: the sync token, the ctag and the change log stay, and no push is sent. The portal does not set them. Null means no client has opened it since.
 
 When a user is created in the admin panel:
 
@@ -323,9 +366,13 @@ calendars 1—— * calendarchanges
 calendars 1—— 0..1 holiday_calendars
 calendars 1—— 0..1 birthday_calendars
 calendars 1—— * calendar_reminders
+calendars 1—— 0..1 calendar_links
+calendars 1—— * deleted_objects
 addressbooks 1—— * cards
 addressbooks 1—— * addressbookchanges
 addressbooks 1—— * addressbookinstances
+addressbooks 1—— * deleted_objects
+users 1—— * deleted_objects       (user_id, the owner)
 ```
 
 ## Notes
@@ -335,3 +382,4 @@ addressbooks 1—— * addressbookinstances
 - Quota, timezone and locale are present from Version 1 so later features do not require schema changes.
 - The sabre table names and columns match sabre/dav 4.7.1 except for the differences listed above.
 - New calendars include `VTODO` when tasks are on and `VJOURNAL` when notes are on (`config/nexusdav.php`). Both are on by default. `VEVENT` is always included.
+- Automatic backups write the tables in `Backups::TABLES` as JSON Lines into an archive under `/data/backups` (see the guide's [Automatic backups](guide.md#automatic-backups)); the tables in `Backups::SKIPPED` (sessions, queues, caches, locks, imports in progress, diagnostics, the task history) are not saved. A guard test fails when a new table is in neither list, and every saved table needs an `id` column.

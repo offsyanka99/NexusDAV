@@ -1,6 +1,6 @@
 # Admin panel — Users page (UI draft)
 
-This is a design note, not part of the official documentation. The high-level description lives in [admin.md](../apps/admin.md). The landing page is described in [admin-dashboard.md](admin-dashboard.md). The page was built in PR 2 (users and app passwords) and PR 4 (calendars and address books) of the [implementation plan](../plans/implementation-plan-v1.md); this note describes it as built.
+This is a design note, not part of the official documentation. The high-level description lives in [admin.md](../apps/admin.md). The landing page is described in [admin-dashboard.md](admin-dashboard.md). The page was built in PR 2 (users and app passwords) and PR 4 (calendars and address books) of the implementation plan; this note describes it as built.
 
 ## Users page layout
 
@@ -120,7 +120,7 @@ Table columns:
 - Last used (or `Never`)
 - Created
 
-**Generate app password** button at the top of the table. Its modal asks for a name and an optional expiry. The new password (`{public id}.{secret}`) is shown once on the page, with a copy button; only a hash of the secret is stored.
+**Generate app password** button at the top of the table. Its modal asks for a name, an optional expiry and **Scopes** (Calendars, Contacts and Files, all ticked, at least one required, fixed afterwards; PR 110). The new password (`{public id}.{secret}`) is shown once on the page, with a copy button; only a hash of the secret is stored. The table has a **Scopes** column; a password from before PR 110 shows all three.
 
 Row action: **Revoke**, with a confirmation, shown while the password is not revoked. A revoked password stays in the list and can no longer sign in. The Diagnostics page lists the app passwords of every user with the same action.
 

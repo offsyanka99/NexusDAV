@@ -12,7 +12,7 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 
 **Version 2.** Import and export of `.ics` files includes notes. The user portal can edit that person's own notes (built: PR 57): a list of the notes of every calendar that holds them, with a calendar filter and search; create, edit and delete a note with a title, text and an optional date. This is the first NexusDAV screen that edits a note. The admin panel still does not.
 
-**Version 2.x.** No note-specific mail. Trash and restore of a deleted note is added. The **Text** field of a new or edited note gains a markdown toolbar (built: PR 106, released in 2.1.2, in the [Version 2.1.x plan](../plans/implementation-plan-v2.1.x.md)): bold, italic, underline, strikethrough, lists, headings, a quote, a line, a checkbox, a link and code (inline or a block), and **Preview**. The stored note stays a `VJOURNAL` whose `DESCRIPTION` is the markdown source; the portal renders it, and a read-only note opens rendered.
+**Version 2.x.** No note-specific mail. Trash and restore of a deleted note is added (built: PR 87): a note deleted from a client or the portal waits in the owner's **Trash** (`/notes/trash`) for **Keep deleted items for** days. The **Text** field of a new or edited note gains a markdown toolbar (built: PR 106, released in 2.1.2, in the Version 2.1.x plan): bold, italic, underline, strikethrough, lists, headings, a quote, a line, a checkbox, a link and code (inline or a block), and **Preview**. The stored note stays a `VJOURNAL` whose `DESCRIPTION` is the markdown source; the portal renders it, and a read-only note opens rendered.
 
 ## Who does what
 

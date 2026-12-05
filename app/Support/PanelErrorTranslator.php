@@ -43,6 +43,8 @@ final class PanelErrorTranslator
             'That collection has no owner.' => __('That collection has no owner.'),
             'App password name must be between 1 and 255 characters.' => __('App password name must be between 1 and 255 characters.'),
             'A user can have at most 100 app passwords in use. Revoke one first.' => __('A user can have at most 100 app passwords in use. Revoke one first.'),
+            'Choose at least one of calendars, contacts and files.' => __('Choose at least one of calendars, contacts and files.'),
+            'An app password can only be limited to calendars, contacts and files.' => __('An app password can only be limited to calendars, contacts and files.'),
             'This is not a NexusDAV settings file.' => __('This is not a NexusDAV settings file.'),
             'The file is larger than 256 KB.' => __('The file is larger than 256 KB.'),
             'This calendar does not take tasks.' => __('This calendar does not take tasks.'),

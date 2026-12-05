@@ -20,6 +20,8 @@ final class DiagnosticReason
             'main password used' => __('main password used'),
             'panel refused' => __('panel refused'),
             'bad password' => __('bad password'),
+            'bad code' => __('bad code'),
+            'two-factor cleared' => __('two-factor sign-in turned off'),
             'no password' => __('no password'),
             'many usernames' => __('many usernames'),
             'many requests' => __('many requests'),

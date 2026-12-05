@@ -54,6 +54,16 @@ final class DiagnosticsSummary
     }
 
     /**
+     * Changes an admin made to another user's account.
+     *
+     * @return Builder<DiagnosticEvent>
+     */
+    public static function accountChangesQuery(): Builder
+    {
+        return DiagnosticEvent::query()->where('kind', DiagnosticEvent::KIND_ACCOUNT_CHANGE);
+    }
+
+    /**
      * @param  Builder<DiagnosticEvent>  $query
      */
     private function sum(Builder $query, ?CarbonInterface $since): int

@@ -134,7 +134,10 @@ class Tasks extends PortalPage implements HasTable
                     ->label(__('Show completed'))
                     ->toggle(),
             ])
-            ->headerActions([$this->createTaskAction()])
+            ->headerActions([
+                $this->createTaskAction(),
+                Action::make('trash')->label(__('Trash'))->icon('heroicon-o-trash')->color('gray')->url(fn (): string => TasksTrash::getUrl()),
+            ])
             ->recordActions([
                 $this->toggleCompleteAction(),
                 $this->addSubtaskAction(),

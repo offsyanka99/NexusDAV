@@ -8,6 +8,7 @@ use App\Services\AppPasswordService;
 use App\Support\PanelErrorTranslator;
 use DateTimeInterface;
 use Filament\Actions\Action;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -62,6 +63,10 @@ class AppPasswordsRelationManager extends RelationManager
                 TextColumn::make('name')->label(__('Name')),
                 TextColumn::make('public_id')
                     ->label(__('Public id')),
+                TextColumn::make('scopes')
+                    ->label(__('Scopes'))
+                    ->state(fn (AppPassword $record): array => array_map(AppPassword::labelFor(...), $record->grantedScopes()))
+                    ->badge(),
                 TextColumn::make('expires_at')
                     ->label(__('Expires'))
                     ->dateTime()
@@ -93,6 +98,12 @@ class AppPasswordsRelationManager extends RelationManager
                         DateTimePicker::make('expires_at')
                             ->label(__('Expires'))
                             ->helperText(__('Optional.')),
+                        CheckboxList::make('scopes')
+                            ->label(__('Scopes'))
+                            ->options(AppPassword::choices())
+                            ->default(AppPassword::SCOPES)
+                            ->required()
+                            ->helperText(__('What a device with this password can open. It cannot be changed later.')),
                     ])
                     ->action(function (array $data): void {
                         $owner = $this->getOwnerRecord();
@@ -108,6 +119,7 @@ class AppPasswordsRelationManager extends RelationManager
                                 $owner,
                                 (string) $data['name'],
                                 is_string($expiresAt) || $expiresAt instanceof DateTimeInterface ? $expiresAt : null,
+                                (array) ($data['scopes'] ?? []),
                             );
                         } catch (InvalidArgumentException $exception) {
                             Notification::make()

@@ -40,6 +40,9 @@ final class DavAuthBackend extends AbstractBasic
 
     private ?int $appPasswordId = null;
 
+    /** @var list<string>|null */
+    private ?array $scopes = null;
+
     public function __construct(
         private AppPasswordService $passwords,
         private DiagnosticEventWriter $events,
@@ -72,6 +75,16 @@ final class DavAuthBackend extends AbstractBasic
     public function appPasswordId(): ?int
     {
         return $this->appPasswordId;
+    }
+
+    /**
+     * What the app password of the current request may open; null before sign-in.
+     *
+     * @return list<string>|null
+     */
+    public function scopes(): ?array
+    {
+        return $this->scopes;
     }
 
     /**
@@ -131,6 +144,7 @@ final class DavAuthBackend extends AbstractBasic
         $this->publicId = null;
         $this->username = null;
         $this->appPasswordId = null;
+        $this->scopes = null;
         $this->attemptedUsername = null;
 
         $result = parent::check($request, $response);
@@ -209,6 +223,7 @@ final class DavAuthBackend extends AbstractBasic
         $this->failureReason = null;
         $this->username = $user->username;
         $this->appPasswordId = (int) $appPassword->getKey();
+        $this->scopes = $appPassword->grantedScopes();
 
         return $user->username;
     }

@@ -10,17 +10,21 @@ use SensitiveParameter;
 
 /**
  * The signed-in user's main password, asked again before a change that
- * outlives the session: Change password and Generate app password (review,
- * issue 4). A wrong answer counts toward the portal sign-in limit of the
- * account, so the field cannot be used to guess the password.
+ * outlives the session: Change password, Generate app password and the
+ * two-factor dialogs (review, issue 4; PR 107). A wrong answer counts toward
+ * the sign-in limit of the account on that panel, so the field cannot be
+ * used to guess the password.
  */
 final class CurrentPassword
 {
     public function __construct(private AuthThrottle $throttle) {}
 
-    public function matches(User $user, #[SensitiveParameter] string $password): bool
+    public function matches(User $user, #[SensitiveParameter] string $password, string $source = DiagnosticEvent::SOURCE_PORTAL): bool
     {
-        if ($this->throttle->tooMany(DiagnosticEvent::SOURCE_PORTAL, $user->username)) {
+        // The admin sign-in counts by email, the portal's by username.
+        $login = $source === DiagnosticEvent::SOURCE_ADMIN ? (string) $user->email : $user->username;
+
+        if ($this->throttle->tooMany($source, $login)) {
             return false;
         }
 
@@ -28,7 +32,7 @@ final class CurrentPassword
             return true;
         }
 
-        $this->throttle->hit(DiagnosticEvent::SOURCE_PORTAL, $user->username);
+        $this->throttle->hit($source, $login);
 
         return false;
     }

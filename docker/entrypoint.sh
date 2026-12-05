@@ -107,6 +107,10 @@ if [ -d /data/files ] && [ "$(stat -c '%u:%g' /data/files)" != "$PUID:$PGID" ]; 
     chown -R -h nexusdav:nexusdav /data/files
 fi
 
+if [ -d /data/backups ] && [ "$(stat -c '%u:%g' /data/backups)" != "$PUID:$PGID" ]; then
+    chown -R -h nexusdav:nexusdav /data/backups
+fi
+
 if [ ! -s /data/app.key ]; then
     key=$(php -r 'echo "base64:".base64_encode(random_bytes(32));')
     (umask 077 && printf '%s' "$key" > /data/app.key)

@@ -12,6 +12,7 @@ use App\Services\AuthThrottle;
 use App\Services\Dav\AddressBookBackend;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\DavAuthBackend;
+use App\Services\Dav\ItemTrash;
 use App\Services\DiagnosticEventWriter;
 use App\Services\Mail\AccountMail;
 use App\Services\Mail\Invitations;
@@ -59,6 +60,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(PushChanges::class);
         $this->app->scoped(ResetGate::class);
         $this->app->scoped(Invitations::class);
+        $this->app->scoped(ItemTrash::class);
         $this->app->bind(PushSender::class, WebPushSender::class);
         $this->app->bind(PushResolver::class, SystemPushResolver::class);
     }

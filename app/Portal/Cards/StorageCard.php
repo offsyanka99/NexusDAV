@@ -16,8 +16,8 @@ use Illuminate\Support\Number;
 /**
  * The space the user's files take, from the last count and the changes
  * since, with Refresh (the Files app's card, PR 60 and PR 64), and the quota
- * bar when the user has a quota. While the worker counts it shows
- * "Counting…" and polls (PR 75).
+ * bar when the user has a quota, then the calendar and contact bytes (PR 89).
+ * While the worker counts it shows "Counting…" and polls (PR 75).
  */
 final class StorageCard extends DashboardCard
 {
@@ -32,15 +32,16 @@ final class StorageCard extends DashboardCard
         $storage = $user instanceof User ? Files::storage($user) : null;
 
         $counting = $user instanceof User && app(FileUsage::class)->isCountingUser($user);
+        $davUsage = $user instanceof User ? view('filament.portal.dav-usage', ['lines' => Files::davUsage($user)])->render() : '';
 
         if ($storage === null) {
-            return $counting
-                ? new HtmlString('<div wire:poll.5s>'.self::emptyState('heroicon-o-arrow-path', __('Counting…'))->toHtml().'</div>')
-                : self::emptyState('heroicon-o-folder', __('Not counted yet'));
+            return new HtmlString(($counting
+                ? '<div wire:poll.5s>'.self::emptyState('heroicon-o-arrow-path', __('Counting…'))->toHtml().'</div>'
+                : self::emptyState('heroicon-o-folder', __('Not counted yet'))->toHtml()).$davUsage);
         }
 
         if ($storage['files'] === 0 && $storage['complete']) {
-            return self::emptyState('heroicon-o-folder', __('No files yet.'), ['url' => Files::getUrl(), 'label' => __('Upload files')]);
+            return new HtmlString(self::emptyState('heroicon-o-folder', __('No files yet.'), ['url' => Files::getUrl(), 'label' => __('Upload files')])->toHtml().$davUsage);
         }
 
         return new HtmlString(view('filament.portal.cards.storage', [
@@ -50,6 +51,7 @@ final class StorageCard extends DashboardCard
             'counting' => $counting,
             'quota' => Files::quota($user, $storage),
             'trash' => Files::trashText(app(FileStore::class)->trashSize($user)),
+            'davUsage' => $davUsage,
         ])->render());
     }
 

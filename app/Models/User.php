@@ -8,9 +8,14 @@ use App\Services\Push\PushSubscriptions;
 use App\Services\UserService;
 use App\Support\LocaleCatalog;
 use Database\Factories\UserFactory;
+use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
+use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthenticationRecovery;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -20,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
@@ -42,12 +48,12 @@ use InvalidArgumentException;
     'quota_bytes',
 ])]
 #[Hidden(['password'])]
-class User extends Authenticatable implements FilamentUser, HasName
+class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, HasName
 {
     public const USERNAME_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,62}$/';
 
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, InteractsWithAppAuthentication, InteractsWithAppAuthenticationRecovery, Notifiable;
 
     protected static function booted(): void
     {
@@ -214,6 +220,51 @@ class User extends Authenticatable implements FilamentUser, HasName
         $password = $this->getAttributes()['password'] ?? null;
 
         return is_string($password) && $password !== '';
+    }
+
+    /**
+     * Two-factor sign-in is on (PR 107). Reads the stored column without
+     * decrypting it, so it also works when APP_KEY changed.
+     */
+    public function hasTwoFactor(): bool
+    {
+        $secret = $this->getAttributes()['app_authentication_secret'] ?? null;
+
+        return is_string($secret) && $secret !== '';
+    }
+
+    /**
+     * Turns two-factor sign-in off: the secret and the recovery codes go.
+     */
+    public function clearTwoFactor(): void
+    {
+        $this->forceFill([
+            'app_authentication_secret' => null,
+            'app_authentication_recovery_codes' => null,
+        ])->save();
+    }
+
+    /**
+     * A secret stored under another APP_KEY cannot be read: the sign-in is
+     * refused, and the log says which account, never the value.
+     */
+    public function getAppAuthenticationSecret(): ?string
+    {
+        try {
+            return $this->app_authentication_secret;
+        } catch (DecryptException $exception) { // @phpstan-ignore catch.neverThrown (the encrypted cast throws it on read)
+            Log::error('Two-factor secret cannot be read with the current APP_KEY', ['username' => $this->username]);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * The account name the authenticator app shows beside NexusDAV.
+     */
+    public function getAppAuthenticationHolderName(): string
+    {
+        return $this->username;
     }
 
     public function getFilamentName(): string
