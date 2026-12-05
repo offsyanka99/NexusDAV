@@ -165,7 +165,8 @@ final class AuthThrottle
 
     private function peerIsExplicitProxy(string $peer): bool
     {
-        if ($peer === '') {
+        // Laravel resolves "*" to the calling address, so the trusted list alone cannot tell.
+        if ($peer === '' || self::trustsEveryPeer()) {
             return false;
         }
 

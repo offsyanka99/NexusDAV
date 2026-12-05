@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Support\Facades\DB;
 use Sabre\DAV\Auth\Plugin as AuthPlugin;
 use Sabre\DAV\Server;
+use Throwable;
 
 /**
  * Keeps a copy of each event, task, note and contact a user deletes (PR 87),
@@ -85,7 +86,7 @@ final class ItemTrash
             return;
         }
 
-        $index = DB::table('item_index')->where('calendar_id', $calendarId)->where('uri', $uri)->first(['kind', 'title']);
+        $index = $this->indexRow('calendar_id', $calendarId, $uri, ['kind', 'title']);
         $kind = $index !== null ? (string) $index->kind : (self::KINDS[strtoupper((string) $object->componenttype)] ?? ItemIndex::EVENT);
 
         $this->keep($owner, $kind, ['calendar_id' => $calendarId], $uri, $object->uid, $index?->title, $object->calendardata, $object->etag);
@@ -104,7 +105,7 @@ final class ItemTrash
             return;
         }
 
-        $index = DB::table('item_index')->where('addressbook_id', $addressBookId)->where('uri', $uri)->first(['uid', 'title']);
+        $index = $this->indexRow('addressbook_id', $addressBookId, $uri, ['uid', 'title']);
 
         $this->keep($owner, ItemIndex::CONTACT, ['addressbook_id' => $addressBookId], $uri, $index?->uid, $index?->title, $card->carddata, $card->etag);
     }
@@ -115,6 +116,21 @@ final class ItemTrash
     public static function purge(int $days): int
     {
         return DB::table(self::TABLE)->where('deleted_at', '<', now()->subDays(max(1, $days)))->delete();
+    }
+
+    /**
+     * The index only adds a title; a failing index must not fail the delete.
+     * The savepoint keeps a PostgreSQL transaction usable after an error.
+     *
+     * @param  list<string>  $columns
+     */
+    private function indexRow(string $column, int $collectionId, string $uri, array $columns): ?object
+    {
+        try {
+            return DB::transaction(fn () => DB::table('item_index')->where($column, $collectionId)->where('uri', $uri)->first($columns));
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

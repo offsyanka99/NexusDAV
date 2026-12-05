@@ -8,7 +8,7 @@
 
 ## Status
 
-The current release is **2.2.0**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
+The current release is **2.2.1**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
@@ -62,7 +62,7 @@ Setup, configuration, backup and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.0`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.1`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
