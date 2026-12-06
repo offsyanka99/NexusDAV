@@ -1420,7 +1420,7 @@
     "Template saved": "Template saved",
     "The built-in subject": "The built-in subject",
     "Too many test messages": "Too many test messages",
-    "At most five test messages an hour. Try again later.": "At most five test messages an hour. Try again later.",
+    "At most ten test messages an hour. Try again later.": "At most ten test messages an hour. Try again later.",
     "Could not send": "Could not send",
     "Test message queued": "Test message queued",
     "It goes to :address when the queue worker takes it.": "It goes to :address when the queue worker takes it.",

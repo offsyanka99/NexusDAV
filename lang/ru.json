@@ -1420,7 +1420,7 @@
     "Template saved": "Шаблон сохранён",
     "The built-in subject": "Встроенная тема",
     "Too many test messages": "Слишком много тестовых писем",
-    "At most five test messages an hour. Try again later.": "Не больше пяти тестовых писем в час. Повторите позже.",
+    "At most ten test messages an hour. Try again later.": "Не больше десяти тестовых писем в час. Повторите позже.",
     "Could not send": "Не удалось отправить",
     "Test message queued": "Тестовое письмо поставлено в очередь",
     "It goes to :address when the queue worker takes it.": "Оно уйдёт на :address, когда его возьмёт обработчик очереди.",

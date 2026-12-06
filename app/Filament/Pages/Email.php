@@ -50,7 +50,7 @@ class Email extends SettingsPage implements HasTable
 {
     use InteractsWithTable;
 
-    public const TESTS_PER_HOUR = 5;
+    public const TESTS_PER_HOUR = 10;
 
     public const DELIVERY = 'delivery';
 
@@ -413,7 +413,7 @@ class Email extends SettingsPage implements HasTable
         $key = 'nexusdav-template-test:'.$user->getKey();
 
         if (RateLimiter::tooManyAttempts($key, self::TESTS_PER_HOUR)) {
-            Notification::make()->warning()->title(__('Too many test messages'))->body(__('At most five test messages an hour. Try again later.'))->send();
+            Notification::make()->warning()->title(__('Too many test messages'))->body(__('At most ten test messages an hour. Try again later.'))->send();
 
             return;
         }
