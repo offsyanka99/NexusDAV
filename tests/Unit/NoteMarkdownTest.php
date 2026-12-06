@@ -95,6 +95,8 @@ class NoteMarkdownTest extends TestCase
     {
         $markdown = new NoteMarkdown;
 
+        $this->assertStringContainsString('<table>', (new NoteMarkdown(tables: true))->toHtml("| a | b |\n|---|---|\n| 1 | 2 |"));
+        $this->assertStringNotContainsString('<table', $markdown->toHtml("| a | b |\n|---|---|\n| 1 | 2 |"));
         $this->assertSame("<p>one<br>\ntwo</p>\n", $markdown->toHtml("one\ntwo"));
         $this->assertSame('', $markdown->toHtml("  \n"));
         $this->assertTrue(NoteMarkdown::allowedUrl('HTTPS://example.org'));

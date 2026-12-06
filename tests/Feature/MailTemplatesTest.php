@@ -73,7 +73,7 @@ class MailTemplatesTest extends TestCase
         $this->assertSame($root->email, $mail->to);
         $this->assertSame('Server, 24 hours', $mail->subject);
         $this->assertSame("# Summary\n\nNew users: 1. Free space: OK.\n", $mail->text);
-        $this->assertStringContainsString('<h1>Summary</h1>', (string) $mail->html);
+        $this->assertStringContainsString('>Summary</h1>', (string) $mail->html);
     }
 
     public function test_the_agenda_repeats_its_events_and_leaves_out_an_empty_tasks_section(): void
@@ -173,11 +173,40 @@ class MailTemplatesTest extends TestCase
 
         $html = (string) $message->html;
         $this->assertStringStartsWith('<!DOCTYPE html>', $html);
-        $this->assertStringContainsString('<h1>Plan the &lt;script&gt;alert(1)&lt;/script&gt;</h1>', $html);
+        $this->assertStringContainsString('>Plan the &lt;script&gt;alert(1)&lt;/script&gt;</h1>', $html);
         $this->assertStringNotContainsString('<script', $html);
         $this->assertStringNotContainsString('<img', $html);
         $this->assertStringNotContainsString('href="https://evil.test"', $html);
         $this->assertStringContainsString('<strong>*Room* [4](https://evil.test)</strong>', $html);
+    }
+
+    public function test_a_table_in_a_template_becomes_a_styled_html_table_and_a_value_cannot_add_a_cell(): void
+    {
+        $this->templates()->save(MailTemplates::ADMIN_SUMMARY, '', implode("\n", [
+            '# Server summary',
+            '',
+            '| Metric | Value |',
+            '|---|--:|',
+            '| New users | **{{new_users}}** |',
+            '| Free disk space | {{disk}} |',
+            '',
+            '> Automated report.',
+        ]));
+
+        $message = $this->templates()->apply(new MailMessage('admin-report', 'ada@example.com', 'Built-in', 'Built-in text'), MailTemplates::ADMIN_SUMMARY, 'en', [
+            'new_users' => 2, 'failed_signins' => 0, 'failed_jobs' => 0, 'disk' => 'low | <b>x</b>', 'hours' => 24,
+        ]);
+
+        $html = (string) $message->html;
+        $this->assertStringNotContainsString('| Metric |', $html);
+        $this->assertStringContainsString('<table style="margin:0 0 16px;border-collapse:collapse">', $html);
+        $this->assertMatchesRegularExpression('~<th style="[^"]*border:1px solid #9ca3af[^"]*text-align:left">Metric</th>~', $html);
+        $this->assertMatchesRegularExpression('~<th style="[^"]*text-align:right" align="right">Value</th>~', $html);
+        $this->assertMatchesRegularExpression('~<td style="[^"]*text-align:right" align="right">low \| &lt;b&gt;x&lt;/b&gt;</td>~', $html);
+        $this->assertSame(4, substr_count($html, '<td '));
+        $this->assertMatchesRegularExpression('~<blockquote style="[^"]*border-left:3px solid #9ca3af~', $html);
+        $this->assertMatchesRegularExpression('~<h1 style="[^"]+">Server summary</h1>~', $html);
+        $this->assertStringNotContainsString('<b>', $html);
     }
 
     public function test_an_invitation_with_a_template_keeps_its_calendar_part(): void
@@ -259,7 +288,7 @@ class MailTemplatesTest extends TestCase
             ->assertSee('Lockout notice')
             ->mountAction(TestAction::make('preview')->table($id))
             ->assertMountedActionModalSee('Locked for 15 minutes')
-            ->assertMountedActionModalSeeHtml('<h1>Hello ada</h1>');
+            ->assertMountedActionModalSeeHtml('>Hello ada</h1>');
         Bus::assertNotDispatched(SendMail::class);
 
         Livewire::test(Email::class)

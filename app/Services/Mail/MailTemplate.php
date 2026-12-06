@@ -15,7 +15,8 @@ use InvalidArgumentException;
  * between double braces is refused when the template is read.
  *
  * The text part is the filled Markdown. The HTML part is that Markdown with
- * every value escaped, rendered by NoteMarkdown: a value is always text.
+ * every value escaped, rendered by NoteMarkdown with tables: a value is
+ * always text.
  *
  * @phpstan-type Leaf array{0: string, 1: string}
  * @phpstan-type Node array{0: string, 1: string, 2?: bool, 3?: list<Leaf>}
@@ -90,7 +91,7 @@ final class MailTemplate
         return [
             'subject' => $subject,
             'text' => $this->render($this->body, $values, $lists, false),
-            'html' => app(NoteMarkdown::class)->toHtml($this->render($this->body, $values, $lists, true)),
+            'html' => (new NoteMarkdown(tables: true))->toHtml($this->render($this->body, $values, $lists, true)),
         ];
     }
 

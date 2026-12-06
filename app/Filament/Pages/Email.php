@@ -382,7 +382,7 @@ class Email extends SettingsPage implements HasTable
             'error' => null,
             'subject' => $filled['subject'] ?? __('The built-in subject'),
             'text' => $filled['text'],
-            'html' => $filled['html'],
+            'html' => MailTemplates::styled($filled['html']),
         ]);
     }
 

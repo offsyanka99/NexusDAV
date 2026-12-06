@@ -100,11 +100,59 @@ class MailTemplates
     }
 
     /**
+     * Inline styles of the HTML part, since many mail clients drop a style
+     * sheet. No text or background colour, so a dark client stays readable.
+     */
+    private const STYLES = [
+        'h1' => 'margin:0 0 16px;font-size:22px;line-height:1.3;font-weight:700',
+        'h2' => 'margin:24px 0 8px;font-size:18px;line-height:1.3;font-weight:600',
+        'h3' => 'margin:20px 0 8px;font-size:16px;line-height:1.3;font-weight:600',
+        'p' => 'margin:0 0 12px',
+        'ul' => 'margin:0 0 12px;padding-left:24px',
+        'ol' => 'margin:0 0 12px;padding-left:24px',
+        'li' => 'margin:2px 0',
+        'blockquote' => 'margin:16px 0;padding:12px 16px 0;border-left:3px solid #9ca3af;color:#6b7280',
+        'table' => 'margin:0 0 16px;border-collapse:collapse',
+        'th' => 'padding:6px 12px;border:1px solid #9ca3af;font-weight:600;text-align:left',
+        'td' => 'padding:6px 12px;border:1px solid #9ca3af;text-align:left',
+        'pre' => 'margin:0 0 12px;padding:8px 12px;border:1px solid #9ca3af;border-radius:4px;white-space:pre-wrap',
+        'code' => 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px',
+        'hr' => 'margin:20px 0;border:0;border-top:1px solid #9ca3af',
+        'a' => 'color:#3b82f6;text-decoration:underline',
+    ];
+
+    /**
      * The HTML part around the rendered Markdown.
      */
     public static function document(string $html): string
     {
-        return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"></head><body>\n".$html."</body></html>\n";
+        return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">"
+            .'<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">'
+            ."</head><body style=\"margin:0;padding:16px\">\n"
+            .'<div style="max-width:640px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5">'
+            ."\n".self::styled($html)."</div>\n</body></html>\n";
+    }
+
+    /**
+     * The rendered Markdown with an inline style on each element. Text and
+     * attribute values are escaped by the renderer, so every `<` here starts
+     * one of its own tags.
+     */
+    public static function styled(string $html): string
+    {
+        return (string) preg_replace_callback(
+            '/<('.implode('|', array_keys(self::STYLES)).')(?=[\s>\/])([^>]*)>/',
+            function (array $tag): string {
+                $style = self::STYLES[$tag[1]];
+
+                if (preg_match('/\salign="(left|center|right)"/', $tag[2], $align) === 1) {
+                    $style = (string) preg_replace('/text-align:left$/', 'text-align:'.$align[1], $style);
+                }
+
+                return '<'.$tag[1].' style="'.$style.'"'.$tag[2].'>';
+            },
+            $html,
+        );
     }
 
     /**
