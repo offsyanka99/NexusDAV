@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\Configuration;
+use App\Filament\Pages\Email;
 use App\Filament\Pages\Settings;
 use App\Models\Setting;
 use App\Models\User;
@@ -64,6 +65,7 @@ class SettingsTransferTest extends TestCase
 
         Livewire::test(Settings::class)->call('save')->assertHasNoFormErrors();
         Livewire::test(Configuration::class)->call('save')->assertHasNoFormErrors();
+        Livewire::test(Email::class)->call('save')->assertHasNoFormErrors();
         $this->assertGreaterThanOrEqual(20, Setting::query()->count());
 
         $settings = app(SettingsTransfer::class)->export()['settings'];
@@ -204,7 +206,7 @@ class SettingsTransferTest extends TestCase
             '{"format":"nexusdav-settings","format_version":1,"settings":[1,2]}' => 'This is not a NexusDAV settings file.',
             '{"format":"nexusdav-settings","format_version":"1","settings":{}}' => 'This is not a NexusDAV settings file.',
             '{"format":"nexusdav-settings","format_version":2,"app_version":"2.1.0","settings":{}}' => 'This file comes from a newer NexusDAV (2.1.0). Upgrade this server first.',
-            str_repeat(' ', SettingsTransfer::MAX_BYTES + 1) => 'The file is larger than 256 KB.',
+            str_repeat(' ', SettingsTransfer::MAX_BYTES + 1) => 'The file is larger than 1 MB.',
         ] as $contents => $message) {
             try {
                 $transfer->parse((string) $contents);

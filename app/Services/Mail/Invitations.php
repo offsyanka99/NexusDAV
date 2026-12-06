@@ -53,6 +53,7 @@ class Invitations
     public function __construct(
         private OutboundMail $mail,
         private DiagnosticEventWriter $diagnostics,
+        private MailTemplates $templates,
     ) {}
 
     /**
@@ -205,9 +206,9 @@ class Invitations
 
             RateLimiter::hit($key, 3600);
             $cancel = $message['kind'] === self::CANCEL;
-            [$subject, $text] = $this->text($user, $organizer, $message['kind'], self::master($message['calendar']));
+            [$subject, $text, $values] = $this->text($user, $organizer, $message['kind'], self::master($message['calendar']));
 
-            $this->mail->queue(new MailMessage(
+            $this->mail->queue($this->templates->apply(new MailMessage(
                 self::TYPE,
                 $message['to'],
                 $subject,
@@ -215,7 +216,7 @@ class Invitations
                 $organizer,
                 self::itip($message['calendar'], $cancel ? 'CANCEL' : 'REQUEST'),
                 $cancel ? 'CANCEL' : 'REQUEST',
-            ));
+            ), MailTemplates::INVITATION, $user->resolvedLocale(), $values));
         }
 
         if ($over > 0) {
@@ -228,7 +229,9 @@ class Invitations
     }
 
     /**
-     * @return array{string, string}
+     * The subject, the text, and the values a template gets.
+     *
+     * @return array{string, string, array<string, string>}
      */
     private function text(User $user, string $organizer, string $kind, Component $event): array
     {
@@ -248,9 +251,10 @@ class Invitations
 
         $lines = [$first];
         $start = isset($event->DTSTART) ? $event->DTSTART : null;
+        $when = $start instanceof DateTimeProperty ? self::when($start) : '';
 
-        if ($start instanceof DateTimeProperty) {
-            $lines[] = __('When: :time', ['time' => self::when($start)], $locale);
+        if ($when !== '') {
+            $lines[] = __('When: :time', ['time' => $when], $locale);
         }
 
         $location = trim((string) ($event->LOCATION ?? ''));
@@ -265,7 +269,14 @@ class Invitations
 
         $lines[] = __('Replies to this email go to :address.', $replace, $locale);
 
-        return [$subject, implode("\n\n", $lines)];
+        return [$subject, implode("\n\n", $lines), [
+            'kind' => MailTemplates::invitationWord($kind, $locale),
+            'title' => $replace['summary'],
+            'when' => $when,
+            'where' => $location,
+            'description' => trim((string) ($event->DESCRIPTION ?? '')),
+            'organizer' => $replace['organizer'],
+        ]];
     }
 
     private static function when(DateTimeProperty $start): string

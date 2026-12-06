@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Mail\MailTemplates;
 use App\Services\Mail\OutboundMail;
 use App\Services\Scheduling\CronSchedule;
 use App\Services\Scheduling\ScheduledTasks;
@@ -18,7 +19,9 @@ use InvalidArgumentException;
  * does not pin today's default on another server; the panel pages save every
  * field, so a saved row does not mean the admin changed it. Nothing else of
  * the settings table is exported (the WebDAV-Push keys), and no users or
- * data.
+ * data. The email templates (PR 114) are in `mail_templates`; an import of
+ * a file with that list replaces the saved templates, one without it
+ * leaves them as they are.
  *
  * An import is shown first: what would change, what is already the same and
  * what is skipped, with the reason. Applying it goes through
@@ -30,7 +33,7 @@ final class SettingsTransfer
 
     public const FORMAT_VERSION = 1;
 
-    public const MAX_BYTES = 256 * 1024;
+    public const MAX_BYTES = 1024 * 1024;
 
     public const SKIP_ENVIRONMENT = 'environment';
 
@@ -56,7 +59,7 @@ final class SettingsTransfer
     }
 
     /**
-     * @return array{format: string, format_version: int, app_version: string, exported_at: string, settings: array<string, mixed>}
+     * @return array{format: string, format_version: int, app_version: string, exported_at: string, settings: array<string, mixed>, mail_templates: list<array{name: string, locale: ?string, body: string}>}
      */
     public function export(): array
     {
@@ -76,6 +79,7 @@ final class SettingsTransfer
             'app_version' => (string) config('nexusdav.version', 'dev'),
             'exported_at' => now()->utc()->format('Y-m-d\TH:i:s\Z'),
             'settings' => $values,
+            'mail_templates' => app(MailTemplates::class)->export(),
         ];
     }
 
@@ -96,7 +100,7 @@ final class SettingsTransfer
     public function parse(string $contents): array
     {
         if (strlen($contents) > self::MAX_BYTES) {
-            throw new InvalidArgumentException('The file is larger than 256 KB.');
+            throw new InvalidArgumentException('The file is larger than 1 MB.');
         }
 
         try {
@@ -117,6 +121,28 @@ final class SettingsTransfer
         }
 
         return $file['settings'];
+    }
+
+    /**
+     * The email templates of a file that parse() accepted, or null when the
+     * file has none (an older export).
+     *
+     * @return list<mixed>|null
+     */
+    public function templates(string $contents): ?array
+    {
+        $file = json_decode($contents, true, 16);
+        $templates = is_array($file) ? ($file['mail_templates'] ?? null) : null;
+
+        if ($templates === null) {
+            return null;
+        }
+
+        if (! is_array($templates) || ! array_is_list($templates)) {
+            throw new InvalidArgumentException('This is not a NexusDAV settings file.');
+        }
+
+        return $templates;
     }
 
     /**

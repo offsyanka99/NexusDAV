@@ -43,7 +43,7 @@ class AdminPagesTest extends TestCase
 
     public function test_only_active_admins_can_open_the_panel_pages(): void
     {
-        $pages = ['/admin', '/admin/settings', '/admin/configuration', '/admin/diagnostics'];
+        $pages = ['/admin', '/admin/settings', '/admin/configuration', '/admin/email', '/admin/diagnostics'];
 
         foreach ($pages as $page) {
             $this->get($page)->assertRedirect('/admin/login');

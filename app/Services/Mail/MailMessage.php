@@ -10,13 +10,16 @@ use Symfony\Component\Mime\Part\TextPart;
 
 /**
  * One mail, as the queue keeps it until the worker sends it. Plain text,
- * and for an invitation (PR 98) an iCalendar part with its iTIP method
- * beside it. `type` names the kind of mail for the log and Diagnostics,
- * which show it with the recipient's domain and never the address or the
- * text.
+ * an HTML part when an email template filled it (PR 114), and for an
+ * invitation (PR 98) an iCalendar part with its iTIP method beside it.
+ * `type` names the kind of mail for the log and Diagnostics, which show it
+ * with the recipient's domain and never the address or the text.
  */
 final class MailMessage
 {
+    // Not promoted, so a job queued before PR 114 still unserializes.
+    public ?string $html = null;
+
     public function __construct(
         public string $type,
         public string $to,
@@ -51,6 +54,10 @@ final class MailMessage
             $email->replyTo($this->replyTo);
         }
 
+        if ($this->html !== null && $this->calendar === null) {
+            $email->html($this->html);
+        }
+
         if ($this->calendar !== null) {
             // multipart/alternative with text/calendar; method=… is what
             // calendar clients and webmail read as an invitation.
@@ -70,7 +77,9 @@ final class MailMessage
                 }
             };
 
-            $email->setBody(new AlternativePart(new TextPart($this->text), $calendar));
+            $email->setBody($this->html === null
+                ? new AlternativePart(new TextPart($this->text), $calendar)
+                : new AlternativePart(new TextPart($this->text), new TextPart($this->html, 'utf-8', 'html'), $calendar));
         }
 
         return $email;

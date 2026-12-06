@@ -53,6 +53,7 @@ class Reminders
     public function __construct(
         private OutboundMail $mail,
         private DiagnosticEventWriter $diagnostics,
+        private MailTemplates $templates,
     ) {}
 
     public function changed(int $calendarId, string $objectUri, ?string $before, ?string $after): void
@@ -148,7 +149,8 @@ class Reminders
         $summary = trim((string) ($event->SUMMARY ?? ''));
         $local = $start->setTimezone($zone);
         $allDay = isset($event->DTSTART) && $event->DTSTART instanceof DateTimeProperty && ! $event->DTSTART->hasTime();
-        $lines = [__('When: :time', ['time' => $allDay ? $local->format('Y-m-d') : $local->format('Y-m-d H:i').' ('.$zone->getName().')'], $locale)];
+        $when = $allDay ? $local->format('Y-m-d') : $local->format('Y-m-d H:i').' ('.$zone->getName().')';
+        $lines = [__('When: :time', ['time' => $when], $locale)];
         $location = trim((string) ($event->LOCATION ?? ''));
         $description = trim((string) ($event->DESCRIPTION ?? ''));
 
@@ -160,12 +162,15 @@ class Reminders
             $lines[] = $description;
         }
 
-        $this->mail->queue(new MailMessage(
-            self::TYPE,
-            $owner->email,
-            $summary !== '' ? $summary : __('(no title)', [], $locale),
-            implode("\n\n", $lines),
-        ));
+        $title = $summary !== '' ? $summary : __('(no title)', [], $locale);
+        $message = new MailMessage(self::TYPE, $owner->email, $title, implode("\n\n", $lines));
+
+        $this->mail->queue($this->templates->apply($message, MailTemplates::REMINDER, $locale, [
+            'title' => $title,
+            'when' => $when,
+            'where' => $location,
+            'description' => $description,
+        ]));
     }
 
     /**

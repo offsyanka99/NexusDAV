@@ -51,7 +51,7 @@ Before you start: run the queue worker, have an SMTP account you can sign in to 
 |---|---|---|
 | H1 | Open the Dashboard | **Server status** shows Database, Disk (OK with free of total), Queue (Running, waiting and failed counts) and Email **Off**. **Diagnostics → Health** shows the same three entries without Email |
 | H2 | Stop the worker; wait five minutes; reload | Queue **Not running**. Start it again: **Running** |
-| H3 | **Configuration → Email**: fill in the SMTP account, save, **Send a test message** | "Test message sent", and the message arrives. The log has `Mail sent` with type `test` and the domain only |
+| H3 | **Email → Delivery**: fill in the SMTP account, save, **Send a test message** | "Test message sent", and the message arrives. The log has `Mail sent` with type `test` and the domain only |
 | H4 | Dashboard → Email | **OK**, "Last sent" a moment ago. **Check**: "The mail server answered and accepted the sign-in" |
 | H5 | Save a wrong SMTP password; Dashboard → **Check** | **Unavailable**, "The sign-in was refused.", with no host or server answer on the page. Set a host that does not answer: "Could not connect." within about 5 seconds |
 | H6 | With the wrong password, request a password link from the portal sign-in page | After the tries (about 1, 5, 15 and 60 minutes; or stop the worker and use `queue:work --once` to speed up) **Diagnostics → Mail** shows the mail **Waiting to try again**, then **Failed**, with type "Password link" and the recipient's domain, never the address. **Needs attention** shows "1 email failed to send" |

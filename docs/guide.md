@@ -8,7 +8,7 @@ Related documents:
 - [Data model](data-model.md) — tables and relationships
 - [DAV endpoints](dav-endpoints.md) — sabre/dav paths
 
-Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.2.3` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. 2.1.1 adds outbound email through one SMTP account, Dashboard health for the disk, the queue and email, a portal upload that continues after a reload, and a queued import for a calendar or address-book file over 20 MB. 2.1.2 adds read-only viewing of images, PDFs, video and text files in Files, and a markdown toolbar on a note. 2.2.0 adds two-factor sign-in, automatic backups with restore, a Trash for events, tasks, notes and contacts, read-only calendar links, app password scopes, a Not synced list on Diagnostics, secrets from files and a Prometheus metrics endpoint. 2.2.1 is the first published image of 2.2.0 (its build stopped on a failing test) and adds security updates of Laravel and web-token/jwt-library. 2.2.3 copies each backup to a mounted folder, a WebDAV folder or an SFTP folder, adds a Backups on/off switch and lists failed queue jobs on Diagnostics. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
+Version 1 and Version 2 are built. Releases are published as `ghcr.io/offsyanka99/nexusdav` for amd64 and arm64. The current release is `2.2.4` (first release `0.1.0`). 2.0.0 adds the user portal (on by default), scheduled server tasks and a free-space limit for uploads; 2.0.1 fixes the portal calendar and updates dependencies. 2.1.0 adds repeating events, drag, a color on one event and birthday calendars in the portal, contact photos and duplicate merge, a file quota, and a Trash for deleted files, including moving several files and uploading or downloading a folder. 2.1.1 adds outbound email through one SMTP account, Dashboard health for the disk, the queue and email, a portal upload that continues after a reload, and a queued import for a calendar or address-book file over 20 MB. 2.1.2 adds read-only viewing of images, PDFs, video and text files in Files, and a markdown toolbar on a note. 2.2.0 adds two-factor sign-in, automatic backups with restore, a Trash for events, tasks, notes and contacts, read-only calendar links, app password scopes, a Not synced list on Diagnostics, secrets from files and a Prometheus metrics endpoint. 2.2.1 is the first published image of 2.2.0 (its build stopped on a failing test) and adds security updates of Laravel and web-token/jwt-library. 2.2.3 copies each backup to a mounted folder, a WebDAV folder or an SFTP folder, adds a Backups on/off switch and lists failed queue jobs on Diagnostics. 2.2.4 adds uploadable email templates, an Email page (the email settings moved there from Configuration) and example templates in `examples/email-templates/`. "Version 1" and "Version 1.x" in these documents name the feature plan, not release numbers. 1.6.0 follows 0.5.0 and adds the export and import of server settings and a factory reset (Danger Zone on the Configuration page). 0.5.0 completed the five milestones of the Version 1.x plan: the admin panel in English and Russian (M1), reliable sync (M2), sharing of calendars and address books (M3), Files, WebDAV file storage (M4), and WebDAV-Push with a queue worker (M5). The server passes automated sync tests with the vdirsyncer and python caldav clients, and 0.1.1 was tested by hand with DAVx5 and Thunderbird; Apple clients have not been tried by the project yet (see [Client compatibility](#client-compatibility)).
 
 NexusDAV is built for homelabs and small teams that want calendars, contacts, tasks, notes and files without running a full groupware suite.
 
@@ -26,7 +26,7 @@ Current limitations:
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.3`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.4`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git
@@ -412,7 +412,7 @@ SQLite runs in WAL mode with a busy timeout of 5 seconds, so a DAV write and the
 
 Outbound email (Version 2.x) goes to one external SMTP account, which delivers it. NexusDAV runs no mail server, does not deliver to the recipient's own server, and does not receive email. Email is off by default; with it off, nothing is queued or sent and everything else works as before.
 
-- **Set it up** under **Configuration → Email**: **Outbound email**, the **SMTP server**, **Port**, **Encryption** (**STARTTLS**, usually port 587, requires STARTTLS; **TLS**, usually port 465, is TLS from the start; **None** is plain, without STARTTLS, and sends the password unencrypted), **Username** (empty: no sign-in), **Password**, **From address** and **From name**. Each field can be set by its environment variable instead ([Settings in the admin panel](#settings-in-the-admin-panel)), and is then locked.
+- **Set it up** on the **Email** page, tab **Delivery** (in earlier versions, the **Email** section of **Configuration**): **Outbound email**, the **SMTP server**, **Port**, **Encryption** (**STARTTLS**, usually port 587, requires STARTTLS; **TLS**, usually port 465, is TLS from the start; **None** is plain, without STARTTLS, and sends the password unencrypted), **Username** (empty: no sign-in), **Password**, **From address** and **From name**. Each field can be set by its environment variable instead ([Settings in the admin panel](#settings-in-the-admin-panel)), and is then locked.
 - **The password** is stored encrypted with `APP_KEY`, like the WebDAV-Push keys, is never shown again (leave the field empty to keep it), is not in the settings file, and is never logged. A password set by `NEXUSDAV_SMTP_PASSWORD` is not stored in the database. After a change of `APP_KEY`, enter it again.
 - **Send a test message** (under the fields) uses the saved settings and sends one message to your own address at once. It reports success, or that it could not connect, the sign-in was refused or the address was refused; it shows no host or server answer, and the log gets the error's class only.
 - **Sending:** every other mail is a job for the [queue worker](#queue-worker-optional), so a page or a DAV request never waits for SMTP, and a mail that fails never undoes the change it is about. A failure is tried again after 1, 5, 15 and 60 minutes, then kept as a failed job. The mailer is built from the settings when each mail is sent, so a change applies to the next mail with no restart. A log line of a mail has its type and the recipient's domain, never the address or the text. `GET /health` does not check SMTP, so a mail server that is down never restarts the container.
@@ -422,8 +422,8 @@ Outbound email (Version 2.x) goes to one external SMTP account, which delivers i
 
 - **Password links.** **Forgot password?** on the sign-in page of the portal and of the admin panel asks for the email address and sends a link that sets a new password (at least 12 characters). The page answers the same way whether or not the address has an account. A link works once and for 60 minutes; a second request within a minute sends nothing new. The token is stored hashed (`password_reset_tokens`); a new email address or a new password voids a link sent before. Setting the password signs out every panel session of the account; app passwords keep working. A signed-in user has **Email me a password link** on the portal's **Account** page, for when they forget the current one. With email off, the page says email is not set up, and an admin's password is reset with the [shell command](#resetting-the-admin-password). The admin panel's link is for active admins; the portal's for every active user while the portal is on.
 - **New users.** **Create user** with the password left empty can tick **Email a sign-in link** (shown while the portal is on, disabled while email is off): the new user gets a link to choose a password in the portal. Admins still need a password when they are created.
-- **Sign-in notices** (`NEXUSDAV_MAIL_LOGIN`, off by default): one mail at each sign-in to the admin panel or the portal, with the time and the panel. DAV requests send none.
-- **Lockout notices** (`NEXUSDAV_MAIL_LOCKOUT`, off by default): one mail when too many wrong passwords block sign-ins to an account (DAV, the portal or the admin panel), however many tries the block then refuses. A name that is not an account gets no mail, and the answer to the client is the same.
+- **Sign-in notices** (`NEXUSDAV_MAIL_LOGIN`, off by default, on the Email page's **Notices** tab): one mail at each sign-in to the admin panel or the portal, with the time and the panel. DAV requests send none.
+- **Lockout notices** (`NEXUSDAV_MAIL_LOCKOUT`, off by default, on the **Notices** tab): one mail when too many wrong passwords block sign-ins to an account (DAV, the portal or the admin panel), however many tries the block then refuses. A name that is not an account gets no mail, and the answer to the client is the same.
 - At most 10 account mails reach one user in an hour; the others are not sent, and the log counts them.
 
 **Share notices** (Version 2.x): when a calendar or an address book is shared with a user, from the portal or from the admin panel, that user gets one email in their language: who owns it, its name, and whether the access is read only or read and write. Changing the access or removing the share sends nothing; sharing again after a removal sends a new notice. A disabled user gets none. The share is saved first, so email off or a mail that fails never undoes it; with email off, the message after sharing says "No email was sent: outbound email is off." At most 50 share notices an hour go out for one owner's collections; the others are counted in the log.
@@ -449,6 +449,53 @@ Outbound email (Version 2.x) goes to one external SMTP account, which delivers i
 - **Daily agenda** (`agenda-mail`, daily at 06:30, off for every user until they turn it on): **Daily agenda by email** on the portal's **Account** page. The user gets their events of the next seven days, from the calendars they show in the portal (their own and those shared with them), and their overdue tasks, in their language and time zone. A day with neither sends nothing. While the portal is off, no agenda is sent, since the switch is on the portal.
 
 Replies to emailed invitations are not read or processed. People who have an account respond through on-server CalDAV scheduling (Version 2).
+
+#### Email templates
+
+Every mail above has a built-in plain text in the recipient's language. An admin can replace the text of one kind of mail with a Markdown template, on the Email page's **Templates** tab. A mail with no template keeps the built-in text.
+
+Ready-made templates for every name, in English and Russian, are in the repository under `examples/email-templates/en/` and `examples/email-templates/ru/`. Each file is named after its template, for example `template_password_reset.md`. Upload one, choose the same name and its language, and change the wording as you like.
+
+- **Upload template:** choose the **Name** (which mail it replaces), the **Language** (**Any**, or one language of the server) and a `.md` or `.txt` file, UTF-8, at most 32 KB. A template with the same name and language is replaced. The file name does not matter.
+- **Which template a mail uses:** the one in the recipient's language, then the one for **Any**, then the built-in text. With only an **Any** template and a Russian one, an English recipient gets the **Any** one.
+- **The mail:** the text part is the Markdown with the values filled in; the HTML part is the same Markdown rendered as for notes (headings, lists, bold, links to `http`, `https` and `mailto`; HTML in the template is shown as text, and an image is its label, so nothing is loaded). An invitation keeps its calendar part. A template cannot change the recipient, the From address, the reply-to address or any header but the subject.
+- **Subject:** an optional first line `Subject: …` replaces the built-in subject. It is one line, at most 200 characters after filling; without it the built-in subject is used.
+- **Placeholders:** `{{name}}` inserts a value as text: a value never adds markup, and in a one-line value a line break becomes a space. `{{#list}}…{{/list}}` repeats its inside for each item of the list; a section whose inside uses none of the item's values (a heading) is shown once when the list has items, and left out when it is empty. `{{^list}}…{{/list}}` is shown only when the list is empty. Sections cannot be nested.
+- **Refused on upload,** with the reason: `{{{` and `{{&`, a placeholder the mail does not have, a section that is not closed, a file over 32 KB or not UTF-8. A password or new-account template must contain `{{url}}` in its body, since that link is the point of the mail.
+- **Preview** fills the template with sample values and shows the subject, the text and the HTML; it sends nothing. **Send test** queues one message with the sample values to your own address, at most five an hour. **Download** gives the saved file back; **Remove** deletes it, and the next mail of that kind uses the built-in text again.
+- Templates are in the [settings file](#backup-restore-and-upgrade) and in database backups. The log and Diagnostics never show a template or a body.
+
+| Name | Mail | Placeholders |
+|---|---|---|
+| `template_admin_summary` | Daily server summary | `new_users`, `failed_signins`, `failed_jobs`, `disk` (OK, low or unavailable), `hours` |
+| `template_daily_agendas` | Daily agenda | `name` (the recipient's display name); list `events` with `day`, `time`, `title`; list `tasks` with `title`, `due` |
+| `template_share` | Share notice | `owner`, `name`, `kind` (calendar or address book), `access` (read only, or read and write) |
+| `template_invitation` | Invitation | `kind` (new, update or cancel), `title`, `when`, `where`, `description`, `organizer` |
+| `template_reminder` | Reminder | `title`, `when`, `where`, `description` |
+| `template_sign_in` | Sign-in notice | `username`, `panel` (admin panel or user portal), `time`, `zone` |
+| `template_lockout` | Lockout notice | `username`, `minutes` |
+| `template_password_reset` | Password reset | `username`, `minutes`, `url` (required) |
+| `template_new_account` | New account | `username`, `minutes`, `url` (required) |
+
+The words in `disk`, `kind`, `access` and `panel` are in the recipient's language. `description` keeps its line breaks.
+
+An agenda template, for example:
+
+```markdown
+Subject: Your agenda, {{name}}
+{{#events}}
+## Events
+{{/events}}
+{{#events}}
+- {{day}}, {{time}}: {{title}}
+{{/events}}
+{{#tasks}}
+## Overdue tasks
+{{/tasks}}
+{{#tasks}}
+- {{title}} ({{due}})
+{{/tasks}}
+```
 
 ## Reverse proxy and `.well-known`
 
@@ -827,19 +874,20 @@ These commands were run against the image. To restore such a copy:
 
 Settings changed in the admin panel are stored in the database, so a database backup already contains them. For moving settings between installs, or keeping a copy that is separate from user data, the **Settings backup** section at the bottom of **Configuration** has two buttons (1.6.0):
 
-- **Export settings** downloads `nexusdav-settings-<host>-<date>.json` with the settings of the Settings and Configuration pages. A setting at its default is written as `null`, so importing the file elsewhere keeps that server's defaults instead of fixing today's. Settings set through environment variables stay in `.env` and are not in the file. Secrets are left out, including the SMTP password, and so are the WebDAV-Push keys, users, calendars and contacts.
-- **Import settings** takes such a file (at most 256 KB) and shows what would change, with the current and the new value, before anything is saved. **Apply** saves the changes in one step; the worker picks them up before its next job. Settings that cannot be imported are listed with the reason and skipped: set by the environment on this server, not valid here (for example a language this server does not have), unknown to this version, or **Secure cookies** while the panel is open over plain HTTP. A file that is not a settings file, or that comes from a newer NexusDAV, is refused as a whole.
+- **Export settings** downloads `nexusdav-settings-<host>-<date>.json` with the settings of the Settings, Configuration and Email pages, and the [email templates](#email-templates) (`mail_templates`, each with its name, language and text). A setting at its default is written as `null`, so importing the file elsewhere keeps that server's defaults instead of fixing today's. Settings set through environment variables stay in `.env` and are not in the file. Secrets are left out, including the SMTP password, and so are the WebDAV-Push keys, users, calendars and contacts.
+- **Import settings** takes such a file (at most 1 MB) and shows what would change, with the current and the new value, before anything is saved. **Apply** saves the changes in one step; the worker picks them up before its next job. Settings that cannot be imported are listed with the reason and skipped: set by the environment on this server, not valid here (for example a language this server does not have), unknown to this version, or **Secure cookies** while the panel is open over plain HTTP. A file that is not a settings file, or that comes from a newer NexusDAV, is refused as a whole.
+- **Email templates in the file** replace every saved template on **Apply**; the preview says how many, and skips one this server cannot use (an unknown name or language, or a template that does not read). A file with an empty list removes the saved templates. A file from before the templates, without the list, leaves them as they are.
 
-The log gets an `INFO` line `Settings exported` and a `NOTICE` line `Settings imported` with the admin and the names of the changed settings (never their values).
+The log gets an `INFO` line `Settings exported` and a `NOTICE` line `Settings imported` with the admin and the names of the changed settings (never their values), and the number of imported templates.
 
 Export the settings before an upgrade and keep the file with your other backups. It does not replace a database backup: it contains no users, calendars or contacts.
 
 **Upgrade**
 
 1. Back up first.
-2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `2.2.1` to `2.2.3`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
+2. Read the release notes, then change the tag on the `image:` line in `compose.yaml` (for example from `2.2.3` to `2.2.4`). Keep an exact version rather than `latest`, so an upgrade happens only when you choose it.
 3. Run `docker compose pull` and `docker compose up -d`, with the same `-f` files as at install. Database migrations run automatically on start. With `compose.build.yaml`, update the checkout instead and run `up -d --build`.
-4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, 1.6.1 follows 1.6.0, 2.0.0 follows 1.6.1, 2.0.1 follows 2.0.0, 2.1.0 follows 2.0.1, 2.1.1 follows 2.1.0, 2.1.2 follows 2.1.1, 2.2.1 follows 2.1.2 (2.2.0 has no image), and 2.2.3 follows 2.2.1 (there is no 2.2.2). There is no rollback other than restoring the backup.
+4. Upgrade one minor version at a time; 1.6.0 is the release after 0.5.0, 1.6.1 follows 1.6.0, 2.0.0 follows 1.6.1, 2.0.1 follows 2.0.0, 2.1.0 follows 2.0.1, 2.1.1 follows 2.1.0, 2.1.2 follows 2.1.1, 2.2.1 follows 2.1.2 (2.2.0 has no image), 2.2.3 follows 2.2.1 (there is no 2.2.2), and 2.2.4 follows 2.2.3. There is no rollback other than restoring the backup.
 5. **Files is off after an upgrade to 0.4.0** until an admin switches it on under **Settings → Files** (see [Files](#files)). The upgrade needs no migration and changes no setting.
 6. **WebDAV-Push is off after an upgrade to 0.5.0** until an admin switches it on under **Settings → WebDAV-Push**, and it needs the queue worker (see [WebDAV-Push](#webdav-push)). Set the new image tag on the worker too. The upgrade adds tables for the worker and push; nothing else changes.
 7. **Upgrading to 1.6.0** needs no migration and changes no setting. It adds **Settings backup** and **Danger Zone** at the bottom of **Configuration**. Their hand pass (export and import, and a reset with clients, the worker and WebDAV-Push afterwards) passed on 1.6.0+65ad562 on PostgreSQL and SQLite ([admin testing](testing/admin-testing.md#results)).
@@ -856,7 +904,7 @@ Export the settings before an upgrade and keep the file with your other backups.
    - A file or folder deleted by a WebDAV client or the portal is kept in that user's **Trash** for **Keep deleted items for** days (Settings → Files, 30 by default, `NEXUSDAV_TRASH_DAYS`). The portal can restore it. The client still sees a delete, and a push is sent as for a delete. The home itself is still refused. A file replaced by a `MOVE` or `COPY` with overwrite goes to the Trash too. The Trash sits outside the file quota.
    - **Storage quota (GB)** on the user form is now enforced. Empty means no limit. A value already stored starts to apply: an upload or a copy over it answers 507. A move, a smaller replace and a delete still work. Only files count. Calendars and contacts do not.
    - In the portal, a repeating event can be changed for this occurrence, the following ones, or the whole series, and an event can be dragged or moved to another calendar. One event can have its own color. A birthday calendar is built from the contacts the user chooses and is read only for every client. Contacts show a photo or initials, and **Find duplicates** merges cards that share an email, or a phone and a name. On Files, several entries can be moved, copied or deleted together; a folder can be uploaded from the computer and downloaded as a zip.
-13. **Upgrading to 2.1.1** follows 2.1.0. Set the new image tag on the worker too; on TrueNAS the worker block has its own `image:` line. The start-up migration adds `portal_imports`, `password_reset_tokens` and `calendar_reminders`, and `users.agenda_mail` (off). Email stays off until **Configuration → Email** is filled in. Two new scheduled tasks run when email is on: **Email daily agendas** (daily at 06:30, off for each user until they turn it on) and **Email the admin summary** (daily at 07:00). Other changes an admin may notice:
+13. **Upgrading to 2.1.1** follows 2.1.0. Set the new image tag on the worker too; on TrueNAS the worker block has its own `image:` line. The start-up migration adds `portal_imports`, `password_reset_tokens` and `calendar_reminders`, and `users.agenda_mail` (off). Email stays off until **Email → Delivery** (**Configuration → Email** before 2.2.4) is filled in. Two new scheduled tasks run when email is on: **Email daily agendas** (daily at 06:30, off for each user until they turn it on) and **Email the admin summary** (daily at 07:00). Other changes an admin may notice:
    - A portal upload continues after a reload when the same file is chosen again (the same name, size and modified time). A name taken during a long upload is offered **Replace** or **Skip** within ten pieces.
    - A calendar or address-book import over 20 MB runs on the queue worker. The page shows how many items are in so far, and **Cancel** stops it and keeps what was already written. A file of up to 20 MB still finishes while the page waits.
    - On Files, **New** in the sidebar holds **Upload file**, **Upload folder** and **New folder**.
@@ -879,6 +927,10 @@ Export the settings before an upgrade and keep the file with your other backups.
    - **Copy to** on Settings → Backups (off by default) copies each archive to a mounted folder, a WebDAV folder or an SFTP folder ([Copy to a folder or server](#copy-to-a-folder-or-server)). For a folder, add the bind mount to `compose.yaml` first. For SFTP, press **Check** once to trust the host key.
    - A **Backups** switch on Settings (`NEXUSDAV_BACKUP`, on) turns automatic backups off as a whole.
    - Diagnostics lists **Failed jobs** of the queue worker.
+17. **Upgrading to 2.2.4** follows 2.2.3. One migration adds the `mail_templates` table; set the new image tag on the worker too. Changes an admin may notice:
+   - **Email page:** the email settings are no longer on Configuration. They are on the new **Email** page (**Delivery** and **Notices** tabs). Keys, environment variables and locks are unchanged, so nothing needs to be set again.
+   - **Email templates** (**Templates** tab) replace the built-in text of a mail with an uploaded Markdown file ([Email templates](#email-templates)). Nothing is uploaded after the upgrade, so every mail keeps its text. Ready-made templates in English and Russian are in `examples/email-templates/` in the repository.
+   - The settings file now includes the templates, and its size limit is 1 MB (was 256 KB). Importing a file with the list replaces the saved templates; a file from an older version leaves them unchanged.
 
 **PostgreSQL major version changes** (for example 17 → 18): the official Postgres images changed their data directory layout starting with 18 (a single volume mount, with data stored under a version-specific subdirectory). An existing 17 data volume cannot be reused as-is by an 18 image. `pg_dump` your database first, then either keep using the matching Postgres major version, or follow [upstream's upgrade guidance](https://github.com/docker-library/postgres/issues/37) (`pg_upgrade` or dump-and-restore into a fresh volume) before switching image tags.
 

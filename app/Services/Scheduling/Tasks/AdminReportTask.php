@@ -5,6 +5,7 @@ namespace App\Services\Scheduling\Tasks;
 use App\Models\User;
 use App\Services\DiagnosticsSummary;
 use App\Services\Mail\MailMessage;
+use App\Services\Mail\MailTemplates;
 use App\Services\Mail\OutboundMail;
 use App\Services\Scheduling\ScheduledTask;
 use App\Services\Scheduling\TaskOutcome;
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Mails each active admin the counts of the last day (PR 100): new users,
  * failed sign-ins, failed jobs and whether free space is low. Counts only:
- * no names, titles or addresses. Skipped while outbound email is off.
+ * no names, titles or addresses. Skipped while outbound email is off. A
+ * template_admin_summary replaces the text (PR 114).
  */
 class AdminReportTask extends ScheduledTask
 {
@@ -56,6 +58,7 @@ class AdminReportTask extends ScheduledTask
             'jobs' => DB::table('failed_jobs')->count(),
         ];
         $disk = $health->disk()['state'];
+        $templates = app(MailTemplates::class);
         $sent = 0;
 
         foreach (User::query()->where('is_admin', true)->where('is_active', true)->where('email', '!=', '')->orderBy('id')->get() as $admin) {
@@ -74,7 +77,19 @@ class AdminReportTask extends ScheduledTask
                 },
             ];
 
-            if ($mail->queue(new MailMessage(self::TYPE, $admin->email, __('Daily server summary', [], $locale), implode("\n", $lines)))) {
+            $message = $templates->apply(new MailMessage(self::TYPE, $admin->email, __('Daily server summary', [], $locale), implode("\n", $lines)), MailTemplates::ADMIN_SUMMARY, $locale, [
+                'new_users' => $counts['users'],
+                'failed_signins' => $counts['logins'],
+                'failed_jobs' => $counts['jobs'],
+                'disk' => MailTemplates::diskWord(match ($disk) {
+                    ServerHealth::LOW => 'low',
+                    ServerHealth::OK => 'ok',
+                    default => '',
+                }, $locale),
+                'hours' => DiagnosticsSummary::WINDOW_HOURS,
+            ]);
+
+            if ($mail->queue($message)) {
                 $sent++;
             }
         }

@@ -45,9 +45,11 @@ abstract class SettingsPage extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
+            ...$this->beforeForm(),
             Form::make([EmbeddedSchema::make('form')])
                 ->id('form')
                 ->livewireSubmitHandler('save')
+                ->visible(fn (): bool => $this->showsForm())
                 ->footer([
                     Actions::make([
                         Action::make('save')
@@ -58,6 +60,21 @@ abstract class SettingsPage extends Page
                 ]),
             ...$this->afterForm(),
         ]);
+    }
+
+    /**
+     * Components shown above the settings form.
+     *
+     * @return list<Component>
+     */
+    protected function beforeForm(): array
+    {
+        return [];
+    }
+
+    protected function showsForm(): bool
+    {
+        return true;
     }
 
     /**

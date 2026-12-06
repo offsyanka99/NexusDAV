@@ -21,7 +21,7 @@ final class Backups
      * SKIPPED (a guard test keeps both lists complete).
      */
     public const TABLES = [
-        'settings', 'users', 'principals', 'app_passwords',
+        'settings', 'mail_templates', 'users', 'principals', 'app_passwords',
         'calendars', 'calendarinstances', 'calendarobjects', 'calendarchanges', 'calendarsubscriptions', 'schedulingobjects',
         'addressbooks', 'addressbookinstances', 'cards', 'addressbookchanges',
         'propertystorage',

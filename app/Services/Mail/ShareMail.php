@@ -23,7 +23,7 @@ class ShareMail
 
     public const PER_HOUR = 50;
 
-    public function __construct(private OutboundMail $mail) {}
+    public function __construct(private OutboundMail $mail, private MailTemplates $templates) {}
 
     public function enabled(): bool
     {
@@ -72,7 +72,7 @@ class ShareMail
             default => __(':owner shared the address book ":name" with you, read and write.', $replace, $locale),
         };
 
-        return $this->mail->queue(new MailMessage(
+        $message = new MailMessage(
             self::TYPE,
             $sharee->email,
             $calendar
@@ -81,6 +81,11 @@ class ShareMail
             $sentence."\n\n".($calendar
                 ? __('The calendar shows up on your devices at their next sync.', [], $locale)
                 : __('The address book shows up on your devices at their next sync.', [], $locale)),
-        ));
+        );
+
+        return $this->mail->queue($this->templates->apply($message, MailTemplates::SHARE, $locale, $replace + [
+            'kind' => MailTemplates::kindWord($calendar, $locale),
+            'access' => MailTemplates::accessWord($readOnly, $locale),
+        ]));
     }
 }

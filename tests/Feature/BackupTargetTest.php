@@ -114,6 +114,16 @@ class BackupTargetTest extends TestCase
         $this->assertSame(self::PASSWORD, config('nexusdav.backup.target.password'));
     }
 
+    public function test_the_target_fields_ask_password_managers_to_stay_out(): void
+    {
+        $this->actingAs($this->admin());
+
+        Livewire::test(Settings::class)
+            ->fillForm(['backup' => true, 'backup_target' => 'url'])
+            ->assertSeeHtml('data-bwignore')
+            ->assertSeeHtml('data-protonpass-ignore');
+    }
+
     public function test_the_form_refuses_a_url_with_credentials_and_a_folder_on_the_data_volume(): void
     {
         $this->actingAs($this->admin());

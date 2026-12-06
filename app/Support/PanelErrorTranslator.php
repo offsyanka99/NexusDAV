@@ -46,7 +46,7 @@ final class PanelErrorTranslator
             'Choose at least one of calendars, contacts and files.' => __('Choose at least one of calendars, contacts and files.'),
             'An app password can only be limited to calendars, contacts and files.' => __('An app password can only be limited to calendars, contacts and files.'),
             'This is not a NexusDAV settings file.' => __('This is not a NexusDAV settings file.'),
-            'The file is larger than 256 KB.' => __('The file is larger than 256 KB.'),
+            'The file is larger than 1 MB.' => __('The file is larger than 1 MB.'),
             'This calendar does not take tasks.' => __('This calendar does not take tasks.'),
             'This calendar does not take notes.' => __('This calendar does not take notes.'),
             'This calendar does not take events.' => __('This calendar does not take events.'),

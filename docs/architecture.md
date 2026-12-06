@@ -161,8 +161,10 @@ app/
     SendReminder.php        # an email reminder at its time (PR 99)
   Services/Mail/
     OutboundMail.php        # SMTP settings, queue(), send(), check(), sendTest(); the transport is built per mail
-    MailMessage.php         # one mail: type, recipient, subject, text, optional iCalendar part
+    MailMessage.php         # one mail: type, recipient, subject, text, optional HTML and iCalendar parts
     AccountMail.php, ShareMail.php, Invitations.php, Reminders.php  # the mail kinds (PR 96 to PR 99)
+    MailTemplates.php       # uploaded templates (PR 114): names, placeholders, lookup by language, apply(), import and export
+    MailTemplate.php        # the only place that fills a template: {{name}}, {{#list}}, {{^list}}; values escaped for the HTML part
     MailQueue.php           # the mail jobs on the queue for Diagnostics: counts, rows, retry, delete (PR 101)
   Http/
     Controllers/

@@ -27,6 +27,15 @@ use Illuminate\Support\Facades\Log;
  */
 class Settings extends SettingsPage
 {
+    /** Tells password managers and email-alias extensions to leave a field alone. */
+    private const NO_AUTOFILL = [
+        'data-1p-ignore' => 'true',
+        'data-bwignore' => 'true',
+        'data-lpignore' => 'true',
+        'data-protonpass-ignore' => 'true',
+        'data-form-type' => 'other',
+    ];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
     protected static ?int $navigationSort = 2;
@@ -264,6 +273,8 @@ class Settings extends SettingsPage
                 TextInput::make('backup_target_path')
                     ->label(__('Folder'))
                     ->maxLength(1000)
+                    ->autocomplete(false)
+                    ->extraInputAttributes(self::NO_AUTOFILL)
                     ->required(fn (Get $get): bool => $get('backup_target') === 'folder')
                     ->visible(fn (Get $get): bool => (bool) $get('backup') && $get('backup_target') === 'folder')
                     ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
@@ -280,6 +291,8 @@ class Settings extends SettingsPage
                 TextInput::make('backup_target_url')
                     ->label(__('URL'))
                     ->maxLength(1000)
+                    ->autocomplete(false)
+                    ->extraInputAttributes(self::NO_AUTOFILL)
                     ->required(fn (Get $get): bool => $get('backup_target') === 'url')
                     ->visible($url)
                     ->live(onBlur: true)
@@ -298,6 +311,7 @@ class Settings extends SettingsPage
                     ->label(__('Username'))
                     ->maxLength(255)
                     ->autocomplete(false)
+                    ->extraInputAttributes(self::NO_AUTOFILL)
                     ->visible($url),
                 'backup_target_username',
             ),
@@ -308,6 +322,7 @@ class Settings extends SettingsPage
                     ->revealable()
                     ->maxLength(255)
                     ->autocomplete('new-password')
+                    ->extraInputAttributes(self::NO_AUTOFILL)
                     ->visible($url)
                     ->helperText(fn (): string => app(SettingsService::class)->isSaved('backup_target_password')
                         ? __('A password is saved, encrypted. Leave this empty to keep it.')

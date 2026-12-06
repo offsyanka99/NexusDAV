@@ -6,6 +6,7 @@ use App\Filament\Portal\Calendar;
 use App\Models\User;
 use App\Portal\PortalState;
 use App\Services\Mail\MailMessage;
+use App\Services\Mail\MailTemplates;
 use App\Services\Mail\OutboundMail;
 use App\Services\Portal\CalendarReader;
 use App\Services\Portal\PortalCollections;
@@ -61,11 +62,25 @@ class AgendaMailTask extends ScheduledTask
         }
 
         $sent = 0;
+        $templates = app(MailTemplates::class);
 
         foreach (User::query()->where('agenda_mail', true)->where('is_active', true)->where('email', '!=', '')->lazyById(100) as $user) {
-            $text = $this->agenda($user);
+            $agenda = $this->agenda($user);
 
-            if ($text !== null && $mail->queue(new MailMessage(self::TYPE, $user->email, __('Your agenda', [], $user->resolvedLocale()), $text))) {
+            if ($agenda === null) {
+                continue;
+            }
+
+            $locale = $user->resolvedLocale();
+            $message = $templates->apply(
+                new MailMessage(self::TYPE, $user->email, __('Your agenda', [], $locale), $agenda['text']),
+                MailTemplates::DAILY_AGENDA,
+                $locale,
+                ['name' => $user->getFilamentName()],
+                ['events' => $agenda['events'], 'tasks' => $agenda['tasks']],
+            );
+
+            if ($mail->queue($message)) {
                 $sent++;
             }
         }
@@ -74,9 +89,12 @@ class AgendaMailTask extends ScheduledTask
     }
 
     /**
-     * The mail's text, or null when there is nothing to send.
+     * The mail's text with the events and tasks a template repeats, or null
+     * when there is nothing to send.
+     *
+     * @return array{text: string, events: list<array{day: string, time: string, title: string}>, tasks: list<array{title: string, due: string}>}|null
      */
-    private function agenda(User $user): ?string
+    private function agenda(User $user): ?array
     {
         $locale = $user->resolvedLocale();
         $zone = $user->resolvedTimezone();
@@ -102,20 +120,25 @@ class AgendaMailTask extends ScheduledTask
 
         $lines = $events === [] ? [] : [__('Events of the next seven days', [], $locale)];
         $day = null;
+        $items = [];
+        $overdue = [];
 
         foreach ($events as $occurrence) {
             $start = $occurrence->start->setTimezone($zone);
             // An event that began before today and is still on shows under today.
             $date = $start->lessThan($today) ? $today : $start->startOfDay();
+            $dayLabel = $date->locale($locale)->isoFormat('dddd, ll');
 
             if ($day === null || ! $date->equalTo($day)) {
                 $lines[] = '';
-                $lines[] = $date->locale($locale)->isoFormat('dddd, ll');
+                $lines[] = $dayLabel;
                 $day = $date;
             }
 
             $title = filled($occurrence->title) ? (string) $occurrence->title : __('(no title)', [], $locale);
-            $lines[] = '  '.($occurrence->allDay || $start->lessThan($today) ? __('All day', [], $locale) : $start->format($time)).'  '.$title;
+            $at = $occurrence->allDay || $start->lessThan($today) ? __('All day', [], $locale) : $start->format($time);
+            $lines[] = '  '.$at.'  '.$title;
+            $items[] = ['day' => $dayLabel, 'time' => $at, 'title' => $title];
         }
 
         if ($tasks !== []) {
@@ -123,11 +146,13 @@ class AgendaMailTask extends ScheduledTask
             $lines[] = __('Overdue tasks', [], $locale);
 
             foreach ($tasks as $task) {
-                $due = $task['due'] === null ? '' : ' ('.__('due :date', ['date' => $task['due']->setTimezone($zone)->locale($locale)->isoFormat('ll')], $locale).')';
-                $lines[] = '  '.($task['title'] !== '' ? $task['title'] : __('(no title)', [], $locale)).$due;
+                $date = $task['due'] === null ? '' : $task['due']->setTimezone($zone)->locale($locale)->isoFormat('ll');
+                $title = $task['title'] !== '' ? $task['title'] : __('(no title)', [], $locale);
+                $lines[] = '  '.$title.($date === '' ? '' : ' ('.__('due :date', ['date' => $date], $locale).')');
+                $overdue[] = ['title' => $title, 'due' => $date];
             }
         }
 
-        return trim(implode("\n", $lines));
+        return ['text' => trim(implode("\n", $lines)), 'events' => $items, 'tasks' => $overdue];
     }
 }

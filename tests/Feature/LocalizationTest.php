@@ -495,7 +495,7 @@ class LocalizationTest extends TestCase
 
         $this->actingAs($root);
 
-        foreach (['/', '/calendar', '/tasks', '/notes', '/contacts', '/account', '/app-passwords', '/admin', '/admin/users', '/admin/users/create', '/admin/users/'.$ada->getKey().'/edit', '/admin/settings', '/admin/configuration', '/admin/diagnostics', '/admin/scheduled-tasks', '/admin/backups', '/calendar/trash', '/tasks/trash', '/notes/trash', '/contacts/trash'] as $page) {
+        foreach (['/', '/calendar', '/tasks', '/notes', '/contacts', '/account', '/app-passwords', '/admin', '/admin/users', '/admin/users/create', '/admin/users/'.$ada->getKey().'/edit', '/admin/settings', '/admin/configuration', '/admin/email', '/admin/diagnostics', '/admin/scheduled-tasks', '/admin/backups', '/calendar/trash', '/tasks/trash', '/notes/trash', '/contacts/trash'] as $page) {
             $leaks[$page] = $this->untranslated($this->get($page)->assertOk()->getContent());
         }
 

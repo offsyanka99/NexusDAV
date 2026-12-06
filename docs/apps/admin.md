@@ -53,14 +53,22 @@ The Configuration page holds server-wide preferences. A UI draft is kept in [doc
 **Version 1.x.**
 - Default interface language, built in 0.1.2 (`NEXUSDAV_LOCALE`). Each admin can override it from the user menu.
 - **Portal session lifetime** (Version 2, `NEXUSDAV_PORTAL_SESSION_LIFETIME`, 480 minutes) under Sessions: inactivity in the user portal before the user is signed out. The portal and the admin panel share one sign-in; each counts its own inactivity, and when either runs out the user is signed out of both.
-- **Settings backup** (1.6.0): export the settings of the Settings and Configuration pages as JSON, and import such a file after a preview of what changes. Values that come from the environment and secrets are not exported, and the file has no users, calendars or contacts (see the guide's [Backup, restore and upgrade](../guide.md#backup-restore-and-upgrade)).
+- **Settings backup** (1.6.0): export the settings of the Settings and Configuration pages as JSON, and import such a file after a preview of what changes. Values that come from the environment and secrets are not exported, and the file has no users, calendars or contacts (see the guide's [Backup, restore and upgrade](../guide.md#backup-restore-and-upgrade)). Since PR 114 the file also has the settings of the Email page and the email templates; importing a file with templates replaces the saved ones, and an older file without them leaves them as they are. The file is at most 1 MB.
 
 **Version 2.x.**
 - Backup and restore settings for configuration and data. Built: **Backups** section on Settings with **Backups** on or off (`NEXUSDAV_BACKUP`, on), **Backups to keep** (`NEXUSDAV_BACKUP_KEEP`, 7) and **Include files in backups** (`NEXUSDAV_BACKUP_FILES`, off); the schedule is the **Back up the server** task. **Copy to** (2.2.3, `NEXUSDAV_BACKUP_TARGET`) copies each archive to a mounted folder, a WebDAV URL or an SFTP URL, with username, password (encrypted), the pinned SFTP host key, **Copies to keep on the target** and a **Check** button. A restore runs from the container shell (`nexusdav:restore-backup`), never from the panel.
 - Health check settings.
-- SMTP settings and the From address used for outbound email. Built (PR 95): section **Email** with **Outbound email**, SMTP server, port, encryption (STARTTLS, TLS or none), username, password (stored encrypted with `APP_KEY`, never shown again, not exported), From address and From name, each lockable by its `NEXUSDAV_*` variable, and **Send a test message** to the signed-in admin, which reports could not connect, sign-in refused or address refused without the host or the server's answer. **Sign-in notices** and **Lockout notices** (PR 96, `NEXUSDAV_MAIL_LOGIN` and `NEXUSDAV_MAIL_LOCKOUT`, both off) are in the same section.
+- SMTP settings and the From address used for outbound email. Built (PR 95), on the **Email** page since PR 114 (see below).
 
 On the same page, a **Danger Zone** section (1.6.0) contains **Reset to Default**: a factory reset that deletes every other user, all data and files, and the saved settings, and keeps the admin who runs it. It asks twice: a warning with what is deleted and kept, then the server's name and the admin's password (see the guide's [Danger Zone](../guide.md#danger-zone-reset-to-default)).
+
+### Email
+
+The Email page (PR 114; before it, the **Email** section of Configuration) has three tabs. Setting keys, environment variables and locks are the same as before.
+
+- **Delivery:** **Outbound email**, SMTP server, port, encryption (STARTTLS, TLS or none), username, password (stored encrypted with `APP_KEY`, never shown again, not exported), From address and From name, each lockable by its `NEXUSDAV_*` variable, and **Send a test message** to the signed-in admin, which reports could not connect, sign-in refused or address refused without the host or the server's answer.
+- **Notices:** **Sign-in notices** and **Lockout notices** (PR 96, `NEXUSDAV_MAIL_LOGIN` and `NEXUSDAV_MAIL_LOCKOUT`, both off).
+- **Templates:** uploaded Markdown templates that replace the built-in text of one kind of mail (ready-made English and Russian ones are in `examples/email-templates/`) (the names and placeholders are in the guide's [Email templates](../guide.md#email-templates)). **Upload template** takes a name, a language (**Any** or one the server has) and a `.md` or `.txt` file, UTF-8, at most 32 KB; a template that does not read is refused with the reason, and one with the same name and language is replaced. Each row has **Preview** (sample values, sends nothing), **Send test** (one message to the signed-in admin, at most five an hour), **Download** and **Remove**. Admins only: a portal user gets 403, like every admin page.
 
 ### Users
 

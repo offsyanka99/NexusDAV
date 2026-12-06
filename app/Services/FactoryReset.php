@@ -48,7 +48,7 @@ final class FactoryReset
         'locks', 'propertystorage',
         'push_subscriptions', 'push_outbox',
         'diagnostic_events', 'scheduled_task_runs', 'portal_imports',
-        'settings',
+        'settings', 'mail_templates',
         'jobs', 'job_batches', 'failed_jobs',
         'cache', 'cache_locks',
     ];

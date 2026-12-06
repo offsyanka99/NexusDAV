@@ -16,13 +16,13 @@
 
 ## Status
 
-The current release is **2.2.3**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
+The current release is **2.2.4**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
 - PostgreSQL or SQLite is chosen at the first start and stays that way.
 - Files stay off until an admin turns them on under **Settings → Files**.
-- Email is off until an admin sets up an SMTP account under **Configuration → Email**. NexusDAV runs no mail server and reads no incoming mail.
+- Email is off until an admin sets up an SMTP account under **Email → Delivery**. NexusDAV runs no mail server and reads no incoming mail.
 - Notes show up in few clients. The one the project uses is DAVx⁵ with jtx Board.
 - DAVx⁵, Thunderbird, and Apple Calendar and Contacts have been used with it. The client table is in the [guide](docs/guide.md#client-compatibility).
 
@@ -70,7 +70,7 @@ Setup, configuration, backup and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.3`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.2.4`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git

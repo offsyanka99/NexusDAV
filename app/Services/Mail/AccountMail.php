@@ -28,7 +28,7 @@ class AccountMail
 
     public const LOCKOUT = 'lockout';
 
-    public function __construct(private OutboundMail $mail) {}
+    public function __construct(private OutboundMail $mail, private MailTemplates $templates) {}
 
     public function enabled(): bool
     {
@@ -79,7 +79,7 @@ class AccountMail
                 __('To choose your password, open this link within :minutes minutes:', $replace, $locale),
                 $url,
                 __('The link works once. When it has expired, use "Forgot password?" on the sign-in page.', [], $locale),
-            ));
+            ), MailTemplates::NEW_ACCOUNT, $replace + ['url' => $url]);
         }
 
         return $this->send($user, self::PASSWORD_LINK, __('Reset your NexusDAV password', [], $locale), self::paragraphs(
@@ -87,7 +87,7 @@ class AccountMail
             __('To choose it, open this link within :minutes minutes:', $replace, $locale),
             $url,
             __('The link works once. If you did not ask for it, ignore this message: your password stays as it is.', [], $locale),
-        ));
+        ), MailTemplates::PASSWORD_RESET, $replace + ['url' => $url]);
     }
 
     /**
@@ -101,16 +101,17 @@ class AccountMail
 
         $locale = $user->resolvedLocale();
         $zone = $user->resolvedTimezone();
+        $replace = [
+            'username' => $user->username,
+            'panel' => MailTemplates::panelWord($panel, $locale),
+            'time' => now()->setTimezone($zone)->format('Y-m-d H:i'),
+            'zone' => $zone,
+        ];
 
         return $this->send($user, self::SIGN_IN, __('New sign-in to NexusDAV', [], $locale), self::paragraphs(
-            __('The account :username signed in to the :panel on :time (:zone).', [
-                'username' => $user->username,
-                'panel' => $panel === 'admin' ? __('admin panel', [], $locale) : __('user portal', [], $locale),
-                'time' => now()->setTimezone($zone)->format('Y-m-d H:i'),
-                'zone' => $zone,
-            ], $locale),
+            __('The account :username signed in to the :panel on :time (:zone).', $replace, $locale),
             __('If this was not you, change your password and tell your administrator.', [], $locale),
-        ));
+        ), MailTemplates::SIGN_IN, $replace);
     }
 
     /**
@@ -124,14 +125,12 @@ class AccountMail
         }
 
         $locale = $user->resolvedLocale();
+        $replace = ['username' => $user->username, 'minutes' => max(1, (int) ceil($seconds / 60))];
 
         return $this->send($user, self::LOCKOUT, __('Sign-ins to your NexusDAV account are blocked for now', [], $locale), self::paragraphs(
-            __('Too many wrong passwords were tried for the account :username. Sign-ins from that place are blocked for :minutes minutes.', [
-                'username' => $user->username,
-                'minutes' => max(1, (int) ceil($seconds / 60)),
-            ], $locale),
+            __('Too many wrong passwords were tried for the account :username. Sign-ins from that place are blocked for :minutes minutes.', $replace, $locale),
             __('If this was not you, someone may be guessing your password. Choose a long password, and tell your administrator.', [], $locale),
-        ));
+        ), MailTemplates::LOCKOUT, $replace);
     }
 
     private static function paragraphs(string ...$paragraphs): string
@@ -139,7 +138,10 @@ class AccountMail
         return implode("\n\n", $paragraphs);
     }
 
-    private function send(User $user, string $type, string $subject, string $text): bool
+    /**
+     * @param  array<string, string|int>  $values  for the template of the mail
+     */
+    private function send(User $user, string $type, string $subject, string $text, string $template, array $values): bool
     {
         if (! $this->mail->enabled() || $user->email === '') {
             return false;
@@ -160,7 +162,7 @@ class AccountMail
 
         RateLimiter::hit($key, 3600);
 
-        return $this->mail->queue(new MailMessage($type, $user->email, $subject, $text));
+        return $this->mail->queue($this->templates->apply(new MailMessage($type, $user->email, $subject, $text), $template, $user->resolvedLocale(), $values));
     }
 
     private function linkMinutes(): int

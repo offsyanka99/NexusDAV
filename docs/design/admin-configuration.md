@@ -4,7 +4,7 @@ This is a design note. The high-level description lives in [admin.md](../apps/ad
 
 ## Purpose
 
-The Configuration page holds server-wide preferences that are not tied to a specific DAV service. An administrator sets defaults for time, sessions, rate limiting, language, email and operational features. Each setting has an environment variable. When it is set, the environment value wins and the field is shown read-only with a lock and "Set by <VARIABLE>".
+The Configuration page holds server-wide preferences that are not tied to a specific DAV service. An administrator sets defaults for time, sessions, rate limiting, language and operational features. Outbound email has its own **Email** page since PR 114 ([admin.md](../apps/admin.md#email)). Each setting has an environment variable. When it is set, the environment value wins and the field is shown read-only with a lock and "Set by <VARIABLE>".
 
 ## Version 1
 
@@ -51,16 +51,18 @@ Built in PR 44 and PR 45. The last section of the page, below **Save**:
     "format_version": 1,
     "app_version": "1.6.0",
     "exported_at": "2026-12-01T18:00:00Z",
-    "settings": { "files": true, "files_max_upload_mb": 512, "log_level": null }
+    "settings": { "files": true, "files_max_upload_mb": 512, "log_level": null },
+    "mail_templates": [{ "name": "template_admin_summary", "locale": null, "body": "Subject: …" }]
   }
   ```
 
-  Every setting of the Settings and Configuration pages that the environment does not set, by its key (not its variable name). A value equal to the setting's default is `null`; Secure cookies, which has no fixed default, is `null` until it is saved. Locked settings, settings marked secret, the WebDAV-Push keys and every other row of the `settings` table are never written.
-- **Import settings** opens a dialog for the file (JSON, at most 256 KB), then **Show changes** opens the preview:
+  Every setting of the Settings, Configuration and Email pages that the environment does not set, by its key (not its variable name). A value equal to the setting's default is `null`; Secure cookies, which has no fixed default, is `null` until it is saved. Locked settings, settings marked secret, the WebDAV-Push keys and every other row of the `settings` table are never written. `mail_templates` (PR 114) lists every saved email template; `locale` `null` is any language. `format_version` stays 1: a file without the list is still read.
+- **Import settings** opens a dialog for the file (JSON, at most 1 MB since PR 114, 256 KB before), then **Show changes** opens the preview:
   - **Changes**: each setting with its label as on the page, `current → new` (`Default (128)` for a `null`)
   - "N settings are already the same."
   - **Not imported**: each skipped setting with its reason: set by the environment on this server, not valid on this server, unknown setting, secret, or Secure cookies while the panel is open over plain HTTP (it would sign the admin out)
-  - **Apply** (hidden when nothing changes) saves all changes in one transaction; `null` deletes the saved value, so the default applies again, also in the running worker. The page reloads when the server default language changed.
+  - **Email templates** (only when the file has the list): how many replace the saved ones and how many are skipped (unknown name or language, or a template that does not read); an empty list removes the saved ones
+  - **Apply** (hidden when nothing changes and the file has no template list) saves all changes in one transaction; `null` deletes the saved value, so the default applies again, also in the running worker. The page reloads when the server default language changed.
 - Refused as a whole, with the upload dialog left open: a file that is not JSON, has another `format` or no `settings` object, or a `format_version` newer than the server knows ("This file comes from a newer NexusDAV (x.y.z). Upgrade this server first.").
 
 ## Version 2
@@ -71,8 +73,7 @@ Built in PR 44 and PR 45. The last section of the page, below **Save**:
 
 ## Version 2.x
 
-- Email sender (From address)
-- SMTP settings for outbound email
+- Email sender (From address) and SMTP settings for outbound email: built in PR 95 as the **Email** section, moved to the **Email** page in PR 114
 - Backup and restore settings for configuration and data
 - Health check settings
 

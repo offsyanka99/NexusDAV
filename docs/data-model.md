@@ -64,7 +64,7 @@ Decisions:
 
 ### settings
 
-Values saved on the admin panel's Settings and Configuration pages. Boot settings (database, `APP_URL`, the first admin) stay in the environment. `SettingsService` puts the saved values into config at every boot, after config (cached or not) is loaded. A setting whose environment variable is set ignores its row. The saved values are cached in Laravel's file cache (`NEXUSDAV_SETTINGS_CACHE_STORE`, default `file`), so a DAV request does not read this table; saving clears that cache.
+Values saved on the admin panel's Settings, Configuration and Email pages. Boot settings (database, `APP_URL`, the first admin) stay in the environment. `SettingsService` puts the saved values into config at every boot, after config (cached or not) is loaded. A setting whose environment variable is set ignores its row. The saved values are cached in Laravel's file cache (`NEXUSDAV_SETTINGS_CACHE_STORE`, default `file`), so a DAV request does not read this table; saving clears that cache.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -73,6 +73,21 @@ Values saved on the admin panel's Settings and Configuration pages. Boot setting
 | value | text | JSON |
 | created_at | timestamp | |
 | updated_at | timestamp | |
+
+### mail_templates
+
+Uploaded email templates (PR 114), saved on the Email page. A template replaces the built-in text of one kind of mail; for a recipient the row in their language is used, then the row for any language. A new upload with the same name and language replaces the row. The rows are in the settings file and in database backups; a factory reset empties the table.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| name | string(64) | Which mail, for example `template_admin_summary` or `template_daily_agendas` |
+| locale | string(16) | `en`, `ru`, or empty for any language (empty, not NULL, so the unique index holds). The settings file writes empty as `null` |
+| body | text | The Markdown, at most 32 KB, with an optional first line `Subject: …` |
+| created_at | timestamp | |
+| updated_at | timestamp | |
+
+Unique on (`name`, `locale`).
 
 ### password_reset_tokens
 

@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exceptions\MailNotSentException;
-use App\Filament\Pages\Configuration;
+use App\Filament\Pages\Email as EmailPage;
 use App\Jobs\SendMail;
 use App\Models\Setting;
 use App\Models\User;
@@ -74,7 +74,7 @@ class OutboundMailTest extends TestCase
     {
         $this->actingAs($this->admin());
 
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->assertSee('Email')
             ->fillForm($this->form() + ['smtp_password' => self::PASSWORD])
             ->call('save')
@@ -88,7 +88,7 @@ class OutboundMailTest extends TestCase
         $this->assertSame('smtp.example.com', config('nexusdav.mail.smtp.host'));
 
         // Saving again with the field left empty keeps it.
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->fillForm(['smtp_port' => 465, 'smtp_encryption' => 'tls'])
             ->call('save')
             ->assertHasNoFormErrors();
@@ -119,7 +119,7 @@ class OutboundMailTest extends TestCase
         config(['nexusdav.env_set' => ['NEXUSDAV_SMTP_PASSWORD', 'NEXUSDAV_SMTP_HOST'], 'nexusdav.mail.smtp.password' => 'from-env', 'nexusdav.mail.smtp.host' => 'env.example.com']);
         $this->actingAs($this->admin());
 
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->assertSee('Set by NEXUSDAV_SMTP_PASSWORD')
             ->assertSee('Set by NEXUSDAV_SMTP_HOST')
             ->fillForm(['smtp_password' => 'forged', 'smtp_host' => 'forged.example.com'])
@@ -139,7 +139,7 @@ class OutboundMailTest extends TestCase
         $this->configure();
         $this->actingAs($admin);
 
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->callAction($this->sendTestAction())
             ->assertNotified('Test message sent');
 
@@ -156,7 +156,7 @@ class OutboundMailTest extends TestCase
         $transport = $this->fakeTransport();
         $this->actingAs($this->admin());
 
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->callAction($this->sendTestAction())
             ->assertNotified('Outbound email is off');
 
@@ -168,7 +168,7 @@ class OutboundMailTest extends TestCase
         $this->configure(['smtp_host' => '127.0.0.1', 'smtp_port' => 1, 'smtp_encryption' => 'none']);
         $this->actingAs($this->admin());
 
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->callAction($this->sendTestAction())
             ->assertNotified('Could not connect to the mail server');
 
@@ -184,12 +184,12 @@ class OutboundMailTest extends TestCase
         $this->actingAs($this->admin());
 
         $this->failingTransport('Expected response code "235" but got code "535", with message "535 5.7.8 smtp.example.com says no".', 535);
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->callAction($this->sendTestAction())
             ->assertNotified('The mail server refused the sign-in');
 
         $this->failingTransport('Expected response code "250/251/252" but got code "550", with message "550 smtp.example.com: no such user".', 550);
-        Livewire::test(Configuration::class)
+        Livewire::test(EmailPage::class)
             ->callAction($this->sendTestAction())
             ->assertNotified('The mail server refused the address')
             ->assertDontSee('smtp.example.com says')
