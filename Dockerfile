@@ -54,7 +54,7 @@ ENTRYPOINT ["/app/docker/entrypoint.sh"]
 # The portal's Filament theme (resources/css/filament/portal/theme.css) imports
 # Filament's CSS from vendor, which .dockerignore leaves out of the context, so
 # it is built here from the vendor directory the app stage installed.
-FROM node:24-slim AS assets
+FROM node:26-slim AS assets
 
 WORKDIR /app
 
