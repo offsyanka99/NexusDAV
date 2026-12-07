@@ -39,10 +39,9 @@ __pycache__/
 dist/
 build/
 
-# Plans, design drafts and internal testing docs (local only; not published)
+# Plans and design drafts (local only; not published)
 docs/plans/
 docs/design/
-docs/testing/
 
 
 # VS Code Local History
