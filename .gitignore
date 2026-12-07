@@ -39,17 +39,10 @@ __pycache__/
 dist/
 build/
 
-# Plans (local only; not published)
+# Plans, design drafts and internal testing docs (local only; not published)
 docs/plans/
-
-# Hand-test scratch files (uploads, downloads). The checklists are linked
-# from the guide, README and CONTRIBUTING, so they stay tracked.
-/docs/testing/*
-!/docs/testing/client-checklist.md
-!/docs/testing/files-testing.md
-!/docs/testing/push-testing.md
-!/docs/testing/admin-testing.md
-!/docs/testing/portal-testing.md
+docs/design/
+docs/testing/
 
 
 # VS Code Local History
@@ -58,3 +51,4 @@ docs/plans/
 # Local full-project security review. Not for commit.
 /docs/security-logic-review.md
 /docs/.review-parts/
+
