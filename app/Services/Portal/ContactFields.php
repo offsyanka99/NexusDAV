@@ -121,7 +121,7 @@ final class ContactFields
 
         $birthday = is_string($data['birthday'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}/', $data['birthday']) === 1 ? substr($data['birthday'], 0, 10) : null;
 
-        if ($birthday !== $old['birthday'] && ($birthday !== null || $old['birthday'] !== null)) {
+        if ($birthday !== $old['birthday']) {
             $editor->set('BDAY', $birthday === null ? null : (self::isV3($card) ? $birthday : str_replace('-', '', $birthday)));
         }
 
