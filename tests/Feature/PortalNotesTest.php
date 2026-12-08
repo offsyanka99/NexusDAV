@@ -79,13 +79,15 @@ class PortalNotesTest extends TestCase
         $this->putDav(self::LIST.'n.ics', $this->ada, $this->token, $this->journal('n', 'Meeting', "DTSTART;TZID=Europe/Berlin:20261102T143000\r\nDESCRIPTION:Notes\r\nCATEGORIES:Work\r\nATTACH:https://example.com/a.pdf\r\nX-JTX-COLOR:#ff0000\r\n", true))->assertCreated();
         $key = $this->recordKey('n.ics');
 
-        Livewire::test(Notes::class)
+        // The table of the same page renders the saved change without a reload.
+        $page = Livewire::test(Notes::class)
             ->mountAction(TestAction::make('editNote')->table($key))
             ->assertSchemaStateSet(['title' => 'Meeting', 'text' => 'Notes', 'date' => '2026-11-02'])
             ->fillForm(['title' => 'Team meeting', 'text' => 'Agreed', 'date' => '2026-11-05'])
             ->callMountedAction()
             ->assertHasNoActionErrors()
-            ->assertNotified('Note saved');
+            ->assertNotified('Note saved')
+            ->assertSee('Team meeting');
 
         $body = $this->body($this->dav('GET', self::LIST.'n.ics', 'ada', $this->token));
         $this->assertStringContainsString('SUMMARY:Team meeting', $body);
@@ -97,9 +99,10 @@ class PortalNotesTest extends TestCase
         $this->assertStringContainsString('X-JTX-COLOR:#ff0000', $body);
         $this->assertStringContainsString('BEGIN:VTIMEZONE', $body);
 
-        Livewire::test(Notes::class)
-            ->callAction(TestAction::make('deleteNote')->table($key))
-            ->assertNotified('Note deleted');
+        // The delete goes through the same page: the table drops the note at once.
+        $page->callAction(TestAction::make('deleteNote')->table($key))
+            ->assertNotified('Note deleted')
+            ->assertDontSee('Team meeting');
         $this->dav('GET', self::LIST.'n.ics', 'ada', $this->token)->assertNotFound();
     }
 

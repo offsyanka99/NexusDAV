@@ -78,6 +78,25 @@ class PortalAccountTest extends TestCase
         $this->assertSame([9, 17], PortalTime::workHours(User::factory()->create()));
     }
 
+    public function test_the_default_event_length_is_one_hour_and_is_saved_per_user(): void
+    {
+        $this->assertSame(60, PortalTime::eventMinutes($this->ada));
+
+        Livewire::test(Account::class)
+            ->assertFormSet(['default_event_minutes' => 60])
+            ->fillForm(['default_event_minutes' => 30])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame(30, PortalTime::eventMinutes($this->ada->refresh()));
+
+        // Only the listed lengths are taken; a stored value off the list reads as one hour.
+        Livewire::test(Account::class)->fillForm(['default_event_minutes' => 7])->call('save')->assertHasFormErrors(['default_event_minutes']);
+        $this->assertSame(30, $this->ada->refresh()->default_event_minutes);
+        $this->assertSame(60, PortalTime::eventMinutes(User::factory()->create(['default_event_minutes' => 7])));
+
+        Livewire::test(Account::class)->fillForm(['default_event_minutes' => 60])->call('save')->assertHasNoFormErrors();
+        $this->assertNull($this->ada->refresh()->default_event_minutes);
+    }
+
     public function test_the_calendar_shades_the_hours_outside_the_users_working_hours(): void
     {
         $monday = CarbonImmutable::parse('2026-11-02', 'UTC');
@@ -89,7 +108,7 @@ class PortalAccountTest extends TestCase
 
         $this->ada->forceFill(['work_hours_start' => 8, 'work_hours_end' => 18])->save();
         $this->travelTo($monday->setTime(10, 0));
-        Livewire::test(Calendar::class)->call('setView', 'day')->assertSeeHtml('top: 0px; height: 384px')->assertSeeHtml('top: 864px; height: 288px');
+        Livewire::test(Calendar::class)->call('setView', 'day')->assertSeeHtml('top: 0px; height: 520px')->assertSeeHtml('top: 1170px; height: 390px');
     }
 
     public function test_the_time_zone_and_week_numbers_are_saved_and_used(): void

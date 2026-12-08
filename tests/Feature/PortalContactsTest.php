@@ -74,13 +74,15 @@ class PortalContactsTest extends TestCase
 
         $this->assertStringNotContainsString('TYPE=HOME:'."\r\n", $body, 'An empty phone is not written.');
 
-        Livewire::test(Contacts::class)
+        // The table of the same page renders the saved change without a reload.
+        $page = Livewire::test(Contacts::class)
             ->mountAction(TestAction::make('editContact')->table($this->recordKey($uri)))
             ->assertSchemaStateSet(['given' => 'Grace', 'family' => 'Hopper', 'display' => 'Grace Hopper', 'birthday' => '1906-12-09'])
             ->fillForm(['given' => 'Amazing Grace', 'display' => '', 'phones' => [['value' => '+1 555-9999', 'type' => 'work']]])
             ->callMountedAction()
             ->assertHasNoActionErrors()
-            ->assertNotified('Contact saved');
+            ->assertNotified('Contact saved')
+            ->assertSee('Amazing Grace');
 
         $body = $this->body($this->dav('GET', self::BOOK.$uri, 'ada', $this->token));
         $this->assertStringContainsString('FN:Amazing Grace Hopper', $body);
@@ -88,9 +90,10 @@ class PortalContactsTest extends TestCase
         $this->assertStringNotContainsString('555-1234', $body);
         $this->assertStringContainsString('EMAIL;TYPE=WORK:grace@example.com', $body);
 
-        Livewire::test(Contacts::class)
-            ->callAction(TestAction::make('deleteContact')->table($this->recordKey($uri)))
-            ->assertNotified('Contact deleted');
+        // The delete goes through the same page: the list drops the contact at once.
+        $page->callAction(TestAction::make('deleteContact')->table($this->recordKey($uri)))
+            ->assertNotified('Contact deleted')
+            ->assertDontSee('Amazing Grace Hopper');
         $this->dav('GET', self::BOOK.$uri, 'ada', $this->token)->assertNotFound();
     }
 

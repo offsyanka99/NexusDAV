@@ -4,6 +4,7 @@ namespace App\Portal;
 
 use App\Services\Portal\PortalErrors;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -134,5 +135,19 @@ abstract class PortalPage extends Page
     protected function notifyFailure(Throwable $exception): void
     {
         PortalErrors::send($exception);
+    }
+
+    /**
+     * Before an action runs, Filament resolves its record through the table,
+     * which caches the rows of a records()-based table (one without a query).
+     * The action then changes the data, and the render would reuse those
+     * pre-action rows, leaving the table stale until a full reload. Flushing
+     * the cache after every action renders the page with current rows.
+     */
+    protected function afterActionCalled(Action $action): void
+    {
+        if (method_exists($this, 'flushCachedTableRecords')) {
+            $this->flushCachedTableRecords();
+        }
     }
 }

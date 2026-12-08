@@ -194,7 +194,7 @@ class Files extends PortalPage implements HasTable
         return $table
             ->records(fn (?string $search, ?string $sortColumn, ?string $sortDirection, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->records($search, $sortColumn, $sortDirection, (int) $page, (int) $recordsPerPage))
             ->paginated([50, 100, 250])
-            ->defaultPaginationPageOption(100)
+            ->defaultPaginationPageOption(50)
             ->defaultSort('name')
             ->description(fn (): ?string => ($this->found($this->getTableSearch())['complete'] ?? true) ? null : __('Not every match is shown. Type more of the name.'))
             ->emptyStateHeading(fn (): string => $this->getTableSearch() === null ? __('This folder is empty') : __('No files found'))

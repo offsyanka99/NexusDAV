@@ -83,7 +83,7 @@ class Tasks extends PortalPage implements HasTable
         return $table
             ->records(fn (?array $filters, ?string $search, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->records($filters ?? [], $search, (int) $page, (int) $recordsPerPage))
             ->paginated([25, 50, 100])
-            ->defaultPaginationPageOption(50)
+            ->defaultPaginationPageOption(25)
             ->emptyStateHeading(fn (): string => $this->lists() === [] ? __('No task lists') : __('No tasks'))
             ->emptyStateDescription(fn (): ?string => $this->lists() === [] ? __('Create a calendar that holds tasks in Calendar, or let a task app create one.') : null)
             ->columns([

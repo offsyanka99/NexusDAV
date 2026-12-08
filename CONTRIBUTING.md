@@ -66,6 +66,7 @@ Notes:
   ```
 
   Use the Alpine image: the Debian image sorts text differently, and a test that orders by a text column fails on it. One file: `php artisan test --compact tests/Feature/SomeTest.php`.
+- CI's `browser` job runs the portal browser smoke (`tests/Browser/`, Playwright, Chromium against SQLite) over the sign-in, calendar import dialog, upload and dashboard flows; the specs are plain Playwright TypeScript, run locally with `npx playwright test -c tests/Browser/playwright.config.ts` against a served app.
 - CI also builds the Docker image and runs `docker/smoke-test.sh` against it. The script fails on a PHP older than 8.4.27 and checks `/health`, the admin panel headers, cached config, a DAV request with an app password and its request log line, a client round trip (events, tasks, contacts, sync, creating and deleting a calendar), `.well-known`, `nexusdav:reset-admin-password` run as `nexusdav`, and that logs go to the container output. The Dockerfile itself stops the build on a PHP older than 8.4.27. When you change the Dockerfile, the entrypoint or anything under `docker/`, run it locally:
 
   ```bash

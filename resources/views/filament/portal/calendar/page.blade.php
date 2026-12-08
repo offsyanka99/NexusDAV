@@ -6,7 +6,7 @@
     use Illuminate\Support\Js;
 
     [$workStart, $workEnd] = PortalTime::workHours();
-    $hourHeight = 48;
+    $hourHeight = 65;
     $hourLabel = fn (int $hour): string => $twelveHour ? (($hour % 12 ?: 12).' '.($hour < 12 ? 'AM' : 'PM')) : sprintf('%02d:00', $hour);
     $eventLabel = fn ($occurrence): string => ($occurrence->title !== null && trim($occurrence->title) !== '') ? $occurrence->title : __('(No title)');
     $movable = fn ($occurrence): bool => ! $occurrence->readOnly && $occurrence->etag !== null;
@@ -182,7 +182,7 @@
 
             @if ($grid->view === CalendarGrid::MONTH)
                 {{-- Month --}}
-                <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)">
+                <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)" x-on:dblclick="dblClick($event)">
                     <span id="calendar-move-day-hint" class="sr-only">{{ $dayHint }}</span>
                     <span class="sr-only" aria-live="polite" x-text="announcement"></span>
                     <div class="grid border-b border-gray-200 text-center text-xs font-medium text-gray-500 dark:border-white/10 dark:text-gray-400" style="grid-template-columns: {{ $weekNumbers ? '2rem ' : '' }}repeat(7, minmax(0, 1fr))">
@@ -244,7 +244,7 @@
                 @php($template = '3.5rem repeat('.count($columns).', minmax(0, 1fr))')
                 <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
                     {{-- One scroll box for the day headers, the all-day row and the hours, so their columns line up beside the scrollbar --}}
-                    <div class="max-h-[70vh] overflow-y-auto" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)">
+                    <div class="max-h-[70vh] overflow-y-auto" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)" x-on:dblclick="dblClick($event)">
                     <span id="calendar-move-hint" class="sr-only">{{ __('Arrow keys move the event by :minutes minutes or a day, Shift with the up and down arrows changes its end, Enter saves.', ['minutes' => Calendar::MOVE_STEP]) }}</span>
                     <span id="calendar-move-day-hint" class="sr-only">{{ $dayHint }}</span>
                     <span class="sr-only" aria-live="polite" x-text="announcement"></span>

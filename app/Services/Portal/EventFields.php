@@ -164,6 +164,30 @@ final class EventFields
     }
 
     /**
+     * The form's end after its start moved from $old to $new: the end moves
+     * as far, so the event keeps its length. Without a valid earlier length,
+     * the end is $fallbackSeconds after the new start. Values are the
+     * pickers' UTC state, in the field's $format.
+     */
+    public static function followStart(mixed $old, mixed $new, mixed $end, int $fallbackSeconds, string $format): mixed
+    {
+        if (! is_string($new) || $new === '') {
+            return $end;
+        }
+
+        try {
+            $start = CarbonImmutable::parse($new, 'UTC');
+            $length = is_string($old) && $old !== '' && is_string($end) && $end !== ''
+                ? CarbonImmutable::parse($end, 'UTC')->getTimestamp() - CarbonImmutable::parse($old, 'UTC')->getTimestamp()
+                : -1;
+        } catch (Throwable) {
+            return $end;
+        }
+
+        return $start->addSeconds($length < 0 ? $fallbackSeconds : $length)->format($format);
+    }
+
+    /**
      * Writes the form's fields on the event. A time zone the event already
      * uses (TZID) is kept, so its VTIMEZONE still applies; a floating time
      * stays floating; anything else is written in UTC.

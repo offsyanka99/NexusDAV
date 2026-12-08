@@ -35,7 +35,7 @@ jobs:
 
       # The portal theme imports Filament's CSS from vendor.
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -114,6 +114,86 @@ jobs:
           DB_DATABASE: nexusdav
           DB_USERNAME: nexusdav
           DB_PASSWORD: nexusdav
+
+  browser:
+    # The portal browser smoke (PR 85): the portal in Chromium on SQLite. The
+    # image job keeps the container check, docker/smoke-test.sh.
+    name: browser (portal smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The runner has no .env. The key is a fixed throwaway that only signs this job's sessions.
+    env:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: http://127.0.0.1:8000
+      APP_KEY: base64:c21va2UtdGVzdC1rZXktbmV4dXNkYXYtMzJieXRlcyE=
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /tmp/nexusdav-browser.sqlite
+      NEXUSDAV_PORTAL: "true"
+      NEXUSDAV_FILES: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: ctype, curl, dom, fileinfo, intl, mbstring, pdo, pdo_sqlite, sqlite, xml
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          npm ci --no-audit --no-fund
+
+      - name: Build assets
+        run: npm run build
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # The fixture: one prepared admin (nexusdav:prepare migrates, creates the
+      # admin from ADMIN_EMAIL and ADMIN_PASSWORD, and indexes the items), on a
+      # SQLite file, with the portal on (its default) and Files on. The server
+      # is a separate process, so the database is a file.
+      - name: Prepare the server
+        run: php artisan nexusdav:prepare
+        env:
+          ADMIN_EMAIL: admin@example.com
+          ADMIN_PASSWORD: smoke-browser-password
+
+      # The server and the smoke run in one step: the server stays up for the
+      # tests and dies with the job.
+      - name: Serve the app and run the smoke tests
+        env:
+          SMOKE_EMAIL: admin@example.com
+          SMOKE_PASSWORD: smoke-browser-password
+        run: |
+          php artisan serve --host=127.0.0.1 --port=8000 >/tmp/nexusdav-serve.log 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 90); do
+            if curl -fs "http://127.0.0.1:8000/health" >/dev/null 2>&1; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" != 1 ]; then cat /tmp/nexusdav-serve.log; kill "$pid" 2>/dev/null || true; exit 1; fi
+          npx playwright test -c tests/Browser/playwright.config.ts || { status=$?; cat /tmp/nexusdav-serve.log; kill "$pid" 2>/dev/null || true; exit "$status"; }
+          kill "$pid" 2>/dev/null || true
+
+      - name: Upload the Playwright trace
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-trace
+          path: tests/Browser/test-results/
+          retention-days: 7
 
   image:
     name: image

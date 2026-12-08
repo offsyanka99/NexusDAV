@@ -91,6 +91,84 @@ class PortalEventsTest extends TestCase
         $this->dav('GET', self::CALENDAR.$uri, 'ada', $this->token)->assertNotFound();
     }
 
+    public function test_a_new_event_has_the_users_default_length_and_the_end_follows_the_start(): void
+    {
+        // 09:00 now: the dialog starts at the next full hour, one hour long by default.
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent')
+            ->assertSchemaStateSet(['start' => '2026-11-04 10:00', 'end' => '2026-11-04 11:00'])
+            // Moving the start moves the end as far.
+            ->fillForm(['start' => '2026-11-04 14:30'])
+            ->assertSchemaStateSet(['end' => '2026-11-04 15:30'])
+            // A longer event keeps its length when the start moves again.
+            ->fillForm(['end' => '2026-11-04 17:00'])
+            ->fillForm(['start' => '2026-11-05 09:00'])
+            ->assertSchemaStateSet(['end' => '2026-11-05 11:30'])
+            // An end before the start gives the default length again.
+            ->fillForm(['end' => '2026-11-05 08:00'])
+            ->fillForm(['start' => '2026-11-05 12:00'])
+            ->assertSchemaStateSet(['end' => '2026-11-05 13:00'])
+            // All-day dates keep their number of days.
+            ->fillForm(['all_day' => true, 'start_date' => '2026-11-04', 'end_date' => '2026-11-06'])
+            ->fillForm(['start_date' => '2026-11-10'])
+            ->assertSchemaStateSet(['end_date' => '2026-11-12']);
+
+        $this->ada->forceFill(['default_event_minutes' => 30])->save();
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent')
+            ->assertSchemaStateSet(['start' => '2026-11-04 10:00', 'end' => '2026-11-04 10:30']);
+
+        // Editing moves the end with the start too, keeping the stored length.
+        $this->putDav(self::CALENDAR.'e.ics', $this->ada, $this->token, str_replace('SUMMARY:', "DTEND:20261102T143000Z\r\nSUMMARY:", $this->event('e', 'Standup')))->assertCreated();
+        Livewire::test(Calendar::class)
+            ->mountAction('editEvent', ['calendar' => $this->calendarId($this->ada), 'uri' => 'e.ics'])
+            ->assertSchemaStateSet(['start' => '2026-11-02 13:00', 'end' => '2026-11-02 14:30'])
+            ->fillForm(['start' => '2026-11-06 08:00'])
+            ->assertSchemaStateSet(['end' => '2026-11-06 09:30']);
+    }
+
+    public function test_a_double_clicked_spot_opens_the_new_event_dialog_there(): void
+    {
+        // The time grid: a clicked slot starts the event there, with the default length.
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent', ['date' => '2026-11-06', 'all_day' => false, 'minutes' => 810])
+            ->assertSchemaStateSet(['all_day' => false, 'start' => '2026-11-06 13:30', 'end' => '2026-11-06 14:30', 'start_date' => '2026-11-06']);
+
+        // A slot near the end of the day stays within it.
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent', ['date' => '2026-11-06', 'minutes' => 1500])
+            ->assertSchemaStateSet(['start' => '2026-11-06 23:00']);
+
+        // A Month view or all-day row day makes a one-day all-day event.
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent', ['date' => '2026-11-06', 'all_day' => true])
+            ->assertSchemaStateSet(['all_day' => true, 'start_date' => '2026-11-06', 'end_date' => '2026-11-06']);
+
+        // The user's default length applies.
+        $this->ada->forceFill(['default_event_minutes' => 30])->save();
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent', ['date' => '2026-11-06', 'minutes' => 600])
+            ->assertSchemaStateSet(['start' => '2026-11-06 10:00', 'end' => '2026-11-06 10:30']);
+
+        // A malformed date opens the usual dialog instead of failing.
+        foreach (['not-a-date', '2026-13-45', ['2026-11-06']] as $date) {
+            Livewire::test(Calendar::class)
+                ->mountAction('createEvent', ['date' => $date, 'all_day' => true])
+                ->assertSchemaStateSet(['all_day' => false, 'start' => '2026-11-04 10:00']);
+        }
+    }
+
+    public function test_a_double_click_on_a_daylight_saving_day_keeps_the_clicked_time(): void
+    {
+        // Berlin leaves summer time at 03:00 on October 25, 2026.
+        $this->ada->forceFill(['timezone' => 'Europe/Berlin'])->save();
+
+        // 10:00 in Berlin (UTC+1 by then) is 09:00 UTC, the state the picker holds.
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent', ['date' => '2026-10-25', 'all_day' => false, 'minutes' => 600])
+            ->assertSchemaStateSet(['start' => '2026-10-25 09:00', 'end' => '2026-10-25 10:00']);
+    }
+
     public function test_closing_the_edit_dialog_with_the_x_closes_the_details_too(): void
     {
         $this->putDav(self::CALENDAR.'x.ics', $this->ada, $this->token, $this->event('x', 'Closing'))->assertCreated();

@@ -91,7 +91,7 @@ class Notes extends PortalPage implements HasTable
         return $table
             ->records(fn (?array $filters, ?string $search, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->records($filters ?? [], $search, (int) $page, (int) $recordsPerPage))
             ->paginated([25, 50, 100])
-            ->defaultPaginationPageOption(50)
+            ->defaultPaginationPageOption(25)
             ->emptyStateHeading(fn (): string => $this->lists() === [] ? __('No notebooks') : __('No notes'))
             ->emptyStateDescription(fn (): ?string => $this->lists() === [] ? __('Create a calendar that holds notes in Calendar, or let a notes app create one.') : null)
             ->recordAction(fn (array $record): string => $this->editable($record) ? 'editNote' : 'viewNote')
