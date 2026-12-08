@@ -89,7 +89,7 @@ class PortalAccountTest extends TestCase
 
         $this->ada->forceFill(['work_hours_start' => 8, 'work_hours_end' => 18])->save();
         $this->travelTo($monday->setTime(10, 0));
-        Livewire::test(Calendar::class)->call('setView', 'day')->assertSeeHtml('top: 0px; height: 384px')->assertSeeHtml('top: 864px; height: 288px');
+        Livewire::test(Calendar::class)->call('setView', 'day')->assertSeeHtml('top: 0px; height: 520px')->assertSeeHtml('top: 1170px; height: 390px');
     }
 
     public function test_the_time_zone_and_week_numbers_are_saved_and_used(): void

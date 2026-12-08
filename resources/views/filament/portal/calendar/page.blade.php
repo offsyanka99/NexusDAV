@@ -6,7 +6,7 @@
     use Illuminate\Support\Js;
 
     [$workStart, $workEnd] = PortalTime::workHours();
-    $hourHeight = 48;
+    $hourHeight = 65;
     $hourLabel = fn (int $hour): string => $twelveHour ? (($hour % 12 ?: 12).' '.($hour < 12 ? 'AM' : 'PM')) : sprintf('%02d:00', $hour);
     $eventLabel = fn ($occurrence): string => ($occurrence->title !== null && trim($occurrence->title) !== '') ? $occurrence->title : __('(No title)');
     $movable = fn ($occurrence): bool => ! $occurrence->readOnly && $occurrence->etag !== null;
