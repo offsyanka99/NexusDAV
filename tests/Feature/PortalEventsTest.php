@@ -91,6 +91,42 @@ class PortalEventsTest extends TestCase
         $this->dav('GET', self::CALENDAR.$uri, 'ada', $this->token)->assertNotFound();
     }
 
+    public function test_a_new_event_has_the_users_default_length_and_the_end_follows_the_start(): void
+    {
+        // 09:00 now: the dialog starts at the next full hour, one hour long by default.
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent')
+            ->assertSchemaStateSet(['start' => '2026-11-04 10:00', 'end' => '2026-11-04 11:00'])
+            // Moving the start moves the end as far.
+            ->fillForm(['start' => '2026-11-04 14:30'])
+            ->assertSchemaStateSet(['end' => '2026-11-04 15:30'])
+            // A longer event keeps its length when the start moves again.
+            ->fillForm(['end' => '2026-11-04 17:00'])
+            ->fillForm(['start' => '2026-11-05 09:00'])
+            ->assertSchemaStateSet(['end' => '2026-11-05 11:30'])
+            // An end before the start gives the default length again.
+            ->fillForm(['end' => '2026-11-05 08:00'])
+            ->fillForm(['start' => '2026-11-05 12:00'])
+            ->assertSchemaStateSet(['end' => '2026-11-05 13:00'])
+            // All-day dates keep their number of days.
+            ->fillForm(['all_day' => true, 'start_date' => '2026-11-04', 'end_date' => '2026-11-06'])
+            ->fillForm(['start_date' => '2026-11-10'])
+            ->assertSchemaStateSet(['end_date' => '2026-11-12']);
+
+        $this->ada->forceFill(['default_event_minutes' => 30])->save();
+        Livewire::test(Calendar::class)
+            ->mountAction('createEvent')
+            ->assertSchemaStateSet(['start' => '2026-11-04 10:00', 'end' => '2026-11-04 10:30']);
+
+        // Editing moves the end with the start too, keeping the stored length.
+        $this->putDav(self::CALENDAR.'e.ics', $this->ada, $this->token, str_replace('SUMMARY:', "DTEND:20261102T143000Z\r\nSUMMARY:", $this->event('e', 'Standup')))->assertCreated();
+        Livewire::test(Calendar::class)
+            ->mountAction('editEvent', ['calendar' => $this->calendarId($this->ada), 'uri' => 'e.ics'])
+            ->assertSchemaStateSet(['start' => '2026-11-02 13:00', 'end' => '2026-11-02 14:30'])
+            ->fillForm(['start' => '2026-11-06 08:00'])
+            ->assertSchemaStateSet(['end' => '2026-11-06 09:30']);
+    }
+
     public function test_closing_the_edit_dialog_with_the_x_closes_the_details_too(): void
     {
         $this->putDav(self::CALENDAR.'x.ics', $this->ada, $this->token, $this->event('x', 'Closing'))->assertCreated();

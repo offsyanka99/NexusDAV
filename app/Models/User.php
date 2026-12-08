@@ -33,6 +33,7 @@ use InvalidArgumentException;
  * @property bool $show_week_numbers
  * @property int|null $work_hours_start
  * @property int|null $work_hours_end
+ * @property int|null $default_event_minutes
  * @property array<string, mixed>|null $portal_state
  * @property bool $agenda_mail
  */
@@ -321,6 +322,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'show_week_numbers' => 'boolean',
             'work_hours_start' => 'integer',
             'work_hours_end' => 'integer',
+            'default_event_minutes' => 'integer',
             'portal_state' => 'array',
             'agenda_mail' => 'boolean',
         ];

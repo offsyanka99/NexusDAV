@@ -112,6 +112,22 @@ final class PortalTime
         return [$start, $end];
     }
 
+    /**
+     * The lengths a user can choose for a new event, in minutes.
+     */
+    public const EVENT_LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240];
+
+    /**
+     * The length of a new event in minutes: the user's choice, or one hour.
+     */
+    public static function eventMinutes(?User $user = null): int
+    {
+        $user ??= auth()->user();
+        $minutes = $user instanceof User ? $user->default_event_minutes : null;
+
+        return in_array($minutes, self::EVENT_LENGTHS, true) ? $minutes : 60;
+    }
+
     public static function showWeekNumbers(?User $user = null): bool
     {
         $user ??= auth()->user();

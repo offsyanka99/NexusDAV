@@ -60,6 +60,7 @@ class Account extends PortalPage
             'show_week_numbers' => $user->show_week_numbers,
             'work_hours_start' => PortalTime::workHours($user)[0],
             'work_hours_end' => PortalTime::workHours($user)[1],
+            'default_event_minutes' => PortalTime::eventMinutes($user),
             'agenda_mail' => (bool) $user->agenda_mail,
         ]);
     }
@@ -96,6 +97,12 @@ class Account extends PortalPage
                             ->selectablePlaceholder(false)
                             ->gt('work_hours_start')
                             ->helperText(__('The calendar shades the hours outside working hours, and weekends.')),
+                        Select::make('default_event_minutes')
+                            ->label(__('Default event length'))
+                            ->options(fn (): array => $this->eventLengths())
+                            ->required()
+                            ->selectablePlaceholder(false)
+                            ->helperText(__('A new event ends this long after it starts.')),
                     ]),
                 Section::make(__('Email'))
                     ->schema([
@@ -134,12 +141,14 @@ class Account extends PortalPage
         $timezone = $state['timezone'] ?? null;
         $start = (int) ($state['work_hours_start'] ?? 9);
         $end = (int) ($state['work_hours_end'] ?? 17);
+        $minutes = (int) ($state['default_event_minutes'] ?? 60);
 
         $user->forceFill([
             'timezone' => is_string($timezone) && in_array($timezone, timezone_identifiers_list(), true) ? $timezone : null,
             'show_week_numbers' => (bool) ($state['show_week_numbers'] ?? false),
             'work_hours_start' => $start === 9 && $end === 17 ? null : $start,
             'work_hours_end' => $start === 9 && $end === 17 ? null : $end,
+            'default_event_minutes' => $minutes === 60 ? null : $minutes,
             'agenda_mail' => (bool) ($state['agenda_mail'] ?? false),
         ])->save();
 
@@ -277,6 +286,25 @@ class Account extends PortalPage
         return collect(range($from, $to))->mapWithKeys(fn (int $hour): array => [$hour => $twelve
             ? (($hour % 12 ?: 12).':00 '.($hour % 24 < 12 ? 'AM' : 'PM'))
             : sprintf('%02d:00', $hour)])->all();
+    }
+
+    /**
+     * One label for each of PortalTime::EVENT_LENGTHS.
+     *
+     * @return array<int, string>
+     */
+    private function eventLengths(): array
+    {
+        return [
+            15 => __('15 minutes'),
+            30 => __('30 minutes'),
+            45 => __('45 minutes'),
+            60 => __('1 hour'),
+            90 => __('1 hour 30 minutes'),
+            120 => __('2 hours'),
+            180 => __('3 hours'),
+            240 => __('4 hours'),
+        ];
     }
 
     private function user(): User

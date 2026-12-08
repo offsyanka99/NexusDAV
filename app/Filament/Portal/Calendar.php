@@ -47,6 +47,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Builder;
@@ -280,7 +281,7 @@ class Calendar extends PortalPage
                     'calendar' => $this->writableCalendars()[0]->id ?? null,
                     'all_day' => false,
                     'start' => $start->utc()->format('Y-m-d H:i:s'),
-                    'end' => $start->addHour()->utc()->format('Y-m-d H:i:s'),
+                    'end' => $start->addMinutes(PortalTime::eventMinutes($this->user()))->utc()->format('Y-m-d H:i:s'),
                     'start_date' => $start->format('Y-m-d'),
                     'end_date' => $start->format('Y-m-d'),
                     'use_calendar_color' => true,
@@ -703,9 +704,13 @@ class Calendar extends PortalPage
         return [
             TextInput::make('title')->label(__('Title'))->required()->maxLength(255)->autofocus(),
             Toggle::make('all_day')->label(__('All day'))->live(),
-            DateTimePicker::make('start')->label(__('Starts'))->seconds(false)->required($timed)->visible($timed),
+            DateTimePicker::make('start')->label(__('Starts'))->seconds(false)->required($timed)->visible($timed)
+                ->live()
+                ->afterStateUpdated(fn (DateTimePicker $component, mixed $old, mixed $state, Get $get, Set $set) => $set('end', EventFields::followStart($old, $state, $get('end'), PortalTime::eventMinutes($this->user()) * 60, $component->getFormat()))),
             DateTimePicker::make('end')->label(__('Ends'))->seconds(false)->required($timed)->visible($timed)->afterOrEqual('start'),
-            DatePicker::make('start_date')->label(__('Starts'))->required($allDay)->visible($allDay),
+            DatePicker::make('start_date')->label(__('Starts'))->required($allDay)->visible($allDay)
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component, mixed $old, mixed $state, Get $get, Set $set) => $set('end_date', EventFields::followStart($old, $state, $get('end_date'), 0, $component->getFormat()))),
             DatePicker::make('end_date')->label(__('Ends'))->required($allDay)->visible($allDay)->afterOrEqual('start_date'),
             TextInput::make('location')->label(__('Location'))->maxLength(255),
             Textarea::make('description')->label(__('Description'))->rows(4)->maxLength(10000),
