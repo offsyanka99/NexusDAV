@@ -50,4 +50,3 @@ docs/design/
 # Local full-project security review. Not for commit.
 /docs/security-logic-review.md
 /docs/.review-parts/
-
