@@ -131,6 +131,36 @@
             }
         },
 
+        // A double-click on a cell makes a new event: at the clicked time in the
+        // time grid, all day on the date in the Month view and the all-day row.
+        // Buttons and events open or move as usual, so those clicks are ignored.
+        dblClick(event) {
+            if (this.swallow || event.target.closest('button, a, input, [data-move]')) {
+                return;
+            }
+
+            const area = event.target.closest('[data-drop]');
+
+            if (! area) {
+                return;
+            }
+
+            const payload = { date: area.dataset.dropDate };
+
+            if (area.dataset.drop === 'timed') {
+                const rect = area.getBoundingClientRect();
+                // The slot the pointer is in, not the nearest slot boundary.
+                const minutes = Math.floor((event.clientY - rect.top) / config.pxPerMinute / config.step) * config.step;
+
+                payload.all_day = false;
+                payload.minutes = Math.max(0, Math.min(23 * 60, minutes));
+            } else {
+                payload.all_day = true;
+            }
+
+            this.$wire.mountAction('createEvent', payload);
+        },
+
         keyDown(event) {
             const item = event.target.closest ? event.target.closest('[data-move]') : null;
 

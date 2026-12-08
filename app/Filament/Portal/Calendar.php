@@ -272,14 +272,31 @@ class Calendar extends PortalPage
             ->modalHeading(__('New event'))
             ->modalSubmitActionLabel(__('Create'))
             ->visible(fn (): bool => $this->writableCalendars() !== [])
-            ->fillForm(function (): array {
-                // The next full hour on the day shown, within the working day.
-                $start = $this->grid()->date->setTime(max(8, min(20, PortalTime::now()->hour + 1)), 0);
+            ->fillForm(function (array $arguments = []): array {
+                // A double-click on a cell opens the dialog at that day or time slot.
+                $allDay = filter_var($arguments['all_day'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+                $date = $arguments['date'] ?? null;
+                $day = is_string($date) ? $this->parseDate($date) : null;
+
+                if ($day !== null) {
+                    $start = $day;
+
+                    if (! $allDay) {
+                        $minutes = max(0, min(23 * 60, (int) filter_var($arguments['minutes'] ?? 0, FILTER_VALIDATE_INT)));
+                        // Wall-clock time, so a DST change earlier that day does not shift it.
+                        $start = $start->setTime(intdiv($minutes, 60), $minutes % 60);
+                    }
+                } else {
+                    $allDay = false;
+                    // The next full hour on the day shown, within the working day.
+                    $start = $this->grid()->date->setTime(max(8, min(20, PortalTime::now()->hour + 1)), 0);
+                }
 
                 return [
                     ...RepeatForm::values(new RecurringSeries(new VCalendar, 'VEVENT', new DateTimeZone(PortalTime::timezone($this->user()))), null, PortalTime::timezone($this->user())),
                     'calendar' => $this->writableCalendars()[0]->id ?? null,
-                    'all_day' => false,
+                    'all_day' => $allDay,
                     'start' => $start->utc()->format('Y-m-d H:i:s'),
                     'end' => $start->addMinutes(PortalTime::eventMinutes($this->user()))->utc()->format('Y-m-d H:i:s'),
                     'start_date' => $start->format('Y-m-d'),
