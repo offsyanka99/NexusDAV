@@ -56,7 +56,7 @@ trait EditsSeries
         $first = $series->overrides()[0] ?? null;
         $id = $first === null ? null : RecurringSeries::time($first, 'RECURRENCE-ID');
 
-        return $id === null ? null : $series->keyOf($id);
+        return $id === null ? null : $series->time->keyOf($id);
     }
 
     /**

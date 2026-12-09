@@ -10,12 +10,10 @@ use DateTimeInterface;
 use DateTimeZone;
 use Sabre\VObject\Component;
 use Sabre\VObject\Component\VCalendar;
-use Sabre\VObject\Parameter;
 use Sabre\VObject\Property;
 use Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
 use Sabre\VObject\Property\ICalendar\Recur;
 use Sabre\VObject\Recur\RRuleIterator;
-use Throwable;
 
 /**
  * Changes to one occurrence, to an occurrence and the ones after it, or to
@@ -28,6 +26,7 @@ use Throwable;
  * RECURRENCE-ID gives it: a UTC time ("Ymd\THis\Z") or a date ("Ymd").
  * Times move on the wall clock of the zone they are written in, so a
  * series keeps its local time across a change to or from summer time.
+ * Keys and wall-clock times are SeriesTime's.
  */
 final class RecurringSeries
 {
@@ -51,11 +50,15 @@ final class RecurringSeries
 
     private const ITERATIONS = 100000;
 
+    public readonly SeriesTime $time;
+
     public function __construct(
         public readonly VCalendar $calendar,
         public readonly string $component,
         private readonly DateTimeZone $zone,
-    ) {}
+    ) {
+        $this->time = new SeriesTime($zone);
+    }
 
     /**
      * The first property of the name when it is a date or time.
@@ -115,7 +118,7 @@ final class RecurringSeries
         foreach ($this->overrides() as $override) {
             $id = self::time($override, 'RECURRENCE-ID');
 
-            if ($id !== null && $this->keyOf($id) === $key) {
+            if ($id !== null && $this->time->keyOf($id) === $key) {
                 return $override;
             }
         }
@@ -152,7 +155,7 @@ final class RecurringSeries
 
     public function isFirst(string $key): bool
     {
-        return $this->keyOf($this->start($this->requireMaster())) === $key;
+        return $this->time->keyOf($this->start($this->requireMaster())) === $key;
     }
 
     /**
@@ -176,7 +179,7 @@ final class RecurringSeries
         $next = [];
 
         foreach ($this->starts($master) as $moment) {
-            $key = $this->keyFor($moment, $date);
+            $key = $this->time->keyFor($moment, $date);
 
             if (isset($excluded[$key])) {
                 continue;
@@ -302,7 +305,7 @@ final class RecurringSeries
         foreach ($this->overrides() as $override) {
             $id = self::time($override, 'RECURRENCE-ID');
 
-            if ($id !== null && $this->keyOf($id) >= $key) {
+            if ($id !== null && $this->time->keyOf($id) >= $key) {
                 $this->calendar->remove($override);
                 $override->remove('UID');
                 $override->add('UID', 'pending');
@@ -346,7 +349,7 @@ final class RecurringSeries
             return $this->items() !== [];
         }
 
-        $master->add('EXDATE', ...$this->valueFor($this->naiveKey($start, $key), $this->style($start)));
+        $master->add('EXDATE', ...$this->time->valueFor($this->time->naiveKey($start, $key), $this->time->style($start)));
         ItemEditor::forComponent($this->calendar, $master)->touch();
 
         return true;
@@ -369,7 +372,7 @@ final class RecurringSeries
         foreach ($this->overrides() as $override) {
             $id = self::time($override, 'RECURRENCE-ID');
 
-            if ($id !== null && $this->keyOf($id) >= $key) {
+            if ($id !== null && $this->time->keyOf($id) >= $key) {
                 $this->calendar->remove($override);
             }
         }
@@ -378,79 +381,6 @@ final class RecurringSeries
         ItemEditor::forComponent($this->calendar, $master)->touch();
 
         return true;
-    }
-
-    /**
-     * The key of a start, RECURRENCE-ID or EXDATE value.
-     */
-    public function keyOf(DateTimeProperty $property): string
-    {
-        return $this->keyFor($property->getDateTime($this->zone), ! $property->hasTime());
-    }
-
-    public function keyFor(DateTimeInterface $moment, bool $date): string
-    {
-        return $date
-            ? $moment->format('Ymd')
-            : DateTimeImmutable::createFromInterface($moment)->setTimezone(new DateTimeZone('UTC'))->format('Ymd\THis\Z');
-    }
-
-    /**
-     * How a time is written: a date, with a TZID, in UTC or floating.
-     *
-     * @return array{date: bool, tzid: ?string, utc: bool}
-     */
-    public function style(DateTimeProperty $property): array
-    {
-        if (! $property->hasTime()) {
-            return ['date' => true, 'tzid' => null, 'utc' => false];
-        }
-
-        $tzid = $property->offsetGet('TZID');
-
-        if ($tzid instanceof Parameter && is_string($tzid->getValue()) && $tzid->getValue() !== '') {
-            try {
-                $property->getDateTime();
-
-                return ['date' => false, 'tzid' => $tzid->getValue(), 'utc' => false];
-            } catch (Throwable) {
-                // An unknown zone is read as UTC by sabre.
-            }
-        }
-
-        return ['date' => false, 'tzid' => null, 'utc' => ! $property->isFloating()];
-    }
-
-    /**
-     * The wall-clock time of a value in the zone it is written in, as a
-     * UTC time with the same digits; a date is its midnight.
-     */
-    public function naive(DateTimeProperty $property): DateTimeImmutable
-    {
-        if (! $property->hasTime()) {
-            return self::digits($property->getDateTime($this->zone)->format('Y-m-d 00:00:00'));
-        }
-
-        return self::digits($property->getDateTime($property->isFloating() ? $this->zone : null)->format('Y-m-d H:i:s'));
-    }
-
-    /**
-     * A value for the wall-clock time in the style.
-     *
-     * @param  array{date: bool, tzid: ?string, utc: bool}  $style
-     * @return array{0: string, 1: array<string, string>}
-     */
-    public function valueFor(DateTimeImmutable $naive, array $style): array
-    {
-        if ($style['date']) {
-            return [$naive->format('Ymd'), ['VALUE' => 'DATE']];
-        }
-
-        if ($style['tzid'] !== null) {
-            return [$naive->format('Ymd\THis'), ['TZID' => $style['tzid']]];
-        }
-
-        return [$naive->format($style['utc'] ? 'Ymd\THis\Z' : 'Ymd\THis'), []];
     }
 
     /**
@@ -567,7 +497,7 @@ final class RecurringSeries
             if ($oldStart->hasTime() !== $newStart->hasTime()) {
                 $dropped += $this->retype($master, $oldStart);
             } else {
-                $delta = $this->naive($newStart)->getTimestamp() - $this->naive($oldStart)->getTimestamp();
+                $delta = $this->time->naive($newStart)->getTimestamp() - $this->time->naive($oldStart)->getTimestamp();
 
                 if ($delta !== 0) {
                     $this->moveOverrides($master, $oldStart, $delta, $key);
@@ -634,14 +564,14 @@ final class RecurringSeries
         }
 
         if ($was !== null && $current !== null && $was->hasTime() === $now->hasTime() && $current->hasTime() === $now->hasTime()) {
-            $moved = $this->naive($now)->getTimestamp() - $this->naive($was)->getTimestamp();
-            $master->add($name, ...$this->valueFor(self::shift($this->naive($current), $moved), $this->style($current)));
+            $moved = $this->time->naive($now)->getTimestamp() - $this->time->naive($was)->getTimestamp();
+            $master->add($name, ...$this->time->valueFor(SeriesTime::shift($this->time->naive($current), $moved), $this->time->style($current)));
 
             return;
         }
 
-        $naive = self::shift($this->naive($now), -$offset);
-        $master->add($name, ...$this->valueFor($now->hasTime() ? $naive : $naive->setTime(0, 0), $this->style($now)));
+        $naive = SeriesTime::shift($this->time->naive($now), -$offset);
+        $master->add($name, ...$this->time->valueFor($now->hasTime() ? $naive : $naive->setTime(0, 0), $this->time->style($now)));
     }
 
     private function serialized(Component $component, string $name): string
@@ -688,12 +618,12 @@ final class RecurringSeries
 
             if ($property !== null) {
                 $instance->remove($name);
-                $instance->add($name, ...$this->valueFor(self::shift($this->naive($property), $offset), $this->style($property)));
+                $instance->add($name, ...$this->time->valueFor(SeriesTime::shift($this->time->naive($property), $offset), $this->time->style($property)));
             }
         }
 
         $start = $this->start($master);
-        $instance->add('RECURRENCE-ID', ...$this->valueFor($this->naiveKey($start, $key), $this->style($start)));
+        $instance->add('RECURRENCE-ID', ...$this->time->valueFor($this->time->naiveKey($start, $key), $this->time->style($start)));
 
         return $instance;
     }
@@ -705,36 +635,7 @@ final class RecurringSeries
     {
         $start = $this->start($master);
 
-        return $this->naiveKey($start, $key)->getTimestamp() - $this->naive($start)->getTimestamp();
-    }
-
-    /**
-     * The key's wall-clock time in the style of the series' start.
-     */
-    private function naiveKey(DateTimeProperty $start, string $key): DateTimeImmutable
-    {
-        if (strlen($key) === 8) {
-            $day = self::digits(substr($key, 0, 4).'-'.substr($key, 4, 2).'-'.substr($key, 6, 2).' 00:00:00');
-
-            if (! $start->hasTime()) {
-                return $day;
-            }
-
-            [$hour, $minute, $second] = array_map('intval', explode(':', $this->naive($start)->format('H:i:s')));
-
-            return $day->setTime($hour, $minute, $second);
-        }
-
-        $instant = self::instant($key);
-
-        if (! $start->hasTime()) {
-            return self::digits($instant->setTimezone($this->zone)->format('Y-m-d 00:00:00'));
-        }
-
-        $style = $this->style($start);
-        $zone = $style['tzid'] !== null ? $start->getDateTime()->getTimezone() : ($style['utc'] ? new DateTimeZone('UTC') : $this->zone);
-
-        return self::digits($instant->setTimezone($zone)->format('Y-m-d H:i:s'));
+        return $this->time->naiveKey($start, $key)->getTimestamp() - $this->time->naive($start)->getTimestamp();
     }
 
     /**
@@ -743,7 +644,7 @@ final class RecurringSeries
      */
     private function moveOverrides(Component $master, DateTimeProperty $oldStart, int $delta, ?string $edited): void
     {
-        $style = $this->style($this->start($master));
+        $style = $this->time->style($this->start($master));
 
         foreach ($this->overrides() as $override) {
             $id = self::time($override, 'RECURRENCE-ID');
@@ -752,11 +653,11 @@ final class RecurringSeries
                 continue;
             }
 
-            $key = $this->keyOf($id);
+            $key = $this->time->keyOf($id);
             $ownStart = self::time($override, 'DTSTART');
-            $kept = $ownStart !== null && $this->keyOf($ownStart) === $key;
+            $kept = $ownStart !== null && $this->time->keyOf($ownStart) === $key;
             $override->remove('RECURRENCE-ID');
-            $override->add('RECURRENCE-ID', ...$this->valueFor(self::shift($this->naiveKey($oldStart, $key), $delta), $style));
+            $override->add('RECURRENCE-ID', ...$this->time->valueFor(SeriesTime::shift($this->time->naiveKey($oldStart, $key), $delta), $style));
 
             if (! $kept || $key === $edited) {
                 continue;
@@ -767,7 +668,7 @@ final class RecurringSeries
 
                 if ($property !== null) {
                     $override->remove($name);
-                    $override->add($name, ...$this->valueFor(self::shift($this->naive($property), $delta), $this->style($property)));
+                    $override->add($name, ...$this->time->valueFor(SeriesTime::shift($this->time->naive($property), $delta), $this->time->style($property)));
                 }
             }
         }
@@ -776,7 +677,7 @@ final class RecurringSeries
         $master->remove('EXDATE');
 
         foreach ($excluded as $key) {
-            $master->add('EXDATE', ...$this->valueFor(self::shift($this->naiveKey($oldStart, $key), $delta), $style));
+            $master->add('EXDATE', ...$this->time->valueFor(SeriesTime::shift($this->time->naiveKey($oldStart, $key), $delta), $style));
         }
     }
 
@@ -794,13 +695,13 @@ final class RecurringSeries
             $dropped++;
         }
 
-        [$hour, $minute, $second] = array_map('intval', explode(':', $this->naive($start)->format('H:i:s')));
+        [$hour, $minute, $second] = array_map('intval', explode(':', $this->time->naive($start)->format('H:i:s')));
         $excluded = $this->dates($master, 'EXDATE');
         $master->remove('EXDATE');
 
         foreach ($excluded as $key) {
-            $day = $this->naiveKey($oldStart, $key);
-            $master->add('EXDATE', ...$this->valueFor($start->hasTime() ? $day->setTime($hour, $minute, $second) : $day->setTime(0, 0), $this->style($start)));
+            $day = $this->time->naiveKey($oldStart, $key);
+            $master->add('EXDATE', ...$this->time->valueFor($start->hasTime() ? $day->setTime($hour, $minute, $second) : $day->setTime(0, 0), $this->time->style($start)));
         }
 
         return $dropped;
@@ -816,7 +717,7 @@ final class RecurringSeries
         foreach ($this->overrides() as $override) {
             $id = self::time($override, 'RECURRENCE-ID');
 
-            if ($id !== null && ! $this->onRule($master, $this->keyOf($id))) {
+            if ($id !== null && ! $this->onRule($master, $this->time->keyOf($id))) {
                 $this->calendar->remove($override);
                 $dropped++;
             }
@@ -830,7 +731,7 @@ final class RecurringSeries
             $master->remove('EXDATE');
 
             foreach ($kept as $key) {
-                $master->add('EXDATE', ...$this->valueFor($this->naiveKey($start, $key), $this->style($start)));
+                $master->add('EXDATE', ...$this->time->valueFor($this->time->naiveKey($start, $key), $this->time->style($start)));
             }
         }
 
@@ -840,7 +741,7 @@ final class RecurringSeries
     private function onRule(Component $master, string $key): bool
     {
         foreach ($this->starts($master) as $moment) {
-            $found = $this->keyFor($moment, strlen($key) === 8);
+            $found = $this->time->keyFor($moment, strlen($key) === 8);
 
             if ($found === $key) {
                 return true;
@@ -866,7 +767,7 @@ final class RecurringSeries
         $count = 0;
 
         foreach (new RRuleIterator($rrule->getParts(), DateTimeImmutable::createFromInterface($start->getDateTime($this->zone))) as $moment) {
-            if (! $moment instanceof DateTimeInterface || $this->keyFor($moment, ! $start->hasTime()) >= $key || ++$count >= self::ITERATIONS) {
+            if (! $moment instanceof DateTimeInterface || $this->time->keyFor($moment, ! $start->hasTime()) >= $key || ++$count >= self::ITERATIONS) {
                 break;
             }
         }
@@ -889,27 +790,18 @@ final class RecurringSeries
         $start = $this->start($master);
         $parts = $rrule->getParts();
         unset($parts['COUNT']);
-        $style = $this->style($start);
+        $style = $this->time->style($start);
 
         if ($style['date']) {
-            $parts['UNTIL'] = $this->naiveKey($start, $key)->modify('-1 day')->format('Ymd');
+            $parts['UNTIL'] = $this->time->naiveKey($start, $key)->modify('-1 day')->format('Ymd');
         } elseif ($style['tzid'] !== null || $style['utc']) {
-            $parts['UNTIL'] = $this->instantOf($start, $key)->setTimezone(new DateTimeZone('UTC'))->modify('-1 second')->format('Ymd\THis\Z');
+            $parts['UNTIL'] = $this->time->instantOf($start, $key)->setTimezone(new DateTimeZone('UTC'))->modify('-1 second')->format('Ymd\THis\Z');
         } else {
-            $parts['UNTIL'] = $this->naiveKey($start, $key)->modify('-1 second')->format('Ymd\THis');
+            $parts['UNTIL'] = $this->time->naiveKey($start, $key)->modify('-1 second')->format('Ymd\THis');
         }
 
         $master->remove('RRULE');
         $master->add('RRULE', $parts);
-    }
-
-    private function instantOf(DateTimeProperty $start, string $key): DateTimeImmutable
-    {
-        if (strlen($key) !== 8) {
-            return self::instant($key);
-        }
-
-        return new DateTimeImmutable($this->naiveKey($start, $key)->format('Y-m-d H:i:s'), $start->getDateTime($this->zone)->getTimezone());
     }
 
     /**
@@ -925,7 +817,7 @@ final class RecurringSeries
         $taken = [];
 
         foreach ($this->dates($master, $name) as $date) {
-            $value = $this->valueFor($this->naiveKey($start, $date), $this->style($start));
+            $value = $this->time->valueFor($this->time->naiveKey($start, $date), $this->time->style($start));
 
             if ($date >= $key) {
                 $taken[] = $value;
@@ -960,31 +852,10 @@ final class RecurringSeries
             }
 
             foreach ($property->getDateTimes($this->zone) as $moment) {
-                $keys[] = $this->keyFor($moment, ! $property->hasTime());
+                $keys[] = $this->time->keyFor($moment, ! $property->hasTime());
             }
         }
 
         return array_values(array_unique($keys));
-    }
-
-    private static function shift(DateTimeImmutable $naive, int $seconds): DateTimeImmutable
-    {
-        return $naive->modify(sprintf('%+d seconds', $seconds));
-    }
-
-    private static function digits(string $value): DateTimeImmutable
-    {
-        return new DateTimeImmutable($value, new DateTimeZone('UTC'));
-    }
-
-    private static function instant(string $key): DateTimeImmutable
-    {
-        $instant = DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $key, new DateTimeZone('UTC'));
-
-        if ($instant === false) {
-            throw new InvalidItem('That occurrence is not part of the series.');
-        }
-
-        return $instant;
     }
 }
