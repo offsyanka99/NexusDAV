@@ -29,7 +29,7 @@
 
 services:
   nexusdav:
-    image: ghcr.io/offsyanka99/nexusdav:2.2.7
+    image: ghcr.io/offsyanka99/nexusdav:2.3.0
     restart: unless-stopped
     # Ceilings, not reserved amounts. One FrankenPHP process: OPcache is
     # 128 MB and a request may use up to 128 MB. Raise these if the app is
@@ -50,14 +50,16 @@ services:
       DB_CONNECTION: sqlite
       DB_DATABASE: /data/database/nexusdav.sqlite
       # 568 is the UID/GID TrueNAS SCALE apps conventionally run as, and
-      # becomes the owner of the dataset above.
+      # becomes the owner of the dataset above. 0 (root) is refused.
       PUID: "568"
       PGID: "568"
       # Delete the line to use the default (debug). Use info or higher once
       # the server is running normally.
       # LOG_LEVEL: info
-      # A reverse proxy on this host is trusted by default. List its address
-      # here only when the proxy runs elsewhere.
+      # Only the loopback is trusted by default. Behind a reverse proxy
+      # (Nginx Proxy Manager, Caddy), list the address the app sees it at:
+      # the log names it once an hour ("X-Forwarded-For from a peer not in
+      # TRUSTED_PROXIES").
       # TRUSTED_PROXIES: 192.0.2.10
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
@@ -75,7 +77,7 @@ services:
   # the leading "# " from every line of this block. It runs the same image
   # in worker mode with the same dataset: no port, no migrations.
   # nexusdav-worker:
-  #   image: ghcr.io/offsyanka99/nexusdav:2.2.7 # the same version as nexusdav above
+  #   image: ghcr.io/offsyanka99/nexusdav:2.3.0 # the same version as nexusdav above
   #   command: ["worker"]
   #   restart: unless-stopped
   #   deploy:
