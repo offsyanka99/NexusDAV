@@ -5,6 +5,7 @@ namespace App\Filament\Portal;
 use App\Models\ItemIndex;
 use App\Models\User;
 use App\Portal\Calendar\CalendarGrid;
+use App\Portal\Calendar\EventColors;
 use App\Portal\Calendar\ManagesCalendars;
 use App\Portal\Calendar\RepeatForm;
 use App\Portal\Import\ManagesImports;
@@ -501,35 +502,6 @@ class Calendar extends PortalPage
     }
 
     /**
-     * A calendar's color for an inline style: only #RRGGBB (or the color
-     * part of #RRGGBBAA) from the stored value, else the portal's default.
-     */
-    public static function color(?string $color): string
-    {
-        return is_string($color) && preg_match('/^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/', $color) === 1 ? substr($color, 0, 7) : '#3B82F6';
-    }
-
-    /**
-     * The color an event is painted with: its own COLOR when that is a hex
-     * color, and the calendar's color otherwise.
-     */
-    public static function paint(Occurrence $occurrence): string
-    {
-        return self::eventColor($occurrence->color, $occurrence->calendar->color);
-    }
-
-    public static function eventColor(?string $color, ?string $calendarColor): string
-    {
-        $color = is_string($color) ? trim($color) : '';
-
-        if (preg_match('/^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/', $color) === 1) {
-            return self::color($color);
-        }
-
-        return self::color($calendarColor);
-    }
-
-    /**
      * Arguments of the details action for an occurrence in the grid.
      *
      * @return array<string, mixed>
@@ -621,7 +593,7 @@ class Calendar extends PortalPage
      */
     private function details(array $arguments): array
     {
-        $empty = ['title' => __('Event'), 'calendar' => null, 'when' => '', 'location' => '', 'description' => '', 'recurring' => false, 'color' => self::color(null), 'item' => null, 'error' => null];
+        $empty = ['title' => __('Event'), 'calendar' => null, 'when' => '', 'location' => '', 'description' => '', 'recurring' => false, 'color' => EventColors::color(null), 'item' => null, 'error' => null];
 
         try {
             $item = $this->item($arguments);
@@ -664,7 +636,7 @@ class Calendar extends PortalPage
             'location' => isset($event->LOCATION) ? (string) $event->LOCATION : '',
             'description' => isset($event->DESCRIPTION) ? (string) $event->DESCRIPTION : '',
             'recurring' => $recurring,
-            'color' => self::eventColor(EventFields::rawColor($event), $item->collection->color),
+            'color' => EventColors::eventColor(EventFields::rawColor($event), $item->collection->color),
             'item' => $item,
             'error' => null,
         ];
@@ -844,7 +816,7 @@ class Calendar extends PortalPage
         $values = EventFields::read($event, $timezone);
 
         if ($values['color_custom']) {
-            $paint = self::color($calendarColor);
+            $paint = EventColors::color($calendarColor);
             $values['color'] = $paint;
             $values['color_initial'] = $paint;
         }

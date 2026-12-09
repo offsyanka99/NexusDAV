@@ -3,6 +3,7 @@
 namespace App\Filament\Portal;
 
 use App\Models\User;
+use App\Portal\Files\FileDisplay;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\FilesVolume;
@@ -75,7 +76,7 @@ class FilesTrash extends PortalPage implements HasTable
             ->columns([
                 TextColumn::make('name')
                     ->label(__('Name'))
-                    ->icon(fn (array $record): string => Files::icon($record['folder'], $record['type']))
+                    ->icon(fn (array $record): string => FileDisplay::icon($record['folder'], $record['type']))
                     ->iconColor(fn (array $record): string => $record['folder'] ? 'primary' : 'gray')
                     ->description(fn (array $record): string => $record['location'])
                     ->wrap(),
@@ -153,7 +154,7 @@ class FilesTrash extends PortalPage implements HasTable
         return [
             'filesUrl' => Files::getUrl(),
             'days' => (int) config('nexusdav.trash.days'),
-            'summary' => $size['items'] === 0 ? null : Files::trashText($size),
+            'summary' => $size['items'] === 0 ? null : FileDisplay::trashText($size),
         ];
     }
 
@@ -170,7 +171,7 @@ class FilesTrash extends PortalPage implements HasTable
                 'id' => $item->id,
                 'name' => $item->name(),
                 'folder' => $item->folder,
-                'type' => $item->folder ? null : Files::type($item->name()),
+                'type' => $item->folder ? null : FileDisplay::type($item->name()),
                 'location' => (string) __('Files').($parent === '' ? '' : ' / '.str_replace('/', ' / ', $parent)),
                 'deleted' => $item->deletedAt,
                 'size' => $item->bytes,
