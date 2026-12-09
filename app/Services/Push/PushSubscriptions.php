@@ -83,6 +83,7 @@ final class PushSubscriptions
                         return [$existing, false];
                     }
 
+                    User::query()->whereKey($user->getKey())->lockForUpdate()->first();
                     $this->pruneUser((int) $user->getKey());
 
                     if ($this->activeCount((int) $user->getKey()) >= PushConfig::maxSubscriptions()) {

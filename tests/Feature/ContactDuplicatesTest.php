@@ -90,6 +90,30 @@ class ContactDuplicatesTest extends TestCase
             ->assertActionHidden(TestAction::make('merge')->table($this->groupKey(array_map(static fn (int $i): string => 'same'.$i.'.vcf', range(0, ContactDuplicates::MAX_GROUP)))));
     }
 
+    public function test_the_scan_stops_after_the_first_contacts_and_says_so(): void
+    {
+        $book = (int) DB::table('addressbooks')->where('principaluri', 'principals/ada')->where('uri', 'default')->value('id');
+
+        foreach (array_chunk(range(1, ContactDuplicates::MAX_SCAN), 500) as $chunk) {
+            DB::table('item_index')->insert(array_map(static fn (int $i): array => [
+                'addressbook_id' => $book, 'uri' => 'filler'.$i.'.vcf', 'kind' => 'contact', 'title' => 'Filler '.$i, 'etag' => 'e', 'indexer_version' => 1,
+            ], $chunk));
+        }
+
+        $this->putCard(self::BOOK, 'a', ['FN:Grace Hopper', 'N:Hopper;Grace;;;', 'EMAIL:grace@example.com']);
+        $this->putCard(self::BOOK, 'b', ['FN:G. Hopper', 'N:Hopper;G.;;;', 'EMAIL:grace@example.com']);
+
+        $this->assertSame([], $this->duplicateGroups());
+        $this->assertTrue(app(ContactDuplicates::class)->capped($this->ada));
+        $this->portal();
+        Livewire::test(ContactsDuplicates::class)->assertSee('Only the first 20,000 contacts were compared.');
+
+        DB::table('item_index')->whereIn('uri', ['filler1.vcf', 'filler2.vcf'])->delete();
+        $this->assertSame([['a.vcf', 'b.vcf']], $this->duplicateGroups());
+        $this->assertFalse(app(ContactDuplicates::class)->capped($this->ada));
+        Livewire::test(ContactsDuplicates::class)->assertDontSee('contacts were compared');
+    }
+
     public function test_merge_keeps_one_card_with_the_chosen_fields_and_a_client_sees_one(): void
     {
         $this->putCard(self::BOOK, 'old', ['FN:Grace Hopper', 'N:Hopper;Grace;;;', 'ORG:Navy', 'EMAIL;TYPE=HOME:grace@example.com', 'TEL;TYPE=CELL:111 111', 'NOTE:Old note', 'X-CUSTOM:keep me']);

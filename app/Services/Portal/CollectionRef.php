@@ -2,6 +2,8 @@
 
 namespace App\Services\Portal;
 
+use App\Support\Principals;
+
 /**
  * One calendar or address book as the signed-in user sees it: the
  * collection's id (calendars.id or addressbooks.id, which is unique among
@@ -84,7 +86,7 @@ final class CollectionRef
      */
     public function davPath(): string
     {
-        $user = substr($this->principalUri, strlen('principals/'));
+        $user = Principals::username($this->principalUri) ?? '';
 
         return ($this->isCalendar() ? 'calendars/' : 'addressbooks/').$user.'/'.$this->uri;
     }

@@ -2,28 +2,23 @@
 
 namespace App\Filament\Portal;
 
-use App\Models\User;
 use App\Portal\Calendar\EditsSeries;
+use App\Portal\Calendar\ListsItems;
 use App\Portal\Calendar\RepeatForm;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
-use App\Services\Portal\CalendarItemReader;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CollectionRef;
-use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\ItemEditor;
 use App\Services\Portal\NoteFields;
 use App\Services\Portal\NoteMarkdown;
-use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use App\Services\Portal\PortalNotes;
 use App\Services\Portal\RecurringSeries;
 use App\Services\Portal\RepeatRule;
 use App\Services\Portal\SeriesEdit;
-use App\Services\Portal\StoredItem;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
@@ -63,6 +58,7 @@ class Notes extends PortalPage implements HasTable
 {
     use EditsSeries;
     use InteractsWithTable;
+    use ListsItems;
 
     protected static ?string $slug = 'notes';
 
@@ -319,14 +315,8 @@ class Notes extends PortalPage implements HasTable
     private function records(array $filters, ?string $search, int $page, int $perPage): LengthAwarePaginator
     {
         $list = $filters['list']['value'] ?? null;
-        $rows = app(PortalNotes::class)->rows($this->user(), is_numeric($list) ? (int) $list : null, $search);
-        $keyed = [];
 
-        foreach (array_slice($rows, (max(1, $page) - 1) * $perPage, $perPage) as $row) {
-            $keyed[(string) $row['id']] = $row;
-        }
-
-        return new LengthAwarePaginator($keyed, count($rows), $perPage, max(1, $page));
+        return $this->page(app(PortalNotes::class)->rows($this->user(), is_numeric($list) ? (int) $list : null, $search), $page, $perPage);
     }
 
     /**
@@ -368,36 +358,11 @@ class Notes extends PortalPage implements HasTable
     }
 
     /**
-     * @param  list<CollectionRef>  $lists
-     * @return array<int, string>
-     */
-    private function listOptions(array $lists): array
-    {
-        $options = [];
-
-        foreach ($lists as $ref) {
-            $options[$ref->id] = $ref->name;
-        }
-
-        return $options;
-    }
-
-    /**
      * @param  array<string, mixed>  $record
      */
     private function editable(array $record): bool
     {
         return $record['calendar']->isWritable();
-    }
-
-    /**
-     * The note of a table row, read again for the signed-in user.
-     *
-     * @param  array<string, mixed>  $record
-     */
-    private function item(array $record): StoredItem
-    {
-        return app(CalendarItemReader::class)->get($this->user(), (int) $record['calendar']->id, (string) $record['uri']);
     }
 
     protected function seriesComponent(): string
@@ -412,41 +377,11 @@ class Notes extends PortalPage implements HasTable
         return $note === null ? [] : NoteFields::read($note, PortalTime::timezone($this->user()));
     }
 
-    private function refusal(Throwable $exception): void
-    {
-        if (! $exception instanceof ChangedElsewhere) {
-            $this->notifyFailure($exception);
-
-            return;
-        }
-
-        PortalErrors::notification($exception)
-            ->actions([Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl())])
-            ->persistent()
-            ->send();
-    }
-
     /**
      * @return list<CollectionRef>
      */
     private function lists(): array
     {
         return app(PortalNotes::class)->lists($this->user());
-    }
-
-    /**
-     * @return list<CollectionRef>
-     */
-    private function writableLists(): array
-    {
-        return array_values(array_filter($this->lists(), static fn (CollectionRef $ref): bool => $ref->isWritable()));
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

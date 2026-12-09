@@ -7,6 +7,7 @@ use App\Models\AddressBookInstance;
 use App\Models\User;
 use App\Services\Dav\AddressBookBackend;
 use App\Services\Dav\CollectionService;
+use App\Services\Dav\DavWriteLock;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use Illuminate\Support\Facades\DB;
@@ -84,7 +85,8 @@ final class PortalAddressBooks
         $instance = AddressBookInstance::query()->whereKey((int) $ref->instanceId)
             ->where('addressbookid', $ref->id)->where('principaluri', $user->principal_uri)->first() ?? throw new NotFound;
 
-        DB::transaction(function () use ($instance, $name, $description): void {
+        DB::transaction(function () use ($ref, $instance, $name, $description): void {
+            DavWriteLock::lockAddressBook($ref->id);
             $patch = new PropPatch([
                 '{DAV:}displayname' => $name,
                 '{'.CardDavPlugin::NS_CARDDAV.'}addressbook-description' => $description,

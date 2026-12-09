@@ -30,6 +30,15 @@ if ! printf '%s' "$PGID" | grep -Eq '^[0-9]+$'; then
     exit 1
 fi
 
+if [ "$PUID" -eq 0 ]; then
+    echo "PUID must not be 0: NexusDAV does not run as root. Choose the owner of the data volume." >&2
+    exit 1
+fi
+
+if [ "$PGID" -eq 0 ]; then
+    echo "Warning: PGID 0 gives the app the root group. Choose the group of the data volume." >&2
+fi
+
 groupmod -o -g "$PGID" nexusdav
 usermod -o -u "$PUID" -g "$PGID" nexusdav
 

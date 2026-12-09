@@ -84,11 +84,7 @@ class PrepareApplication extends Command
         }
 
         if (AuthThrottle::trustsEveryPeer()) {
-            $this->warn('TRUSTED_PROXIES is "*": every peer is trusted, so the brute-force limit cannot tell clients behind a proxy apart and the per-address limit is off. Set it to your reverse proxy\'s address, or leave it unset for the private ranges.');
-        }
-
-        if (AuthThrottle::trustsPrivateRangesByDefault()) {
-            $this->line('TRUSTED_PROXIES is unset: every peer in a private range may set the client address with X-Forwarded-For. Set it to your reverse proxy\'s address.');
+            $this->warn('TRUSTED_PROXIES is "*": every peer is trusted, so the brute-force limit cannot tell clients behind a proxy apart and the per-address limit is off. Set it to your reverse proxy\'s address.');
         }
 
         $metricsToken = config('nexusdav.metrics.token');

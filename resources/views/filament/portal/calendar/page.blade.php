@@ -180,6 +180,10 @@
                 <p class="text-sm text-warning-600 dark:text-warning-400">{{ __('Not every event in this period is shown. Choose a shorter view.') }}</p>
             @endif
 
+            @if ($tooMany)
+                <p class="text-sm text-warning-600 dark:text-warning-400">{{ __('This period has too many events to show. Choose a shorter view.') }}</p>
+            @endif
+
             @if ($grid->view === CalendarGrid::MONTH)
                 {{-- Month --}}
                 <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10" x-data="nexusdavCalendarDrag({{ Js::from($dragConfig) }})" x-on:pointerdown="pointerDown($event)" x-on:keydown="keyDown($event)" x-on:click.capture="click($event)" x-on:dblclick="dblClick($event)">

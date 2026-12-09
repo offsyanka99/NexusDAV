@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Services\AuthThrottle;
+use App\Services\Dav\BusyDatabase;
 use App\Services\Dav\CollectionAccess;
 use App\Services\Portal\CalendarLinks;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * GET /ical/<token>.ics: the events of a calendar its owner published with a
@@ -34,7 +36,16 @@ final class CalendarFeedController
         }
 
         [$link, $owner, $ref] = $found;
-        $links->used($link);
+        // Bookkeeping after the answer: a busy database must not fail the read.
+        app()->terminating(static function () use ($links, $link): void {
+            try {
+                $links->used($link);
+            } catch (Throwable $exception) {
+                if (! BusyDatabase::caused($exception)) {
+                    throw $exception;
+                }
+            }
+        });
         CollectionAccess::calendar($ref->id);
 
         $etag = $links->etag($link, $ref);

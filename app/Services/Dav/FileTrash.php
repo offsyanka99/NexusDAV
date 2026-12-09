@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Models\User;
 use App\Services\FileQuota;
 use FilesystemIterator;
 use Illuminate\Support\Facades\DB;
@@ -15,8 +16,10 @@ use UnexpectedValueException;
  * one step, to /<root>/.meta/<username>/trash/<id>/data, with a manifest
  * (its path, kind, time and size) and the DAV dead properties it had beside
  * it. .meta is a sibling of the homes, outside every WebDAV home, so it is
- * never listed, never counted as the user's files and never in the quota. A
- * restore moves the data back to a free name; a lock is not kept.
+ * never listed and never counted as the user's files; what it holds is in
+ * the quota (PR 122), and the oldest entries are deleted when a write needs
+ * the room (FileQuota). A restore moves the data back to a free name and is
+ * checked against the quota; a lock is not kept.
  *
  * The home on disk stays the source of truth: there is no file table.
  */
@@ -83,7 +86,7 @@ final class FileTrash
             throw $exception;
         }
 
-        app(FileQuota::class)->record($username, -$measured['bytes'], -$measured['files']);
+        app(FileQuota::class)->record($username, -$measured['bytes'], -$measured['files'], $measured['bytes'], $measured['files']);
 
         return $id;
     }
@@ -198,7 +201,7 @@ final class FileTrash
         $directory = $this->directory($username, $id);
 
         if ($directory !== null) {
-            $this->storage->deleteTree($directory);
+            $this->delete($username, $directory, $this->read($directory, $id));
         }
     }
 
@@ -227,7 +230,7 @@ final class FileTrash
                 }
 
                 try {
-                    $this->storage->deleteTree($directory);
+                    $this->delete($username, $directory, $item);
                     $removed++;
                 } catch (Throwable) {
                     $failed++;
@@ -259,6 +262,19 @@ final class FileTrash
         return ! is_link($directory) && is_dir($directory) ? $directory : null;
     }
 
+    /**
+     * Deletes an entry and takes what its manifest says off the owner's
+     * Trash in the quota.
+     */
+    private function delete(string $username, string $directory, ?TrashedItem $item): void
+    {
+        $this->storage->deleteTree($directory);
+
+        if ($item !== null) {
+            app(FileQuota::class)->record($username, 0, 0, -$item->bytes, -$item->files);
+        }
+    }
+
     private static function validId(string $id): bool
     {
         return preg_match('/^[0-9a-f]{16}$/', $id) === 1;
@@ -278,7 +294,7 @@ final class FileTrash
 
         foreach (new FilesystemIterator($meta, FilesystemIterator::SKIP_DOTS) as $entry) {
             /** @var \SplFileInfo $entry */
-            if (! $entry->isLink() && $entry->isDir() && preg_match('/^[a-z0-9][a-z0-9_-]*$/', $entry->getFilename()) === 1) {
+            if (! $entry->isLink() && $entry->isDir() && preg_match(User::USERNAME_PATTERN, $entry->getFilename()) === 1) {
                 $names[] = $entry->getFilename();
             }
         }

@@ -31,13 +31,15 @@ final class Backups
     ];
 
     /**
-     * Sessions, queues, caches, locks, imports in progress and the server's
-     * own history: not restored, so not saved.
+     * Sessions, queues, caches, locks, imports in progress, the server's own
+     * history and the file use (counted again after a restore): not
+     * restored, so not saved.
      */
     public const SKIPPED = [
         'migrations', 'sessions', 'password_reset_tokens', 'locks',
         'push_outbox', 'jobs', 'job_batches', 'failed_jobs', 'cache', 'cache_locks',
         'portal_imports', 'worker_heartbeats', 'diagnostic_events', 'scheduled_task_runs',
+        'file_usage',
     ];
 
     private const LEFTOVER_SECONDS = 86400;

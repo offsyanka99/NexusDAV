@@ -8,7 +8,7 @@ The first admin is created on first start from `ADMIN_EMAIL` and `ADMIN_PASSWORD
 
 ## After sign-in
 
-Sign-in lands on the **Dashboard**. The Dashboard shows the server at a glance: server status, which services are running, and statistics. Storage numbers are on the Files storage card (since 0.4.0). Database, disk, queue and email health are on **Server status** (released in 2.1.1). Version 1 still opens here, with the status that exists at that point. A UI draft is kept in [docs/design/admin-dashboard.md](../design/admin-dashboard.md).
+Sign-in lands on the **Dashboard**. The Dashboard shows the server at a glance: server status, which services are running, and statistics. Storage numbers are on the Files storage card (since 0.4.0). Database, disk, queue and email health are on **Server status** (released in 2.1.1). Version 1 still opens here, with the status that exists at that point.
 
 A menu links to the other admin pages. The items include **Settings**, **Configuration**, **Users** and **Diagnostics**, plus the other pages described below as they arrive. Whether that menu sits on the left or along the top is not decided yet.
 
@@ -16,7 +16,7 @@ The user menu (top right) has a **User portal** link while the portal is switche
 
 ### Settings
 
-The Settings page holds system-level controls for services and related options. A UI draft is kept in [docs/design/admin-settings.md](../design/admin-settings.md).
+The Settings page holds system-level controls for services and related options.
 
 **Version 1.**
 - Enable or disable CalDAV, CardDAV, Tasks (VTODO) and Notes (VJOURNAL). A service that is off answers 403 on DAV and keeps its data. With Tasks or Notes off, calendars stop offering that component: existing items stay readable and can be deleted, new ones are refused.
@@ -41,11 +41,11 @@ The Settings page holds system-level controls for services and related options. 
 
 ### Configuration
 
-The Configuration page holds server-wide preferences. A UI draft is kept in [docs/design/admin-configuration.md](../design/admin-configuration.md).
+The Configuration page holds server-wide preferences.
 
 **Version 1.**
 - Server time zone, time format and week start day. The time zone applies to users without their own, to new calendars, and to times shown in the panel.
-- Rate limiting settings: failures per username, failures per address, and the window.
+- Rate limiting settings: failures per username, failures per address, and the window. **Failed sign-ins per account per hour** (`NEXUSDAV_RATE_LIMIT_PER_ACCOUNT`, 30, from 5 to 1000) counts wrong passwords and two-factor codes for one account on the admin panel and the portal from any address; DAV is not affected.
 - Session settings: lifetime (minutes of inactivity; the panel then returns to the sign-in page by itself, with a message that stays until closed) and secure cookies. Secure cookies are on by default when `APP_URL` is `https`, and can be turned on only over HTTPS.
 - How long failed logins and DAV errors are kept for Diagnostics.
 - Changes apply from the next request, with no restart. Locked fields work as on Settings.
@@ -80,7 +80,6 @@ Selecting a user shows their basic information together with the calendars and a
 
 Creating a calendar includes choosing a URI, display name, description, a color, and whether the collection holds tasks (VTODO) or notes (VJOURNAL). The color is Filament's color picker: the swatch opens a hue and saturation panel, the field still shows the hex code, and the stored value is `#RRGGBB` (default `#1A73E8`). Creating an address book includes a URI, display name and description.
 
-A more detailed UI draft is kept in [docs/design/admin-users.md](../design/admin-users.md).
 
 ### Diagnostics
 
@@ -107,7 +106,7 @@ The Diagnostics page shows operational status and recent problems. Its heading g
 
 ### Scheduled tasks (Version 2)
 
-The **Scheduled tasks** page lists the server's maintenance tasks: each one's schedule in words (for example "Every month on day 1 at 03:00"), its last run (result, time, duration and a short summary) and its next run, in the server time zone. **Edit schedule** sets Off, Daily, Weekly, Monthly (day 1 to 28) or a custom cron expression and shows the next run it makes; a schedule set by `NEXUSDAV_SCHEDULE_<TASK>` is locked. **Run now** queues a run for the worker, and **History** shows the last 30 runs. The Dashboard's **Scheduled tasks** card shows the next task due, the last result of each task and a warning when the queue worker is not running; **Needs attention** lists a task whose last run failed. See [design/admin-scheduled-tasks.md](../design/admin-scheduled-tasks.md).
+The **Scheduled tasks** page lists the server's maintenance tasks: each one's schedule in words (for example "Every month on day 1 at 03:00"), its last run (result, time, duration and a short summary) and its next run, in the server time zone. **Edit schedule** sets Off, Daily, Weekly, Monthly (day 1 to 28) or a custom cron expression and shows the next run it makes; a schedule set by `NEXUSDAV_SCHEDULE_<TASK>` is locked. **Run now** queues a run for the worker, and **History** shows the last 30 runs. The Dashboard's **Scheduled tasks** card shows the next task due, the last result of each task and a warning when the queue worker is not running; **Needs attention** lists a task whose last run failed.
 
 ## What each version includes
 

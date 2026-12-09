@@ -131,7 +131,7 @@ class Settings extends SettingsPage
                         $this->lockable(
                             $this->number('trash_days', __('Keep deleted items for'))
                                 ->suffix(__('days'))
-                                ->helperText(__('A deleted event, task, note, contact, file or folder stays in the Trash of its owner for this long, then the daily Empty the trash task removes it. Until then a deleted file uses disk space, but not the quota of its owner.')),
+                                ->helperText(__('A deleted event, task, note, contact, file or folder stays in the Trash of its owner for this long, then the daily Empty the trash task removes it. Until then a deleted file counts in the quota of its owner; when a new file needs the room, the oldest deleted files are removed first.')),
                             'trash_days',
                         ),
                     ]),
@@ -324,9 +324,15 @@ class Settings extends SettingsPage
                     ->autocomplete('new-password')
                     ->extraInputAttributes(self::NO_AUTOFILL)
                     ->visible($url)
-                    ->helperText(fn (): string => app(SettingsService::class)->isSaved('backup_target_password')
-                        ? __('A password is saved, encrypted. Leave this empty to keep it.')
-                        : __('Stored encrypted. It is never shown again and is not in the settings file.')),
+                    ->live(onBlur: true)
+                    ->belowContent($this->helperWithWarning(
+                        fn (): string => app(SettingsService::class)->isSaved('backup_target_password')
+                            ? __('A password is saved, encrypted. Leave this empty to keep it.')
+                            : __('Stored encrypted. It is never shown again and is not in the settings file.'),
+                        __('The password is sent unencrypted over http://.'),
+                        fn (Get $get): bool => str_starts_with(strtolower(trim((string) $get('backup_target_url'))), 'http://')
+                            && (filled($get('backup_target_password')) || filled(app(SettingsService::class)->get('backup_target_password'))),
+                    )),
                 'backup_target_password',
             ),
             $this->lockable(
@@ -395,18 +401,6 @@ class Settings extends SettingsPage
                 ? __('A test file was written and deleted.')
                 : __('A test file was written and deleted. The server host key :key is now trusted; compare it with the one the server shows.', ['key' => $trusted]))
             ->send();
-    }
-
-    private function number(string $key, string $label): TextInput
-    {
-        $definition = SettingsService::DEFINITIONS[$key];
-
-        return TextInput::make($key)
-            ->label($label)
-            ->integer()
-            ->required()
-            ->minValue($definition['min'] ?? null)
-            ->maxValue($definition['max'] ?? null);
     }
 
     private function workerHint(): string

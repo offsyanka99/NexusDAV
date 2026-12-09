@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Models\User;
 use App\Services\FileQuota;
 use FilesystemIterator;
 use Normalizer;
@@ -25,9 +26,10 @@ use Sabre\DAV\Exception\InsufficientStorage;
  * answers 507, and so does a write that would leave less free space than
  * the Keep this much free space setting (PR 76).
  *
- * Every write into a home is checked against its owner's quota and every
- * change is recorded for it (FileQuota); a write into UPLOADS is not, until
- * it is moved into a home.
+ * Every write into a home reserves its bytes in its owner's quota before a
+ * byte is written and gives back what it did not use, and every delete is
+ * recorded (FileQuota); a write into UPLOADS is not, until it is moved into
+ * a home.
  */
 class FileStorage
 {
@@ -65,6 +67,13 @@ class FileStorage
     private ?string $lastError = null;
 
     /**
+     * Folders makeNewDirectory() made through this instance.
+     *
+     * @var array<string, true>
+     */
+    private array $made = [];
+
+    /**
      * Limits for the next write: the most bytes it may have, and the length
      * the client announced in Content-Length. Null for no check.
      */
@@ -92,7 +101,7 @@ class FileStorage
 
     public function homePath(string $username): string
     {
-        if (preg_match('/^[a-z0-9][a-z0-9_-]*$/', $username) !== 1) {
+        if (preg_match(User::USERNAME_PATTERN, $username) !== 1) {
             throw new RuntimeException('Not a valid username for a file home.');
         }
 
@@ -204,6 +213,8 @@ class FileStorage
 
     /**
      * Anything at the path, including a symbolic link whose target is gone.
+     *
+     * @phpstan-impure
      */
     public function taken(string $path): bool
     {
@@ -216,33 +227,50 @@ class FileStorage
      * one, never a part. The temporary file is removed on any failure. $place,
      * when given, is called with the rename and must call it.
      *
+     * With $whenTaken the target must be a new name (PR 123): the file is
+     * placed with moveEntry(), which never replaces an entry, and when the
+     * name was taken in between $whenTaken is called. It frees the name and
+     * returns true for one more try, returns false to give up (write()
+     * returns false), or throws.
+     *
      * @param  resource|string|null  $data
+     * @param  (\Closure(): bool)|null  $whenTaken
      */
-    public function write(string $target, mixed $data, ?\Closure $place = null): void
+    public function write(string $target, mixed $data, ?\Closure $place = null, ?\Closure $whenTaken = null): bool
     {
         $owner = $this->ownerOf($target);
-        $replaced = $this->fileSize($target);
+        $replaced = $whenTaken === null ? $this->fileSize($target) : null;
         $announced = is_string($data) ? strlen($data) : $this->expectedLength;
-
-        if ($owner !== null && $announced !== null) {
-            $this->quota()->ensureRoomFor($owner, $announced - ($replaced ?? 0));
-        }
-
-        $this->ensureFreeSpace(is_string($data) ? strlen($data) : 0);
-        $temporary = $this->temporaryFile('upload-');
+        $reserved = 0;
+        $placed = false;
+        $temporary = null;
 
         try {
+            if ($owner !== null && $announced !== null) {
+                $this->quota()->reserve($owner, $announced - ($replaced ?? 0));
+                $reserved = $announced - ($replaced ?? 0);
+            }
+
+            $this->ensureFreeSpace(is_string($data) ? strlen($data) : 0);
+            $temporary = $this->temporaryFile('upload-');
             $written = $this->fill($temporary, $data);
             // A body of unknown length is checked once it is written.
             $this->ensureFreeSpace(0, true);
 
-            if ($owner !== null && $written !== $announced) {
-                $this->quota()->ensureRoomFor($owner, $written - ($replaced ?? 0));
+            if ($owner !== null && $written - ($replaced ?? 0) !== $reserved) {
+                $this->quota()->reserve($owner, $written - ($replaced ?? 0) - $reserved);
+                $reserved = $written - ($replaced ?? 0);
             }
 
             @chmod($temporary, 0666 & ~umask());
 
-            $rename = function () use ($temporary, $target): void {
+            $rename = function () use ($temporary, $target, $whenTaken, &$placed): void {
+                if ($whenTaken !== null) {
+                    $placed = $this->moveEntry($temporary, $target) || ($whenTaken() && $this->moveEntry($temporary, $target));
+
+                    return;
+                }
+
                 if (is_link($target)) {
                     throw new Forbidden('This name cannot be used.');
                 }
@@ -250,22 +278,30 @@ class FileStorage
                 if (! @rename($temporary, $target)) {
                     throw new RuntimeException('Could not move an upload into place.');
                 }
+
+                $placed = true;
             };
 
             // The caller may run the rename inside its own check (the portal
             // checks the DAV lock again right before it).
             $place === null ? $rename() : $place($rename);
 
-            if ($owner !== null) {
-                $this->quota()->record($owner, $written - ($replaced ?? 0), $replaced === null ? 1 : 0);
+            if ($placed && $owner !== null && $replaced === null) {
+                $this->quota()->record($owner, 0, 1);
             }
         } finally {
-            if (file_exists($temporary)) {
+            if (! $placed && $owner !== null && $reserved !== 0) {
+                $this->quota()->record($owner, -$reserved, 0);
+            }
+
+            if ($temporary !== null && file_exists($temporary)) {
                 @unlink($temporary);
             }
         }
 
         clearstatcache(true, $target);
+
+        return $placed;
     }
 
     /**
@@ -287,37 +323,60 @@ class FileStorage
         }
 
         $size = filesize($from);
+        $size = $size === false ? 0 : $size;
         $owner = $this->ownerOf($to);
-
-        if ($owner !== null) {
-            $this->quota()->ensureRoomFor($owner, $size === false ? 0 : $size);
-        }
-
-        $this->ensureFreeSpace($size === false ? 0 : $size);
-        $in = $this->quietly(fn () => fopen($from, 'rb'));
-
-        if ($in === false) {
-            throw new RuntimeException('Could not copy a file.');
-        }
-
-        $temporary = $this->temporaryFile('copy-');
+        $reserved = 0;
+        $moved = false;
+        $in = false;
+        $temporary = null;
 
         try {
-            $this->fill($temporary, $in);
+            if ($owner !== null) {
+                $this->quota()->reserve($owner, $size);
+                $reserved = $size;
+            }
+
+            $this->ensureFreeSpace($size);
+            $in = $this->quietly(fn () => fopen($from, 'rb'));
+
+            if ($in === false) {
+                throw new RuntimeException('Could not copy a file.');
+            }
+
+            $temporary = $this->temporaryFile('copy-');
+            $written = $this->fill($temporary, $in);
             $this->ensureFreeSpace(0, true);
+
+            if ($owner !== null && $written !== $reserved) {
+                $this->quota()->reserve($owner, $written - $reserved);
+                $reserved = $written;
+            }
+
             @chmod($temporary, 0666 & ~umask());
 
-            // moveToFreeName leaves a taken name in place, a symbolic link
+            // moveEntry leaves a taken name in place, a symbolic link
             // included, so the copy never writes through one.
-            $rename = function () use ($temporary, $to): bool {
-                return $this->moveToFreeName($temporary, $to);
+            $rename = function () use ($temporary, $to, &$moved): bool {
+                return $moved = $this->moveEntry($temporary, $to);
             };
 
-            return $place === null ? $rename() : (bool) $place($rename);
-        } finally {
-            fclose($in);
+            $copied = $place === null ? $rename() : (bool) $place($rename);
 
-            if (file_exists($temporary)) {
+            if ($moved && $owner !== null) {
+                $this->quota()->record($owner, 0, 1);
+            }
+
+            return $copied;
+        } finally {
+            if (! $moved && $owner !== null && $reserved !== 0) {
+                $this->quota()->record($owner, -$reserved, 0);
+            }
+
+            if ($in !== false) {
+                fclose($in);
+            }
+
+            if ($temporary !== null && file_exists($temporary)) {
                 @unlink($temporary);
             }
         }
@@ -423,10 +482,6 @@ class FileStorage
     }
 
     /**
-     * Moves a finished upload over the target, as write() does with its
-     * temporary file.
-     */
-    /**
      * Moves a file or folder to a name that must be free, in one step, so
      * two writers cannot both take the name and the second replace the
      * first (review, issue 3). A file is hard-linked to the new name (which
@@ -441,21 +496,33 @@ class FileStorage
             throw new RuntimeException('Could not move a file or folder.');
         }
 
-        // An upload or a copy arriving in a home; a move inside it changes nothing.
+        // An upload or a restore from the Trash arriving in a home; a move inside it changes nothing.
         $owner = $this->ownerOf($to);
         $arriving = $owner !== null && $this->ownerOf($from) !== $owner ? $this->measure($from) : null;
+        // A restore moves the bytes out of the owner's Trash, which is in the quota too.
+        $fromTrash = $owner !== null && str_starts_with($from, $this->root().'/'.self::META.'/'.$owner.'/trash/');
+        $change = $arriving === null ? null : [
+            $arriving['bytes'],
+            $arriving['files'],
+            $fromTrash ? -$arriving['bytes'] : 0,
+            $fromTrash ? -$arriving['files'] : 0,
+        ];
 
-        if ($owner !== null && $arriving !== null) {
-            $this->quota()->ensureRoomFor($owner, $arriving['bytes']);
+        if ($owner !== null && $change !== null) {
+            $this->quota()->reserve($owner, ...$change);
         }
 
-        $moved = $this->moveEntry($from, $to);
+        $moved = false;
 
-        if ($moved && $owner !== null && $arriving !== null) {
-            $this->quota()->record($owner, $arriving['bytes'], $arriving['files']);
+        try {
+            $moved = $this->moveEntry($from, $to);
+
+            return $moved;
+        } finally {
+            if (! $moved && $owner !== null && $change !== null) {
+                $this->quota()->record($owner, -$change[0], -$change[1], -$change[2], -$change[3]);
+            }
         }
-
-        return $moved;
     }
 
     private function moveEntry(string $from, string $to): bool
@@ -476,7 +543,7 @@ class FileStorage
             return true;
         }
 
-        if (@link($from, $to)) {
+        if ($this->hardLink($from, $to)) {
             @unlink($from);
             clearstatcache();
 
@@ -506,6 +573,18 @@ class FileStorage
         return true;
     }
 
+    /**
+     * False when the name exists or the volume has no hard links.
+     */
+    protected function hardLink(string $from, string $to): bool
+    {
+        return @link($from, $to);
+    }
+
+    /**
+     * Moves a finished upload over the target, as write() does with its
+     * temporary file.
+     */
     public function adopt(string $upload, string $target): void
     {
         if (is_link($target)) {
@@ -515,21 +594,26 @@ class FileStorage
         $owner = $this->ownerOf($target);
         $size = $this->fileSize($upload) ?? 0;
         $replaced = $this->fileSize($target);
+        $reserved = $owner === null ? 0 : $size - ($replaced ?? 0);
 
         if ($owner !== null) {
-            $this->quota()->ensureRoomFor($owner, $size - ($replaced ?? 0));
+            $this->quota()->reserve($owner, $reserved);
         }
 
         @chmod($upload, 0666 & ~umask());
 
         if (! @rename($upload, $target)) {
+            if ($owner !== null) {
+                $this->quota()->record($owner, -$reserved, 0);
+            }
+
             throw new RuntimeException('Could not move an upload into place.');
         }
 
         clearstatcache(true, $target);
 
-        if ($owner !== null) {
-            $this->quota()->record($owner, $size - ($replaced ?? 0), $replaced === null ? 1 : 0);
+        if ($owner !== null && $replaced === null) {
+            $this->quota()->record($owner, 0, 1);
         }
     }
 
@@ -572,7 +656,22 @@ class FileStorage
      */
     public function makeNewDirectory(string $path): bool
     {
-        return $this->quietly(fn (): bool => mkdir($path, 0750)) === true;
+        if ($this->quietly(fn (): bool => mkdir($path, 0750)) !== true) {
+            return false;
+        }
+
+        $this->made[$path] = true;
+
+        return true;
+    }
+
+    /**
+     * Whether makeNewDirectory() made this folder through this instance, so
+     * no other request did.
+     */
+    public function made(string $path): bool
+    {
+        return isset($this->made[$path]);
     }
 
     /**
@@ -684,7 +783,7 @@ class FileStorage
 
         $first = explode('/', substr($path, strlen($root)), 2)[0];
 
-        return preg_match('/^[a-z0-9][a-z0-9_-]*$/', $first) === 1 ? $first : null;
+        return preg_match(User::USERNAME_PATTERN, $first) === 1 ? $first : null;
     }
 
     private function quota(): FileQuota

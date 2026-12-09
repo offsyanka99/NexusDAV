@@ -103,7 +103,7 @@ class PortalFilePreviewTest extends TestCase
             $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
             $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
             $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
-            $this->assertSame("sandbox; frame-ancestors 'none'", $response->headers->get('Content-Security-Policy'));
+            $this->assertSame("sandbox; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'", $response->headers->get('Content-Security-Policy'));
         }
 
         // Download is still an attachment that a browser saves.

@@ -63,9 +63,10 @@ return [
     |--------------------------------------------------------------------------
     |
     | Peers whose X-Forwarded-* headers are believed. Unset or blank means
-    | the private ranges, which covers a reverse proxy in the same Docker
-    | network or LAN. "*" trusts every peer; the limiter then cannot tell
-    | real client addresses apart, so the per-address limit is turned off.
+    | the loopback only; a reverse proxy in another container or on another
+    | machine must be listed (address or CIDR range, comma separated).
+    | "*" trusts every peer; the limiter then cannot tell real client
+    | addresses apart, so the per-address limit is turned off.
     |
     */
 
@@ -197,13 +198,16 @@ return [
     | Counted per IP and username. Failures from one address do not block
     | that username from a different address. max_attempts_per_address
     | counts failures from one address across all usernames; it applies only
-    | when TRUSTED_PROXIES is an explicit list, not "*".
+    | when TRUSTED_PROXIES is an explicit list, not "*". max_attempts_per_account
+    | counts failed admin and portal sign-ins of one account from any address
+    | in an hour; DAV does not use it.
     |
     */
 
     'rate_limit' => [
         'max_attempts' => env('NEXUSDAV_RATE_LIMIT_MAX_ATTEMPTS', 5),
         'max_attempts_per_address' => env('NEXUSDAV_RATE_LIMIT_PER_ADDRESS', 20),
+        'max_attempts_per_account' => env('NEXUSDAV_RATE_LIMIT_PER_ACCOUNT', 30),
         'decay_seconds' => env('NEXUSDAV_RATE_LIMIT_DECAY_SECONDS', 60),
     ],
 

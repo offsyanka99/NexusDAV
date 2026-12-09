@@ -6,15 +6,19 @@ use App\Models\User;
 use App\Services\SettingsService;
 use App\Support\LocaleCatalog;
 use App\Support\PanelErrorTranslator;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use InvalidArgumentException;
@@ -157,6 +161,28 @@ abstract class SettingsPage extends Page
         return $user instanceof User ? $user->resolvedLocale() : app(LocaleCatalog::class)->default();
     }
 
+    protected function adminName(): ?string
+    {
+        $user = Filament::auth()->user();
+
+        return $user instanceof User ? $user->username : null;
+    }
+
+    /**
+     * A whole-number setting, within its definition's bounds.
+     */
+    protected function number(string $key, string $label): TextInput
+    {
+        $definition = SettingsService::DEFINITIONS[$key];
+
+        return TextInput::make($key)
+            ->label($label)
+            ->integer()
+            ->required()
+            ->minValue($definition['min'] ?? null)
+            ->maxValue($definition['max'] ?? null);
+    }
+
     protected function fillForm(): void
     {
         $settings = app(SettingsService::class);
@@ -187,6 +213,21 @@ abstract class SettingsPage extends Page
     protected function usesStringOptions(string $key): bool
     {
         return false;
+    }
+
+    /**
+     * Helper text under a field, with a warning below it while $shown is true.
+     *
+     * @param  Closure(): string  $helper
+     * @param  Closure(Get): bool  $shown
+     * @return Closure(Get): list<Text>
+     */
+    protected function helperWithWarning(Closure $helper, string $warning, Closure $shown): Closure
+    {
+        return fn (Get $get): array => [
+            Text::make($helper()),
+            ...($shown($get) ? [Text::make($warning)->color('warning')->icon(Heroicon::ExclamationTriangle)] : []),
+        ];
     }
 
     /**

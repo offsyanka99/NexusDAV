@@ -13,6 +13,13 @@ use Carbon\CarbonImmutable;
  */
 final class PortalNotes
 {
+    use ListsCalendarItems;
+
+    /**
+     * What a row shows and sorts by; never search_text, which can be large.
+     */
+    private const COLUMNS = ['id', 'calendar_id', 'uri', 'title', 'starts_at', 'all_day', 'floating', 'recurring'];
+
     public function __construct(private PortalCollections $collections) {}
 
     /**
@@ -22,10 +29,7 @@ final class PortalNotes
      */
     public function lists(User $user): array
     {
-        $lists = array_values(array_filter($this->collections->calendars($user), static fn (CollectionRef $ref): bool => $ref->takes('VJOURNAL')));
-        usort($lists, static fn (CollectionRef $a, CollectionRef $b): int => [! $a->isOwner(), mb_strtolower($a->name)] <=> [! $b->isOwner(), mb_strtolower($b->name)]);
-
-        return $lists;
+        return $this->calendarsTaking($user, 'VJOURNAL');
     }
 
     /**
@@ -36,28 +40,17 @@ final class PortalNotes
      */
     public function rows(User $user, ?int $listId = null, ?string $search = null): array
     {
-        $lists = [];
-
-        foreach ($this->lists($user) as $ref) {
-            if ($listId === null || $ref->id === $listId) {
-                $lists[$ref->id] = $ref;
-            }
-        }
+        $lists = self::chosen($this->lists($user), $listId);
 
         if ($lists === []) {
             return [];
         }
 
-        $query = ItemIndex::query()->inCollections(array_values($lists))->ofKind(ItemIndex::NOTE);
-
-        if ($search !== null && trim($search) !== '') {
-            $query->search($search);
-        }
-
+        $query = self::items($lists, ItemIndex::NOTE, $search);
         $timezone = PortalTime::timezone($user);
         $rows = [];
 
-        foreach ($query->get() as $index) {
+        foreach ($query->get(self::COLUMNS) as $index) {
             $date = null;
 
             if ($index->starts_at !== null) {

@@ -65,7 +65,7 @@ class FileStorageCountTest extends TestCase
         $usage = app(FileUsage::class);
 
         $this->get('/files')->assertOk()->assertSee('Counting…')->assertSee('wire:poll.5s', false);
-        $this->assertNull($usage->lastForUser($this->ada));
+        $this->assertNull($usage->currentForUser($this->ada));
         Livewire::test(StorageCard::class)->assertSee('Counting…')->assertSeeHtml('wire:poll.5s');
         Queue::assertPushed(CountUserStorage::class, 1);
 
@@ -106,7 +106,7 @@ class FileStorageCountTest extends TestCase
 
         $this->travel(60)->seconds();
         Livewire::test(StorageCard::class)->assertSee('Counting…');
-        $this->assertNull(app(FileUsage::class)->lastForUser($this->ada));
+        $this->assertNull(app(FileUsage::class)->currentForUser($this->ada));
     }
 
     public function test_the_admin_count_falls_back_when_no_worker_takes_it(): void
@@ -143,7 +143,7 @@ class FileStorageCountTest extends TestCase
 
         $job->handle($usage);
 
-        $this->assertNull($usage->lastForUser($cleo));
+        $this->assertNull($usage->currentForUser($cleo));
     }
 
     public function test_the_admin_refresh_counts_in_the_background(): void
@@ -174,8 +174,8 @@ class FileStorageCountTest extends TestCase
 
         $this->assertSame('ok', $run->status);
         $this->assertSame('2 users counted.', $run->summaryText());
-        $this->assertSame(2048, app(FileUsage::class)->lastForUser($this->ada)['bytes'] ?? null);
-        $this->assertSame(0, app(FileUsage::class)->lastForUser($bob)['bytes'] ?? null);
+        $this->assertSame(2048, app(FileUsage::class)->currentForUser($this->ada)['bytes'] ?? null);
+        $this->assertSame(0, app(FileUsage::class)->currentForUser($bob)['bytes'] ?? null);
         $this->assertSame(2048, app(FileUsage::class)->last()['bytes'] ?? null);
         $this->assertSame('30 3 * * 0', (new CountFileStorageTask)->defaultSchedule());
     }

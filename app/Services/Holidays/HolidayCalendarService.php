@@ -5,10 +5,9 @@ namespace App\Services\Holidays;
 use App\Models\CalendarInstance;
 use App\Models\HolidayCalendar;
 use App\Models\User;
-use App\Services\Dav\BinaryValue;
-use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\DavWriteLock;
+use App\Services\Dav\GeneratedCalendar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -121,7 +120,7 @@ final class HolidayCalendarService
                 $counts['refreshed']++;
             } catch (Throwable $exception) {
                 $counts['failed']++;
-                Log::error('A holiday calendar could not be refreshed', ['calendar_id' => $holiday->calendar_id, 'error' => $exception::class]);
+                Log::error('A holiday calendar could not be refreshed', ['calendar_id' => $holiday->calendar_id, 'exception' => $exception::class]);
             }
         }
 
@@ -170,7 +169,6 @@ final class HolidayCalendarService
         $row->data_version = HolidayEvents::dataVersion();
 
         $calendarId = (int) $instance->calendarid;
-        $id = [$calendarId, (int) $instance->getKey()];
         $wanted = $this->events->events(
             $calendarId,
             $row->region,
@@ -180,29 +178,7 @@ final class HolidayCalendarService
             $row->to_year,
             $row->created_at ?? now(),
         );
-        $stored = [];
-
-        foreach (DB::table('calendarobjects')->where('calendarid', $calendarId)->get(['uri', 'calendardata']) as $object) {
-            $stored[(string) $object->uri] = BinaryValue::toString($object->calendardata);
-        }
-
-        $backend = new CalendarBackend(DB::connection()->getPdo());
-        $added = $changed = $removed = 0;
-
-        foreach ($wanted as $uri => $data) {
-            if (! array_key_exists($uri, $stored)) {
-                $backend->createCalendarObject($id, $uri, $data);
-                $added++;
-            } elseif ($stored[$uri] !== $data) {
-                $backend->updateCalendarObject($id, $uri, $data);
-                $changed++;
-            }
-        }
-
-        foreach (array_keys(array_diff_key($stored, $wanted)) as $uri) {
-            $backend->deleteCalendarObject($id, $uri);
-            $removed++;
-        }
+        [$added, $changed, $removed] = GeneratedCalendar::sync($calendarId, (int) $instance->getKey(), $wanted);
 
         $row->refreshed_at = now();
 

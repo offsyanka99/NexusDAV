@@ -16,10 +16,17 @@ use Carbon\CarbonImmutable;
  */
 final class PortalTasks
 {
+    use ListsCalendarItems;
+
     /**
      * Subtasks deeper than this are drawn at this depth.
      */
     public const MAX_DEPTH = 5;
+
+    /**
+     * What a row shows and sorts by; never search_text, which can be large.
+     */
+    private const COLUMNS = ['id', 'calendar_id', 'uri', 'uid', 'title', 'due_at', 'all_day', 'floating', 'completed_at', 'status', 'percent_complete', 'recurring', 'parent_uid'];
 
     public function __construct(private PortalCollections $collections) {}
 
@@ -30,10 +37,7 @@ final class PortalTasks
      */
     public function lists(User $user): array
     {
-        $lists = array_values(array_filter($this->collections->calendars($user), static fn (CollectionRef $ref): bool => $ref->takes('VTODO')));
-        usort($lists, static fn (CollectionRef $a, CollectionRef $b): int => [! $a->isOwner(), mb_strtolower($a->name)] <=> [! $b->isOwner(), mb_strtolower($b->name)]);
-
-        return $lists;
+        return $this->calendarsTaking($user, 'VTODO');
     }
 
     /**
@@ -44,33 +48,23 @@ final class PortalTasks
      */
     public function rows(User $user, ?int $listId = null, bool $showCompleted = false, ?string $search = null): array
     {
-        $lists = [];
-
-        foreach ($this->lists($user) as $ref) {
-            if ($listId === null || $ref->id === $listId) {
-                $lists[$ref->id] = $ref;
-            }
-        }
+        $lists = self::chosen($this->lists($user), $listId);
 
         if ($lists === []) {
             return [];
         }
 
-        $query = ItemIndex::query()->inCollections(array_values($lists))->ofKind(ItemIndex::TASK);
+        $query = self::items($lists, ItemIndex::TASK, $search);
 
         if (! $showCompleted) {
             $query->whereNull('completed_at')->where(fn ($query) => $query->whereNull('status')->orWhereNotIn('status', ['COMPLETED', 'CANCELLED']));
-        }
-
-        if ($search !== null && trim($search) !== '') {
-            $query->search($search);
         }
 
         $timezone = PortalTime::timezone($user);
         $now = CarbonImmutable::now($timezone);
         $rows = [];
 
-        foreach ($query->get() as $index) {
+        foreach ($query->get(self::COLUMNS) as $index) {
             $rows[] = $this->row($index, $lists[(int) $index->calendar_id], $timezone, $now);
         }
 

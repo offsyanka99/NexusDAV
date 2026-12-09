@@ -8,6 +8,7 @@ use App\Services\Dav\BusyDatabase;
 use App\Services\Push\PushSubscriptions;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Throwable;
@@ -61,26 +62,32 @@ final class AppPasswordService
             throw new InvalidArgumentException('An app password can only be limited to calendars, contacts and files.');
         }
 
-        $usable = AppPassword::query()
-            ->where('user_id', $user->getKey())
-            ->whereNull('revoked_at')
-            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
-            ->count();
-
-        if ($usable >= self::MAX_PER_USER) {
-            throw new InvalidArgumentException('A user can have at most 100 app passwords in use. Revoke one first.');
-        }
-
         $publicId = $this->newPublicId();
         $secret = $this->newSecret();
-        $appPassword = AppPassword::query()->create([
-            'user_id' => $user->getKey(),
-            'name' => $name,
-            'public_id' => $publicId,
-            'token_hash' => $this->hashSecret($secret),
-            'scopes' => implode(',', array_values(array_intersect(AppPassword::SCOPES, $scopes))),
-            'expires_at' => $this->expiresAt($expiresAt),
-        ]);
+
+        // The user row lock keeps two requests from both passing the limit.
+        $appPassword = DB::transaction(function () use ($user, $name, $scopes, $expiresAt, $publicId, $secret): AppPassword {
+            User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+
+            $usable = AppPassword::query()
+                ->where('user_id', $user->getKey())
+                ->whereNull('revoked_at')
+                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                ->count();
+
+            if ($usable >= self::MAX_PER_USER) {
+                throw new InvalidArgumentException('A user can have at most 100 app passwords in use. Revoke one first.');
+            }
+
+            return AppPassword::query()->create([
+                'user_id' => $user->getKey(),
+                'name' => $name,
+                'public_id' => $publicId,
+                'token_hash' => $this->hashSecret($secret),
+                'scopes' => implode(',', array_values(array_intersect(AppPassword::SCOPES, $scopes))),
+                'expires_at' => $this->expiresAt($expiresAt),
+            ]);
+        });
 
         return [
             'app_password' => $appPassword,

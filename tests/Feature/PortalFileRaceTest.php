@@ -88,6 +88,24 @@ class PortalFileRaceTest extends TestCase
         $this->assertFileDoesNotExist($this->root.'/ada/a.txt');
     }
 
+    public function test_a_new_folder_whose_name_is_taken_in_between_is_refused(): void
+    {
+        // PR 123: another request makes a file of that name after the check.
+        $this->app->instance(FileStorage::class, new class extends FileStorage
+        {
+            public function makeNewDirectory(string $path): bool
+            {
+                file_put_contents($path, 'a file');
+
+                return parent::makeNewDirectory($path);
+            }
+        });
+
+        $this->assertRefused(AlreadyExists::class, fn () => app(FileStore::class)->createFolder($this->ada, '', 'Docs'));
+
+        $this->assertSame('a file', file_get_contents($this->root.'/ada/Docs'));
+    }
+
     public function test_a_lock_is_checked_again_at_the_change_and_a_delete_goes_through_the_trash(): void
     {
         $store = app(FileStore::class);

@@ -38,7 +38,7 @@ class DispatchScheduledTasks
         try {
             app(ScheduledTaskRunner::class)->dispatchDue();
         } catch (Throwable $exception) {
-            Log::warning('Scheduled tasks could not be checked', ['exception' => $exception::class]);
+            Log::warning('Scheduled tasks could not be checked', ['exception' => $exception]);
         }
     }
 

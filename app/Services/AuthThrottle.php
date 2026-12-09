@@ -13,10 +13,25 @@ use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
  * Brute-force limit keyed by IP and the attempted username, plus a limit on
  * failures per client address across all usernames. The per-address limit
  * needs real client addresses, so it is off when every peer is trusted ("*"):
- * behind a proxy every client would then share the proxy's address.
+ * behind a proxy every client would then share the proxy's address. The
+ * panels' main-password sign-in also has a limit per account, from any
+ * address (PR 120); DAV does not use it, so a locked web sign-in does not
+ * stop the user's devices.
  */
 final class AuthThrottle
 {
+    /**
+     * The window of the per-account limit.
+     */
+    public const ACCOUNT_DECAY_SECONDS = 3600;
+
+    /**
+     * Sources of the "Forgot password?" and set-password pages.
+     */
+    public const SOURCE_PASSWORD_LINK = 'password-link';
+
+    public const SOURCE_PASSWORD_SET = 'password-set';
+
     public function tooMany(string $source, string $username): bool
     {
         return RateLimiter::tooManyAttempts($this->key($source, $username), $this->maxAttempts());
@@ -35,8 +50,56 @@ final class AuthThrottle
      */
     public function refused(string $source, string $limiterKey, string $login): void
     {
+        $user = $this->lockoutUser($login);
+
+        if ($user !== null) {
+            $this->mailLockout($user, $limiterKey, 'nexusdav-lockout-mail:'.$this->key($source, $user->username));
+        }
+    }
+
+    /**
+     * The account is over its own limit: one mail per block, whatever the
+     * number of addresses that hit it.
+     */
+    public function refusedForAccount(string $username): void
+    {
+        $user = $this->lockoutUser($username);
+
+        if ($user !== null) {
+            $this->mailLockout($user, $this->accountKey($username), 'nexusdav-lockout-mail:'.$this->accountKey($user->username));
+        }
+    }
+
+    /**
+     * Failures for one account from any address, on both panels. $username
+     * is the account's username, or the typed login when there is no account.
+     */
+    public function tooManyForAccount(string $username): bool
+    {
+        return RateLimiter::tooManyAttempts($this->accountKey($username), $this->maxAttemptsPerAccount());
+    }
+
+    public function hitAccount(string $username): void
+    {
+        if (trim($username) !== '') {
+            RateLimiter::hit($this->accountKey($username), self::ACCOUNT_DECAY_SECONDS);
+        }
+    }
+
+    public function accountKey(string $username): string
+    {
+        return 'nexusdav-auth-account:'.hash('sha256', mb_strtolower(trim($username)));
+    }
+
+    public function maxAttemptsPerAccount(): int
+    {
+        return max(1, (int) config('nexusdav.rate_limit.max_attempts_per_account', 30));
+    }
+
+    private function lockoutUser(string $login): ?User
+    {
         if (! (bool) config('nexusdav.mail.lockout')) {
-            return;
+            return null;
         }
 
         $login = mb_strtolower(trim($login));
@@ -44,13 +107,14 @@ final class AuthThrottle
             ->where(str_contains($login, '@') ? 'email' : 'username', $login)
             ->first();
 
-        if (! $user instanceof User) {
-            return;
-        }
+        return $user instanceof User ? $user : null;
+    }
 
+    private function mailLockout(User $user, string $limiterKey, string $mailKey): void
+    {
         $seconds = max(1, RateLimiter::availableIn($limiterKey));
 
-        if (Cache::add('nexusdav-lockout-mail:'.$this->key($source, $user->username), true, $seconds)) {
+        if (Cache::add($mailKey, true, $seconds)) {
             app(AccountMail::class)->lockedOut($user, $seconds);
         }
     }
@@ -98,15 +162,11 @@ final class AuthThrottle
     }
 
     /**
-     * TRUSTED_PROXIES when it is unset: every private range, so any peer on
-     * the same Docker network or LAN may name the client address.
+     * TRUSTED_PROXIES when it is unset: the loopback only. Another container
+     * or machine on the same network must not name the client address unless
+     * it is listed.
      */
-    public const DEFAULT_TRUSTED_PROXIES = '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1,fc00::/7';
-
-    public static function trustsPrivateRangesByDefault(): bool
-    {
-        return config('nexusdav.trusted_proxies') === self::DEFAULT_TRUSTED_PROXIES;
-    }
+    public const DEFAULT_TRUSTED_PROXIES = '127.0.0.1,::1';
 
     public static function trustsEveryPeer(): bool
     {

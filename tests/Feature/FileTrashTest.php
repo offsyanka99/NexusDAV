@@ -304,20 +304,24 @@ class FileTrashTest extends TestCase
         $this->assertPushQueued($docs->topic);
     }
 
-    public function test_a_delete_frees_the_quota_and_a_restore_is_checked_against_it(): void
+    public function test_the_trash_is_in_the_quota_and_a_restore_is_checked_against_it(): void
     {
         $this->ada->forceFill(['quota_bytes' => 100])->save();
         $this->files()->write($this->ada, '', 'a.txt', str_repeat('a', 60));
         $this->files()->delete($this->ada, 'a.txt');
-        $this->files()->write($this->ada, '', 'b.txt', str_repeat('b', 60));
+        $this->files()->write($this->ada, '', 'b.txt', str_repeat('b', 30));
+        $this->ada->forceFill(['quota_bytes' => 80])->save();
 
         $this->assertRefused(InvalidItem::class, fn () => $this->files()->restore($this->ada, $this->files()->trashed($this->ada)[0]->id));
         $this->assertFileDoesNotExist($this->root.'/ada/a.txt');
         $this->assertCount(1, $this->files()->trashed($this->ada), 'A refused restore keeps the entry.');
 
+        // Deleting b for good makes the room.
         $this->files()->delete($this->ada, 'b.txt');
+        $this->files()->deleteTrashed($this->ada, collect($this->files()->trashed($this->ada))->firstWhere('path', 'b.txt')->id);
         $this->files()->restore($this->ada, $this->files()->trashed($this->ada)[0]->id);
-        $this->assertCount(1, $this->files()->trashed($this->ada));
+        $this->assertFileExists($this->root.'/ada/a.txt');
+        $this->assertSame([], $this->files()->trashed($this->ada));
     }
 
     public function test_the_trash_page_lists_restores_and_deletes_for_good(): void

@@ -19,6 +19,7 @@ use App\Services\SettingsService;
 use Exception;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -155,9 +156,54 @@ class MailQueueTest extends TestCase
         $this->get('/health')->assertOk()->assertExactJson(['status' => 'ok']);
     }
 
+    public function test_the_queued_mail_is_encrypted(): void
+    {
+        $this->queueMail('ada@example.net');
+        $uuid = $this->failJob(new SendMail($this->message('bob@example.org')));
+
+        foreach ([DB::table('jobs')->value('payload'), DB::table('failed_jobs')->value('payload')] as $payload) {
+            foreach (['ada@', 'bob@', 'example.net', 'example.org', 'Subject text', 'Body text'] as $secret) {
+                $this->assertStringNotContainsString($secret, (string) $payload);
+            }
+        }
+
+        $this->assertEqualsCanonicalizing(['example.net', 'example.org'], array_column(app(MailQueue::class)->rows(), 'domain'));
+        $this->assertTrue(app(MailQueue::class)->retry($uuid));
+        $this->assertSame(['waiting' => 2, 'retrying' => 0, 'failed' => 0], app(MailQueue::class)->counts());
+    }
+
+    public function test_a_mail_queued_before_encryption_is_still_listed_and_retried(): void
+    {
+        $uuid = $this->failJob(new SendMail($this->message('ada@example.net')));
+        $this->rewriteCommand($uuid, serialize(new SendMail($this->message('ada@example.net'))));
+
+        $this->assertSame(['example.net'], array_column(app(MailQueue::class)->rows(), 'domain'));
+        $this->assertTrue(app(MailQueue::class)->retry($uuid));
+        $this->assertSame(['waiting' => 1, 'retrying' => 0, 'failed' => 0], app(MailQueue::class)->counts());
+    }
+
+    public function test_a_mail_that_no_longer_decrypts_can_be_deleted(): void
+    {
+        $uuid = $this->failJob(new SendMail($this->message('ada@example.net')));
+        $this->rewriteCommand($uuid, (new Encrypter(random_bytes(32), 'AES-256-CBC'))->encrypt('anything'));
+
+        $rows = app(MailQueue::class)->rows();
+        $this->assertCount(1, $rows);
+        $this->assertSame(['', ''], [$rows[0]['type'], $rows[0]['domain']]);
+        $this->assertTrue(app(MailQueue::class)->delete($uuid));
+        $this->assertSame(0, app(MailQueue::class)->failedCount());
+    }
+
     private function message(string $to): MailMessage
     {
         return new MailMessage(ShareMail::TYPE, $to, 'Subject text', 'Body text');
+    }
+
+    private function rewriteCommand(string $uuid, string $command): void
+    {
+        $payload = json_decode((string) DB::table('failed_jobs')->where('uuid', $uuid)->value('payload'), true);
+        $payload['data']['command'] = $command;
+        DB::table('failed_jobs')->where('uuid', $uuid)->update(['payload' => json_encode($payload)]);
     }
 
     private function queueMail(string $to): void

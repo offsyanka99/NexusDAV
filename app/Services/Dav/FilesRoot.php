@@ -12,7 +12,10 @@ use Sabre\DAVACL\PrincipalBackend\BackendInterface;
  */
 final class FilesRoot extends AbstractPrincipalCollection
 {
-    public function __construct(BackendInterface $principalBackend, private FileStorage $storage, string $principalPrefix = 'principals')
+    /**
+     * @param  (\Closure(): bool)|null  $createOnly  true when the request must not replace a name (If-None-Match: *, or a COPY with Overwrite: F)
+     */
+    public function __construct(BackendInterface $principalBackend, private FileStorage $storage, string $principalPrefix = 'principals', private ?\Closure $createOnly = null)
     {
         parent::__construct($principalBackend, $principalPrefix);
     }
@@ -27,6 +30,6 @@ final class FilesRoot extends AbstractPrincipalCollection
      */
     public function getChildForPrincipal(array $principalInfo)
     {
-        return new FileHome($this->storage, $principalInfo);
+        return new FileHome($this->storage, $principalInfo, $this->createOnly);
     }
 }

@@ -47,7 +47,7 @@ final class FactoryReset
         'addressbooks', 'addressbookinstances', 'cards', 'addressbookchanges',
         'locks', 'propertystorage',
         'push_subscriptions', 'push_outbox',
-        'diagnostic_events', 'scheduled_task_runs', 'portal_imports',
+        'diagnostic_events', 'scheduled_task_runs', 'portal_imports', 'file_usage',
         'settings', 'mail_templates',
         'jobs', 'job_batches', 'failed_jobs',
         'cache', 'cache_locks',

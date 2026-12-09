@@ -27,15 +27,27 @@ docker run --rm --entrypoint php "$IMAGE" -r "exit(version_compare(PHP_VERSION, 
     || fail "PHP $php_version is older than $MIN_PHP"
 ok "PHP $php_version"
 
-settings=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo ini_get("expose_php") ? "on" : "off", " ", extension_loaded("Zend OPcache") && ini_get("opcache.enable") ? "on" : "off", " ", ini_get("opcache.validate_timestamps") ? "on" : "off";')
-[ "$settings" = "off on off" ] || fail "expected expose_php off, OPcache on, validate_timestamps off; got: $settings"
-ok "expose_php off, OPcache on, validate_timestamps off"
+settings=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo ini_get("expose_php") ? "on" : "off", " ", extension_loaded("Zend OPcache") && ini_get("opcache.enable") ? "on" : "off", " ", ini_get("opcache.validate_timestamps") ? "on" : "off", " ", ini_get("allow_url_fopen") ? "on" : "off";')
+[ "$settings" = "off on off off" ] || fail "expected expose_php off, OPcache on, validate_timestamps off, allow_url_fopen off; got: $settings"
+ok "expose_php off, OPcache on, validate_timestamps off, allow_url_fopen off"
+
+if docker run --rm --entrypoint sh "$IMAGE" -c 'command -v composer' >/dev/null 2>&1; then fail "composer is in the image"; fi
+docker run --rm --entrypoint sh "$IMAGE" -c 'command -v curl && command -v sqlite3' >/dev/null 2>&1 || fail "curl or sqlite3 is missing"
+ok "no composer in the image; curl and sqlite3 are there"
 
 # pcntl: the worker stops gracefully. gmp: the Web Push library would print a
 # notice on every use without it.
 extensions=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo extension_loaded("pcntl") ? "on" : "off", " ", extension_loaded("gmp") ? "on" : "off";')
 [ "$extensions" = "on on" ] || fail "expected the pcntl and gmp extensions; got: $extensions"
 ok "pcntl and gmp extensions"
+
+set +e
+root_log=$(docker run --rm -e PUID=0 "$IMAGE" 2>&1)
+root_status=$?
+set -e
+[ "$root_status" -eq 1 ] || fail "PUID=0 should stop the container with status 1, got $root_status"
+printf '%s\n' "$root_log" | grep -qF 'PUID must not be 0' || fail "PUID=0 stopped without the message: $root_log"
+ok "PUID=0 is refused"
 
 docker run -d --name "$NAME" -p "127.0.0.1:$PORT:8080" -v "$VOLUME:/data" \
     -e APP_URL="$BASE" \
@@ -66,8 +78,10 @@ ok "/ redirects to the portal sign-in (on by default since 2.0.0)"
 headers=$(curl -s -D - -o /dev/null "$BASE/admin/login" | tr -d '\r')
 printf '%s\n' "$headers" | grep -q '^HTTP/[0-9.]* 200' || fail "/admin/login status"
 printf '%s\n' "$headers" | grep -qi '^x-frame-options: DENY' || fail "/admin/login has no X-Frame-Options"
+printf '%s\n' "$headers" | grep -qi "^content-security-policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" || fail "/admin/login has no Content-Security-Policy"
+if printf '%s\n' "$headers" | grep -qi '^strict-transport-security:'; then fail "/admin/login sends HSTS with an http APP_URL"; fi
 if printf '%s\n' "$headers" | grep -qi '^x-powered-by:'; then fail "/admin/login sends X-Powered-By"; fi
-ok "/admin/login is served with frame protection and no X-Powered-By"
+ok "/admin/login is served with frame protection, a CSP, no HSTS over http and no X-Powered-By"
 
 theme=$(docker exec "$NAME" php -r '$m = json_decode((string) @file_get_contents("/app/public/build/manifest.json"), true); echo $m["resources/css/filament/portal/theme.css"]["file"] ?? "";')
 [ -n "$theme" ] || fail "the portal theme is not in public/build/manifest.json"

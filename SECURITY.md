@@ -4,7 +4,7 @@ NexusDAV stores calendars, contacts, notes, tasks and files, and is usually expo
 
 ## Supported versions
 
-The current release is 2.2.7 (first release 0.1.0). Security fixes are provided for the latest released version only. Images are rebuilt from a freshly pulled base for each release, and a base with PHP older than 8.4.27 stops the release.
+The current release is 2.3.0 (first release 0.1.0). Security fixes are provided for the latest released version only. Images are rebuilt from a freshly pulled base for each release, and a base with PHP older than 8.4.27 stops the release.
 
 | Version | Supported |
 |---|---|
@@ -59,7 +59,7 @@ Out of scope, for example:
 ## Hardening your deployment
 
 - Always run NexusDAV behind HTTPS, for example through a reverse proxy.
-- Leave `TRUSTED_PROXIES` unset (private ranges) or set it to your reverse proxy's address. Do not use `*`: the brute-force limit then counts every client as the proxy, so anyone can briefly lock a username out.
+- Set `TRUSTED_PROXIES` to your reverse proxy's address or subnet (unset trusts the loopback only). Do not use `*`: the brute-force limit then counts every client as the proxy, so anyone can briefly lock a username out.
 - Admin passwords must be at least 12 characters. Use a long random one.
 - Use strong, unique passwords and prefer **app passwords** for DAV clients.
 - Remove `ADMIN_PASSWORD` from your environment file after the first login.

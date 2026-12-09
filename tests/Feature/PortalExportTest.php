@@ -99,7 +99,10 @@ class PortalExportTest extends TestCase
         $this->assertStringContainsString('X-CUSTOM:keep', $text);
 
         $cards = [];
-        $splitter = new VCard(fopen('data://text/plain;base64,'.base64_encode($text), 'r'));
+        $stream = fopen('php://memory', 'r+');
+        fwrite($stream, $text);
+        rewind($stream);
+        $splitter = new VCard($stream);
         while ($card = $splitter->getNext()) {
             $cards[] = (string) $card->FN;
         }

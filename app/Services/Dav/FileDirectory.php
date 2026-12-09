@@ -3,9 +3,12 @@
 namespace App\Services\Dav;
 
 use App\Services\FileQuota;
+use App\Support\Principals;
 use FilesystemIterator;
 use Sabre\DAV\Exception\Forbidden;
+use Sabre\DAV\Exception\MethodNotAllowed;
 use Sabre\DAV\Exception\NotFound;
+use Sabre\DAV\Exception\PreconditionFailed;
 use Sabre\DAV\FSExt\Directory;
 use Sabre\DAV\INode;
 use Sabre\DAVACL\IACL;
@@ -15,18 +18,28 @@ use Sabre\DAVACL\IACL;
  * names follow FileStorage's rules and are stored in Unicode NFC; symbolic
  * links, devices, sockets and pipes are neither listed nor opened, so a link
  * planted on disk never leads out of the home; uploads land whole or not at
- * all; and deletes remove links without following them.
+ * all; deletes remove links without following them; and a create, move or
+ * rename takes its name in one step, so it never replaces an entry another
+ * request made in the meantime (PR 123).
  */
 class FileDirectory extends Directory implements IACL
 {
     use FileAcl;
 
-    public function __construct(string $path, string $owner, protected FileStorage $storage)
+    /**
+     * @param  (\Closure(): bool)|null  $createOnly  true when the request must not replace a name (If-None-Match: *, or a COPY with Overwrite: F)
+     */
+    public function __construct(string $path, string $owner, protected FileStorage $storage, protected ?\Closure $createOnly = null)
     {
         parent::__construct($path);
         $this->owner = $owner;
     }
 
+    /**
+     * A name taken between sabre's check and the write is a 412 when the
+     * request must not replace it; otherwise the write replaces it, as the
+     * PUT or COPY asked, and the file that was there goes to the Trash.
+     */
     public function createFile($name, $data = null)
     {
         $path = $this->path.'/'.$this->storage->newName((string) $name);
@@ -35,7 +48,25 @@ class FileDirectory extends Directory implements IACL
             throw new Forbidden('This name cannot be used.');
         }
 
-        $this->storage->write($path, $data);
+        $placed = $this->storage->write($path, $data, null, function () use ($path): bool {
+            if ($this->createOnly !== null && ($this->createOnly)()) {
+                throw new PreconditionFailed('Another request created this name first.');
+            }
+
+            clearstatcache(true, $path);
+
+            if (is_link($path) || ! is_file($path)) {
+                return false;
+            }
+
+            (new FileTrash($this->storage))->discard($path);
+
+            return true;
+        });
+
+        if (! $placed) {
+            throw new Forbidden('This name cannot be used.');
+        }
 
         return $this->file($path)->getETag();
     }
@@ -48,7 +79,16 @@ class FileDirectory extends Directory implements IACL
             throw new Forbidden('This name cannot be used.');
         }
 
-        $this->storage->makeDirectory($path);
+        if (! $this->storage->makeNewDirectory($path)) {
+            clearstatcache(true, $path);
+
+            if ($this->storage->taken($path)) {
+                throw new MethodNotAllowed('The resource you tried to create already exists');
+            }
+
+            // Not taken: makeDirectory() reports why the folder could not be made.
+            $this->storage->makeDirectory($path);
+        }
     }
 
     public function getChild($name)
@@ -98,13 +138,28 @@ class FileDirectory extends Directory implements IACL
     public function delete()
     {
         // The home itself is not a trash entry; a user's home is deleted with the user.
-        if ($this->path === $this->storage->homePath(substr($this->owner, strlen('principals/')))) {
+        if ($this->path === $this->storage->homePath(Principals::username($this->owner) ?? '')) {
             $this->storage->deleteTree($this->path);
 
             return;
         }
 
         (new FileTrash($this->storage))->discard($this->path);
+    }
+
+    /**
+     * Deletes the folder outright, not to the Trash, when this request made
+     * it: a folder COPY that failed part way. True when it was deleted.
+     */
+    public function deleteIfMade(): bool
+    {
+        if (! $this->storage->made($this->path)) {
+            return false;
+        }
+
+        $this->storage->deleteTree($this->path);
+
+        return true;
     }
 
     /**
@@ -121,7 +176,7 @@ class FileDirectory extends Directory implements IACL
             $free = null;
         }
 
-        $info = app(FileQuota::class)->davInfo(substr($this->owner, strlen('principals/')), $free);
+        $info = app(FileQuota::class)->davInfo(Principals::username($this->owner) ?? '', $free);
 
         return $info ?? parent::getQuotaInfo();
     }
@@ -147,7 +202,13 @@ class FileDirectory extends Directory implements IACL
             throw new Forbidden('This name cannot be used.');
         }
 
-        return @rename($sourceNode->path, $target);
+        // sabre removed an overwritten destination already; a name that is
+        // taken now was created by another request in the meantime.
+        if (! $this->storage->moveToFreeName($sourceNode->path, $target)) {
+            throw new PreconditionFailed('Another request created this name first.', 'Overwrite');
+        }
+
+        return true;
     }
 
     /**
@@ -166,8 +227,8 @@ class FileDirectory extends Directory implements IACL
             throw new Forbidden('This name cannot be used.');
         }
 
-        if (! @rename($path, $target)) {
-            throw new \RuntimeException('Could not rename a file or folder.');
+        if (! $storage->moveToFreeName($path, $target)) {
+            throw new PreconditionFailed('Another request created this name first.', 'Overwrite');
         }
 
         return $target;
@@ -175,7 +236,7 @@ class FileDirectory extends Directory implements IACL
 
     private function directory(string $path): self
     {
-        return new self($path, $this->owner, $this->storage);
+        return new self($path, $this->owner, $this->storage, $this->createOnly);
     }
 
     private function file(string $path): FileResource

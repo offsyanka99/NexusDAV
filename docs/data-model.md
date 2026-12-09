@@ -40,7 +40,7 @@ Decisions:
 | Column | Type | Notes |
 |--------|------|-------|
 | id | bigint | PK |
-| user_id | bigint | FK → users, cascade delete |
+| user_id | bigint | FK → users, cascade delete, indexed |
 | name | string | human-readable label (e.g. "Pixel 7") |
 | public_id | string | unique, short, used for lookup |
 | token_hash | string | SHA-256 hex of the secret only. The plaintext token is not stored |
@@ -178,18 +178,18 @@ The queue itself is Laravel's `jobs` and `failed_jobs` tables, which exist since
 
 ### push_subscriptions
 
-One row per WebDAV-Push registration: a push resource on one DAV path ([WebDAV-Push design](design/webdav-push.md)). Registering the same push resource on the same path again updates the row.
+One row per WebDAV-Push registration: a push resource on one DAV path. Registering the same push resource on the same path again updates the row.
 
 | Column | Type | Notes |
 |--------|------|-------|
 | id | bigint | PK |
 | registration | string(32) | unique, the id in the registration URL `/dav/push/<id>` |
-| user_id | bigint | FK `users.id`, cascade on delete |
-| app_password_id | bigint | nullable, FK `app_passwords.id`, cascade on delete |
+| user_id | bigint | FK `users.id`, cascade on delete, indexed |
+| app_password_id | bigint | nullable, FK `app_passwords.id`, cascade on delete, indexed |
 | scope | char(64) | unique, SHA-256 of the path and the push resource |
 | path | text | the DAV path registered on, for example `calendars/bob/team-ada` |
 | topic | string(32) | indexed, the collection's topic; a shared collection has one topic |
-| push_resource | text | the push service URL. Only its host is logged |
+| push_resource | text | the push service URL, encrypted with `APP_KEY` (PR 127; older rows are encrypted by the migration). Only its host is logged or shown |
 | public_key, auth_secret | text | the client's p256dh key and auth secret, encrypted with `APP_KEY` |
 | content_update_depth, property_update_depth | string(8) | nullable: `0`, `1` or `infinity`; null when that trigger was not granted |
 | properties | text | nullable, JSON list of the properties a property update asked for |
@@ -244,7 +244,7 @@ The user portal's list and search index (Version 2, Decision 9 of the Version 2 
 
 ### holiday_calendars
 
-The holiday settings of a calendar whose events the server makes from the [Yasumi](https://www.yasumi.dev) library (PR 51 of the Version 2 plan, the server part of PR 41). The calendar itself is a normal `calendars` row with its owner's `calendarinstances` row, offering `VEVENT` only; its events are `calendarobjects` written through the calendar backend, so they move the sync token, reach WebDAV-Push and are in `item_index` like a client's write. Clients and the user portal can read them but not change them. Until PR 55, no page creates one.
+The holiday settings of a calendar whose events the server makes from the [Yasumi](https://www.yasumi.dev) library (PR 51 of the Version 2 plan, the server part of PR 41). The calendar itself is a normal `calendars` row with its owner's `calendarinstances` row, offering `VEVENT` only; its events are `calendarobjects` written through the calendar backend, so they move the sync token, reach WebDAV-Push and are in `item_index` like a client's write. Clients and the user portal can read them but not change them. The portal's Add holiday calendar dialog creates one.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -326,6 +326,21 @@ Read-only calendar links (ICS subscriptions): one secret address per calendar, `
 
 A new link overwrites the token of the row, so the old token stops answering. A link answers only while its user is active and still owns the calendar.
 
+### file_usage
+
+The space each user's files take, for the storage quota (PR 122). `FileUsage` fills a row with a whole count of the home and the Trash; `FileStorage` and `FileTrash` add every change since, and `FileQuota` reserves the bytes of a write with one conditional `UPDATE` (`bytes + trash_bytes + ? <= quota`) before a byte is written, so two writes cannot both take the last room. Not in a backup and emptied by a factory reset: the first count fills it again.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| user_id | bigint | PK, FK to `users.id`, deleted with the user |
+| bytes, files | bigint | the files of the home: the last count plus the changes since |
+| trash_bytes, trash_files | bigint | what the Trash holds, from the manifests; in the quota |
+| pending_bytes, pending_files | bigint | the changes made while a count runs; set to 0 when one starts and added to its result |
+| counted_at | timestamp | nullable, the last whole count; null until one has finished, and then the quota is not checked against the row |
+| updated_at | timestamp | nullable, the last change |
+
+A count that does not finish in its time budget leaves the row as it was.
+
 ## sabre/dav storage tables
 
 Laravel migrations create these tables. sabre/dav 4.7.1 only ships SQL examples and creates nothing itself. The standard PDO backends read and write them through Laravel's PDO connection.
@@ -341,13 +356,13 @@ sabre's own `principals`, `groupmembers` and `users` tables are **not** created.
 | `calendarsubscriptions` | Subscribed calendar feeds |
 | `schedulingobjects` | Scheduling inbox objects. Unused in Version 1, present so the PDO backend can load |
 | `addressbooks` | One row per address book. `principaluri` is `principals/{username}`, the owner |
-| `addressbookinstances` | An address book shared with a user, one row per sharee (not a sabre table). `addressbookid` is the owner's book, `principaluri` and `share_href` the sharee, `access` 2 or 3, `uri` and `displayname` the sharee's own. Cards and the change log stay on the book. See [sharing.md](design/sharing.md#addressbookinstances-table) |
+| `addressbookinstances` | An address book shared with a user, one row per sharee (not a sabre table). `addressbookid` is the owner's book, `principaluri` and `share_href` the sharee, `access` 2 or 3, `uri` and `displayname` the sharee's own. Cards and the change log stay on the book. |
 | `cards` | Contacts. `carddata` is the vCard body |
 | `addressbookchanges` | Sync-collection change log for an address book |
 | `propertystorage` | Dead WebDAV properties, keyed by `path` and `name` |
 | `locks` | WebDAV locks, keyed by `uri` |
 
-Files (0.4.0) use `propertystorage` and `locks` too, with the path `files/<username>/<path>`; deleting a user removes them. The file content is not in the database: it is on disk, at `/data/files/<username>/` (config `nexusdav.files.path`). Files needed no migration. The trash (PR 86) is on disk too, at `/data/files/.meta/<username>/trash/<id>/` (`data`, `manifest.json`, `properties.json`), outside the home and outside the quota; the dead properties of a trashed item are kept in its `properties.json` and put back in `propertystorage` on restore. It added no table and no migration; the setting `trash_days` (`NEXUSDAV_TRASH_DAYS`) is a row of `settings`.
+Files (0.4.0) use `propertystorage` and `locks` too, with the path `files/<username>/<path>`; deleting a user removes them. The file content is not in the database: it is on disk, at `/data/files/<username>/` (config `nexusdav.files.path`). Files needed no migration. The trash (PR 86) is on disk too, at `/data/files/.meta/<username>/trash/<id>/` (`data`, `manifest.json`, `properties.json`), outside the home and inside the quota (`file_usage.trash_bytes`); the dead properties of a trashed item are kept in its `properties.json` and put back in `propertystorage` on restore. It added no table and no migration; the setting `trash_days` (`NEXUSDAV_TRASH_DAYS`) is a row of `settings`.
 
 Column types follow sabre's SQLite and PostgreSQL scripts for the installed 4.7.1 schema, with four deliberate differences:
 
@@ -389,6 +404,7 @@ addressbooks 1—— * addressbookchanges
 addressbooks 1—— * addressbookinstances
 addressbooks 1—— * deleted_objects
 users 1—— * deleted_objects       (user_id, the owner)
+users 1—— 0..1 file_usage
 ```
 
 ## Notes

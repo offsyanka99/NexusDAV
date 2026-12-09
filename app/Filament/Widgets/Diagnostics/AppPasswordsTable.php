@@ -2,11 +2,8 @@
 
 namespace App\Filament\Widgets\Diagnostics;
 
+use App\Filament\Resources\Users\AppPasswordParts;
 use App\Models\AppPassword;
-use App\Services\AppPasswordService;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification;
-use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -66,18 +63,7 @@ class AppPasswordsTable extends TableWidget
                     }),
             ])
             ->recordActions([
-                Action::make('revoke')
-                    ->label(__('Revoke'))
-                    ->icon(Heroicon::OutlinedNoSymbol)
-                    ->color('danger')
-                    ->requiresConfirmation()
-                    ->modalDescription(__('Revoking keeps this password but it can no longer be used.'))
-                    ->visible(fn (AppPassword $record): bool => $record->revoked_at === null)
-                    ->action(function (AppPassword $record): void {
-                        app(AppPasswordService::class)->revoke($record);
-
-                        Notification::make()->success()->title(__('App password revoked'))->send();
-                    }),
+                AppPasswordParts::revokeAction(),
             ])
             ->emptyStateHeading(__('No app passwords'));
     }

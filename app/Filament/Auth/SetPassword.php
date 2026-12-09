@@ -3,6 +3,8 @@
 namespace App\Filament\Auth;
 
 use App\Models\User;
+use App\Services\AuthThrottle;
+use App\Services\DiagnosticEventWriter;
 use App\Services\UserService;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Http\Responses\Contracts\PasswordResetResponse;
@@ -16,13 +18,16 @@ use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use SensitiveParameter;
 
 /**
  * The page a password link opens (PR 96). The link works once and for 60
  * minutes (the password broker). The password goes through UserService,
  * so it has the same rules as everywhere else, and every panel session of
- * the account ends. App passwords are not touched.
+ * the account ends. App passwords are not touched. Tries are limited per
+ * address and email by AuthThrottle (PR 120); a refused link counts toward
+ * the address limit, and a refusal over the limit is on Diagnostics.
  */
 class SetPassword extends ResetPassword
 {
@@ -44,15 +49,26 @@ class SetPassword extends ResetPassword
 
     public function resetPassword(): ?PasswordResetResponse
     {
-        try {
-            $this->rateLimit(2);
-        } catch (TooManyRequestsException $exception) {
-            $this->getRateLimitedNotification($exception)?->send();
+        $throttle = app(AuthThrottle::class);
+        $typed = (string) $this->email;
+
+        if ($throttle->tooManyFromAddress() || $throttle->tooMany(AuthThrottle::SOURCE_PASSWORD_SET, $typed)) {
+            app(DiagnosticEventWriter::class)->recordPasswordPageLimit(AuthThrottle::SOURCE_PASSWORD_SET, $typed);
+            $this->getRateLimitedNotification(new TooManyRequestsException(
+                static::class,
+                'resetPassword',
+                request()->ip(),
+                max(RateLimiter::availableIn($throttle->key(AuthThrottle::SOURCE_PASSWORD_SET, $typed)), $throttle->secondsUntilAddressAvailable()),
+            ))?->send();
 
             return null;
         }
 
+        $throttle->hit(AuthThrottle::SOURCE_PASSWORD_SET, $typed);
+
         if ($this->isResetPasswordRateLimited($this->email)) {
+            app(DiagnosticEventWriter::class)->recordPasswordPageLimit(AuthThrottle::SOURCE_PASSWORD_SET, $typed);
+
             return null;
         }
 
@@ -95,6 +111,8 @@ class SetPassword extends ResetPassword
             ->title(__($status === Password::INVALID_USER ? Password::INVALID_TOKEN : $status))
             ->danger()
             ->send();
+
+        $throttle->hitAddress();
 
         return null;
     }

@@ -7,6 +7,7 @@ use App\Services\Push\PushKeys;
 use App\Services\ResetFlag;
 use App\Services\ResetGate;
 use App\Services\SettingsService;
+use Closure;
 use Illuminate\Database\Migrations\Migrator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,20 @@ final class BackupRestorer
 
     /** Covers the changes made after the archive on a server that is gone. */
     private const SYNC_TOKEN_GAP = 100000;
+
+    /** Left free on the volume after each entry is unpacked. */
+    private const SPARE_BYTES = 67108864;
+
+    /** The manifest does not count files, so this caps the entries. */
+    private const MAX_ENTRIES = 10000000;
+
+    /**
+     * Lets a test report the free space of the staging folder. Null in
+     * production.
+     *
+     * @var (Closure(string): (float|false))|null
+     */
+    public ?Closure $freeSpace = null;
 
     public function __construct(
         private FileStorage $storage,
@@ -225,12 +240,18 @@ final class BackupRestorer
             }
 
             $seen = [];
+            $entries = 0;
 
             while (($entry = $this->nextEntry($reader)) !== null) {
+                if (++$entries > self::MAX_ENTRIES) {
+                    throw new BackupFailed('The archive has more entries than a backup can have.');
+                }
+
                 $name = $entry['name'];
 
                 if (preg_match('#^database/([a-z_]+)\.jsonl$#', $name, $match) === 1 && $entry['type'] === '0' && isset($manifest['tables'][$match[1]]) && ! isset($seen[$match[1]])) {
                     $seen[$match[1]] = true;
+                    $this->ensureSpace($staging, $entry['size']);
                     $this->extract($reader, $staging.'/database/'.$match[1].'.jsonl', $entry['mtime']);
 
                     continue;
@@ -260,6 +281,7 @@ final class BackupRestorer
                     throw new BackupFailed('Could not unpack the archive.');
                 }
 
+                $this->ensureSpace($staging, $entry['size']);
                 $this->extract($reader, $target, $entry['mtime']);
             }
 
@@ -282,6 +304,15 @@ final class BackupRestorer
             return $reader->next();
         } catch (Throwable) {
             throw new BackupFailed('The archive is damaged.');
+        }
+    }
+
+    private function ensureSpace(string $staging, int $size): void
+    {
+        $free = $this->freeSpace !== null ? ($this->freeSpace)($staging) : @disk_free_space($staging);
+
+        if ($free !== false && $free < $size + self::SPARE_BYTES) {
+            throw new BackupFailed('Not enough free space to unpack the backup.');
         }
     }
 
@@ -638,7 +669,7 @@ final class BackupRestorer
             try {
                 $this->storage->deleteTree($previous);
             } catch (Throwable $exception) {
-                Log::error('Restore could not delete the previous files', ['exception' => $exception::class]);
+                Log::error('Restore could not delete the previous files', ['exception' => $exception]);
             }
         }
     }

@@ -114,6 +114,35 @@ class BackupTargetTest extends TestCase
         $this->assertSame(self::PASSWORD, config('nexusdav.backup.target.password'));
     }
 
+    public function test_a_password_sent_over_plain_http_is_warned_about(): void
+    {
+        $warning = 'The password is sent unencrypted over http://.';
+        $this->actingAs($this->admin());
+
+        Livewire::test(Settings::class)
+            ->fillForm(['backup' => true, 'backup_target' => 'url', 'backup_target_url' => 'http://dav.example.com/backups/'])
+            ->assertDontSee($warning)
+            ->fillForm(['backup_target_password' => self::PASSWORD])
+            ->assertSee($warning)
+            ->fillForm(['backup_target_url' => 'https://dav.example.com/backups/'])
+            ->assertDontSee($warning)
+            ->fillForm(['backup_target_url' => ' HTTP://dav.example.com/backups/'])
+            ->assertSee($warning)
+            ->fillForm(['backup_target_url' => 'http://dav.example.com/backups/'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertSee($warning);
+
+        $this->assertSame('http://dav.example.com/backups/', config('nexusdav.backup.target.url'));
+        $this->assertSame(self::PASSWORD, config('nexusdav.backup.target.password'));
+
+        // A saved password counts too.
+        Livewire::test(Settings::class)
+            ->assertSee($warning)
+            ->fillForm(['backup_target_url' => 'https://dav.example.com/backups/'])
+            ->assertDontSee($warning);
+    }
+
     public function test_the_target_fields_ask_password_managers_to_stay_out(): void
     {
         $this->actingAs($this->admin());

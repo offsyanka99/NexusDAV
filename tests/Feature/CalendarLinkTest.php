@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
+use PDOException;
 use Tests\Support\PortalHelpers;
 use Tests\TestCase;
 
@@ -171,6 +172,25 @@ class CalendarLinkTest extends TestCase
         $this->assertSame(0, CalendarLink::query()->count());
         $this->feed($secret)->assertNotFound();
         $this->assertContains('calendar_links', FactoryReset::RESET_TABLES);
+    }
+
+    public function test_a_busy_database_while_noting_the_use_does_not_fail_the_feed(): void
+    {
+        $secret = app(CalendarLinks::class)->create($this->ada, $this->calendarId($this->ada))->token;
+        $busy = true;
+        DB::connection()->beforeExecuting(function (string $query) use (&$busy): void {
+            if ($busy && str_starts_with(strtolower($query), 'update') && str_contains($query, 'calendar_links')) {
+                throw new PDOException('SQLSTATE[HY000]: General error: 5 database is locked');
+            }
+        });
+
+        try {
+            $response = $this->feed($secret)->assertOk();
+            $this->assertStringContainsString('BEGIN:VCALENDAR', $response->streamedContent());
+            $this->assertNull(CalendarLink::query()->sole()->last_used_at);
+        } finally {
+            $busy = false;
+        }
     }
 
     public function test_unknown_tokens_are_throttled(): void

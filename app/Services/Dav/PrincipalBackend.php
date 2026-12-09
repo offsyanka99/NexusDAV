@@ -139,7 +139,7 @@ final class PrincipalBackend extends AbstractBackend
 
         if (($parts['scheme'] ?? null) === 'mailto') {
             $principal = Principal::query()
-                ->whereRaw('lower(email) = lower(?)', [$parts['path']])
+                ->where('email', mb_strtolower(trim($parts['path'])))
                 ->orderBy('id')
                 ->first();
 

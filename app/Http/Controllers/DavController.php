@@ -106,7 +106,10 @@ class DavController extends Controller
         $username = $this->username($server);
         $request->attributes->set(RequestLog::USER_ATTRIBUTE, $username);
 
-        if ($failure instanceof DavException && $status >= 400 && $status < 500 && $status !== 401 && $status !== 404) {
+        // 507 is a refusal too: a full quota or a query over its limit.
+        $refused = ($status >= 400 && $status < 500) || $status === 507;
+
+        if ($failure instanceof DavException && $refused && $status !== 401 && $status !== 404) {
             $request->attributes->set(RequestLog::REASON_ATTRIBUTE, self::reason($failure->getMessage()));
         }
 

@@ -11,6 +11,11 @@
 # reading a request after 60 seconds by default, which cuts off a large upload:
 # for big files, raise respondingTimeouts.readTimeout in Traefik's static
 # configuration, e.g. --entryPoints.websecure.transport.respondingTimeouts.readTimeout=0
+#
+# Set TRUSTED_PROXIES in .env to the subnet of the proxy network, so the app
+# believes Traefik's X-Forwarded-* headers; every container on that network is
+# then trusted. Compose refuses to start without it. The subnet:
+#   docker network inspect proxy --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
 
 services:
   nexusdav:
@@ -19,6 +24,8 @@ services:
     networks:
       - default
       - proxy
+    environment:
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:?Set TRUSTED_PROXIES in .env to the subnet of the proxy network}
     labels:
       - traefik.enable=true
       - traefik.docker.network=proxy

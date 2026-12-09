@@ -20,7 +20,22 @@ final class ContactDuplicates
      */
     public const MAX_GROUP = 20;
 
+    /**
+     * Contacts compared at most, the first by index id; the rest are left out.
+     */
+    public const MAX_SCAN = 20000;
+
     public function __construct(private PortalAddressBooks $books) {}
+
+    /**
+     * Whether the user has more contacts than groups() compares.
+     */
+    public function capped(User $user): bool
+    {
+        $books = $this->books->all($user);
+
+        return $books !== [] && ItemIndex::query()->inCollections($books)->ofKind(ItemIndex::CONTACT)->count() > self::MAX_SCAN;
+    }
 
     /**
      * The groups of two or more contacts, by the name of their first contact.
@@ -42,6 +57,7 @@ final class ContactDuplicates
         $rows = [];
         $parent = [];
         $seen = [];
+        $scanned = 0;
 
         $query = ItemIndex::query()
             ->inCollections(array_values($books))
@@ -49,6 +65,10 @@ final class ContactDuplicates
             ->select(['id', 'addressbook_id', 'uri', 'title', 'sort_name', 'email', 'phone']);
 
         foreach ($query->lazyById(500) as $index) {
+            if (++$scanned > self::MAX_SCAN) {
+                break;
+            }
+
             $id = (int) $index->id;
             $parent[$id] = $id;
             $rows[$id] = [

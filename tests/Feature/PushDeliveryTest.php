@@ -19,6 +19,8 @@ use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use OpenSSLAsymmetricKey;
 use Psr\Http\Client\ClientInterface;
@@ -162,6 +164,25 @@ class PushDeliveryTest extends TestCase
 
         $this->assertVapid($request->getHeaderLine('Authorization'));
         $this->assertNotNull($subscription->fresh()?->last_success_at);
+    }
+
+    public function test_the_migration_encrypts_stored_push_addresses_and_they_still_deliver(): void
+    {
+        [$subscription] = $this->subscription();
+        $migration = require database_path('migrations/2026_12_17_000000_encrypt_push_resource.php');
+        $raw = fn (): string => (string) DB::table('push_subscriptions')->where('id', $subscription->id)->value('push_resource');
+
+        $migration->down();
+        $this->assertSame(self::RESOURCE, $raw());
+
+        $migration->up();
+        $this->assertStringNotContainsString('://', $raw());
+        $this->assertSame(self::RESOURCE, Crypt::decryptString($raw()));
+
+        $this->deliver($subscription->fresh() ?? $subscription);
+
+        $this->assertCount(1, $this->requests);
+        $this->assertSame(self::RESOURCE, (string) $this->requests[0]->getUri());
     }
 
     public function test_the_ssrf_guard_refuses_private_and_reserved_addresses(): void

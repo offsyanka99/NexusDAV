@@ -145,7 +145,7 @@ final class CollectionAccess
 
     private static function notRecorded(Throwable $exception): void
     {
-        // The exception text holds the SQL bindings: a username and a collection name.
-        Log::warning('Collection access not recorded', ['error' => $exception::class, 'busy' => BusyDatabase::caused($exception)]);
+        // The connections mask the SQL bindings (a username and a collection name).
+        Log::warning('Collection access not recorded', ['exception' => $exception, 'busy' => BusyDatabase::caused($exception)]);
     }
 }

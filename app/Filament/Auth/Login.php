@@ -3,6 +3,7 @@
 namespace App\Filament\Auth;
 
 use App\Models\DiagnosticEvent;
+use App\Models\User;
 use App\Services\AuthThrottle;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
@@ -16,6 +17,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
@@ -126,7 +128,8 @@ class Login extends BaseLogin
 
     /**
      * Filament's key is the client IP alone, which lets one address lock every account.
-     * The per-address limit counts failures only, across all usernames.
+     * The per-address limit counts failures only, across all usernames. The
+     * per-account limit counts failures from every address (PR 120).
      */
     protected function rateLimit($maxAttempts, $decaySeconds = 60, $method = null, $component = null)
     {
@@ -138,6 +141,19 @@ class Login extends BaseLogin
                 'authenticate',
                 request()->ip(),
                 $throttle->secondsUntilAddressAvailable(),
+            );
+        }
+
+        $account = $this->typedUsername();
+
+        if ($account !== '' && $throttle->tooManyForAccount($account)) {
+            $throttle->refusedForAccount($account);
+
+            throw new TooManyRequestsException(
+                static::class,
+                'authenticate',
+                request()->ip(),
+                RateLimiter::availableIn($throttle->accountKey($account)),
             );
         }
 
@@ -172,6 +188,25 @@ class Login extends BaseLogin
     protected function throttleSource(): string
     {
         return DiagnosticEvent::SOURCE_ADMIN;
+    }
+
+    /**
+     * The username of the typed login. An email is looked up, so the email
+     * and the username of one account count once; an unknown login stays
+     * as typed.
+     */
+    protected function typedUsername(): string
+    {
+        $login = $this->data['email'] ?? null;
+        $login = is_string($login) ? mb_strtolower(trim($login)) : '';
+
+        if (str_contains($login, '@')) {
+            $username = User::query()->where('email', $login)->value('username');
+
+            return is_string($username) ? $username : $login;
+        }
+
+        return $login;
     }
 
     /**

@@ -267,6 +267,51 @@ class OutboundMailTest extends TestCase
         $this->assertFalse($none->isTlsRequired());
     }
 
+    public function test_a_password_sent_unencrypted_to_another_server_is_warned_about(): void
+    {
+        $warning = 'The SMTP password is sent unencrypted.';
+        $this->actingAs($this->admin());
+
+        Livewire::test(EmailPage::class)
+            ->fillForm(['smtp_encryption' => 'none'] + $this->form())
+            ->assertDontSee($warning)
+            ->fillForm(['smtp_password' => self::PASSWORD])
+            ->assertSee($warning)
+            ->fillForm(['smtp_encryption' => 'starttls'])
+            ->assertDontSee($warning)
+            ->fillForm(['smtp_encryption' => 'tls'])
+            ->assertDontSee($warning)
+            ->fillForm(['smtp_encryption' => 'none', 'smtp_host' => 'localhost'])
+            ->assertDontSee($warning)
+            ->fillForm(['smtp_host' => 'smtp.example.com'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertSee($warning);
+
+        $this->assertSame('none', config('nexusdav.mail.smtp.encryption'));
+        $this->assertSame(self::PASSWORD, config('nexusdav.mail.smtp.password'));
+
+        // A saved password counts too.
+        Livewire::test(EmailPage::class)
+            ->assertSee($warning)
+            ->fillForm(['smtp_host' => '127.0.0.1'])
+            ->assertDontSee($warning);
+    }
+
+    public function test_only_this_machine_is_safe_without_encryption(): void
+    {
+        foreach (['localhost', 'LOCALHOST', '127.0.0.1', '127.1.2.3', '::1', '[::1]', ''] as $host) {
+            $this->assertFalse(OutboundMail::sendsPasswordInClear('none', $host), $host);
+        }
+
+        foreach (['smtp.example.com', '192.168.1.5', '10.0.0.1', '127.example.com', '::2'] as $host) {
+            $this->assertTrue(OutboundMail::sendsPasswordInClear('none', $host), $host);
+        }
+
+        $this->assertFalse(OutboundMail::sendsPasswordInClear('starttls', 'smtp.example.com'));
+        $this->assertFalse(OutboundMail::sendsPasswordInClear('tls', 'smtp.example.com'));
+    }
+
     /**
      * @param  array<string, mixed>  $values
      */

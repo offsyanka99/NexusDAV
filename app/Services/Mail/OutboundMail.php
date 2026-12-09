@@ -51,6 +51,21 @@ class OutboundMail
     }
 
     /**
+     * Whether a password would cross the network unencrypted: no encryption
+     * to a server that is not this machine.
+     */
+    public static function sendsPasswordInClear(string $encryption, string $host): bool
+    {
+        $host = strtolower(trim($host, " \t\n\r\0\x0B[]"));
+
+        if ($encryption !== 'none' || $host === '' || $host === 'localhost' || $host === '::1') {
+            return false;
+        }
+
+        return ! (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && str_starts_with($host, '127.'));
+    }
+
+    /**
      * On, with a server and a From address.
      */
     public function enabled(): bool

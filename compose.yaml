@@ -9,7 +9,7 @@
 services:
   nexusdav:
     # Pin an exact version and change it deliberately when you upgrade.
-    image: ghcr.io/offsyanka99/nexusdav:2.2.7
+    image: ghcr.io/offsyanka99/nexusdav:2.3.0
     container_name: nexusdav
     ports:
       - "8080:8080"
@@ -19,7 +19,8 @@ services:
       - APP_URL=${APP_URL}
       - ADMIN_EMAIL=${ADMIN_EMAIL}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      # Empty when unset, so the app uses the private ranges.
+      # Empty when unset, so the app trusts the loopback only. Behind a
+      # reverse proxy, set it to the proxy's address (docs/guide.md, Reverse proxy).
       - TRUSTED_PROXIES=${TRUSTED_PROXIES-}
       - PUID=${PUID:-568}
       - PGID=${PGID:-568}
@@ -42,7 +43,7 @@ services:
   # no migrations. It starts once the app is healthy. The database file
   # (compose.sqlite.yaml or compose.postgres.yaml) adds its variables here too.
   nexusdav-worker:
-    image: ghcr.io/offsyanka99/nexusdav:2.2.7
+    image: ghcr.io/offsyanka99/nexusdav:2.3.0
     container_name: nexusdav-worker
     profiles: ["worker"]
     command: ["worker"]

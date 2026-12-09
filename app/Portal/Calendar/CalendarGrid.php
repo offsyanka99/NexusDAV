@@ -117,7 +117,8 @@ final class CalendarGrid
 
     /**
      * One column per day of a time grid: the all-day and multi-day events on
-     * top, and the timed ones placed by their minutes in that day, with
+     * top, and the timed ones placed by their wall-clock times on a 24-hour
+     * day, as the hour labels are (on a daylight-saving day too), with
      * overlapping events side by side.
      *
      * @param  list<Occurrence>  $occurrences
@@ -129,7 +130,6 @@ final class CalendarGrid
 
         foreach ($this->days() as $day) {
             $next = $day->addDay()->startOfDay();
-            $minutes = (int) round($day->diffInMinutes($next));
             $allDay = [];
             $timed = [];
 
@@ -144,14 +144,16 @@ final class CalendarGrid
                     continue;
                 }
 
-                $from = (int) max(0, round($day->diffInMinutes($occurrence->start, false)));
-                $to = (int) min($minutes, round($day->diffInMinutes($occurrence->end, false)));
+                $start = $occurrence->start->setTimezone($day->getTimezone());
+                $end = $occurrence->end->setTimezone($day->getTimezone());
+                $from = $start < $day ? 0 : $start->hour * 60 + $start->minute;
+                $to = $end >= $next ? self::DAY_MINUTES : $end->hour * 60 + $end->minute;
                 // A zero-length or very short event stays readable.
-                $to = max($to, min($minutes, $from + 20));
+                $to = max($to, min(self::DAY_MINUTES, $from + 20));
                 $timed[] = ['occurrence' => $occurrence, 'from' => $from, 'to' => $to];
             }
 
-            $columns[] = ['date' => $day, 'allDay' => $allDay, 'timed' => self::lanes($timed, $minutes)];
+            $columns[] = ['date' => $day, 'allDay' => $allDay, 'timed' => self::lanes($timed)];
         }
 
         return $columns;
@@ -266,7 +268,7 @@ final class CalendarGrid
      * @param  list<array{occurrence: Occurrence, from: int, to: int}>  $items
      * @return list<array{occurrence: Occurrence, top: float, height: float, left: float, width: float}>
      */
-    private static function lanes(array $items, int $minutes): array
+    private static function lanes(array $items): array
     {
         usort($items, static fn (array $a, array $b): int => [$a['from'], -$a['to']] <=> [$b['from'], -$b['to']]);
         $placed = [];
@@ -275,7 +277,7 @@ final class CalendarGrid
 
         foreach ($items as $item) {
             if ($group !== [] && $item['from'] >= $groupEnd) {
-                array_push($placed, ...self::place($group, $minutes));
+                array_push($placed, ...self::place($group));
                 $group = [];
             }
 
@@ -284,7 +286,7 @@ final class CalendarGrid
         }
 
         if ($group !== []) {
-            array_push($placed, ...self::place($group, $minutes));
+            array_push($placed, ...self::place($group));
         }
 
         return $placed;
@@ -294,7 +296,7 @@ final class CalendarGrid
      * @param  list<array{occurrence: Occurrence, from: int, to: int}>  $group
      * @return list<array{occurrence: Occurrence, top: float, height: float, left: float, width: float}>
      */
-    private static function place(array $group, int $minutes): array
+    private static function place(array $group): array
     {
         $laneEnds = [];
         $lanes = [];
@@ -316,8 +318,8 @@ final class CalendarGrid
         foreach ($group as $index => $item) {
             $placed[] = [
                 'occurrence' => $item['occurrence'],
-                'top' => round($item['from'] / $minutes * 100, 3),
-                'height' => round(($item['to'] - $item['from']) / $minutes * 100, 3),
+                'top' => round($item['from'] / self::DAY_MINUTES * 100, 3),
+                'height' => round(($item['to'] - $item['from']) / self::DAY_MINUTES * 100, 3),
                 'left' => round($lanes[$index] / $count * 100, 3),
                 'width' => round(100 / $count, 3),
             ];

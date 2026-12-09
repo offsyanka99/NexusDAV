@@ -50,6 +50,13 @@ class CalendarBackend extends SabreCalendarBackend
      */
     public const BIRTHDAY = 'nexusdav-birthday';
 
+    /**
+     * The most objects one calendar-query may load and check (PR 124). sabre
+     * reads every candidate and walks its recurrences in PHP, so a wide
+     * query over a large calendar would hold a worker for a long time.
+     */
+    public const MAX_CANDIDATES = 10000;
+
     public function __construct(PDO $pdo)
     {
         parent::__construct($pdo);
@@ -218,8 +225,7 @@ class CalendarBackend extends SabreCalendarBackend
      */
     public function timezoneFor(string $principalUri): string
     {
-        $username = str_starts_with($principalUri, 'principals/') ? substr($principalUri, strlen('principals/')) : '';
-        $user = $username === '' ? null : User::query()->where('username', $username)->first();
+        $user = User::forPrincipal($principalUri);
         $zones = timezone_identifiers_list();
 
         foreach ([$user?->timezone, config('nexusdav.default_timezone')] as $candidate) {
@@ -604,6 +610,50 @@ class CalendarBackend extends SabreCalendarBackend
     public function getMultipleCalendarObjects($calendarId, array $uris)
     {
         return $this->normalizeList(parent::getMultipleCalendarObjects($calendarId, $uris), 'calendardata');
+    }
+
+    /**
+     * sabre's query, refused with TooManyCandidates (507) when its SQL
+     * prefilter leaves more than MAX_CANDIDATES objects.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<string>
+     */
+    public function calendarQuery($calendarId, array $filters)
+    {
+        if (is_array($calendarId) && $this->candidates(self::calendarIdOf($calendarId), $filters) > self::MAX_CANDIDATES) {
+            throw new TooManyCandidates;
+        }
+
+        return parent::calendarQuery($calendarId, $filters);
+    }
+
+    /**
+     * How many objects sabre's calendarQuery() would read, up to one past
+     * the limit: the same conditions as its SQL (the component of the first
+     * comp-filter, and a VEVENT time range on the stored occurrences).
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function candidates(int $calendarId, array $filters): int
+    {
+        $query = DB::table('calendarobjects')->select('id')->where('calendarid', $calendarId);
+        $component = $filters['comp-filters'][0] ?? null;
+
+        if (is_array($component) && ! ($component['is-not-defined'] ?? false)) {
+            $query->where('componenttype', $component['name']);
+            $range = $component['name'] === 'VEVENT' ? ($component['time-range'] ?? null) : null;
+
+            if (is_array($range) && ($range['start'] ?? null) instanceof \DateTimeInterface) {
+                $query->where('lastoccurence', '>', $range['start']->getTimestamp());
+            }
+
+            if (is_array($range) && ($range['end'] ?? null) instanceof \DateTimeInterface) {
+                $query->where('firstoccurence', '<', $range['end']->getTimestamp());
+            }
+        }
+
+        return DB::query()->fromSub($query->limit(self::MAX_CANDIDATES + 1), 'candidates')->count();
     }
 
     /**

@@ -151,6 +151,7 @@ class Email extends SettingsPage implements HasTable
                             TextInput::make('smtp_host')
                                 ->label(__('SMTP server'))
                                 ->maxLength(255)
+                                ->live(onBlur: true)
                                 ->required($mailOn),
                             'smtp_host',
                         ),
@@ -161,6 +162,7 @@ class Email extends SettingsPage implements HasTable
                                 ->options(OutboundMail::encryptions())
                                 ->required()
                                 ->selectablePlaceholder(false)
+                                ->live()
                                 ->helperText(__('STARTTLS usually uses port 587, TLS port 465. None sends the password and the mail unencrypted.')),
                             'smtp_encryption',
                         ),
@@ -179,9 +181,15 @@ class Email extends SettingsPage implements HasTable
                                 ->revealable()
                                 ->maxLength(255)
                                 ->autocomplete('new-password')
-                                ->helperText(fn (): string => app(SettingsService::class)->isSaved('smtp_password')
-                                    ? __('A password is saved, encrypted. Leave this empty to keep it.')
-                                    : __('Stored encrypted. It is never shown again and is not in the settings file.')),
+                                ->live(onBlur: true)
+                                ->belowContent($this->helperWithWarning(
+                                    fn (): string => app(SettingsService::class)->isSaved('smtp_password')
+                                        ? __('A password is saved, encrypted. Leave this empty to keep it.')
+                                        : __('Stored encrypted. It is never shown again and is not in the settings file.'),
+                                    __('The SMTP password is sent unencrypted.'),
+                                    fn (Get $get): bool => OutboundMail::sendsPasswordInClear((string) $get('smtp_encryption'), (string) $get('smtp_host'))
+                                        && (filled($get('smtp_password')) || filled(app(SettingsService::class)->get('smtp_password'))),
+                                )),
                             'smtp_password',
                         ),
                         $this->lockable(
@@ -393,20 +401,10 @@ class Email extends SettingsPage implements HasTable
      */
     private function sendTemplateTest(array $record): void
     {
-        $user = Filament::auth()->user();
         $mail = app(OutboundMail::class);
+        $user = $this->testRecipient($mail);
 
-        if (! $user instanceof User) {
-            return;
-        }
-
-        if (! $mail->enabled()) {
-            Notification::make()
-                ->warning()
-                ->title(__('Outbound email is off'))
-                ->body(__('Turn it on, fill in the SMTP server and the From address, and save first.'))
-                ->send();
-
+        if ($user === null) {
             return;
         }
 
@@ -480,20 +478,10 @@ class Email extends SettingsPage implements HasTable
 
     private function sendTestMail(): void
     {
-        $user = Filament::auth()->user();
         $mail = app(OutboundMail::class);
+        $user = $this->testRecipient($mail);
 
-        if (! $user instanceof User) {
-            return;
-        }
-
-        if (! $mail->enabled()) {
-            Notification::make()
-                ->warning()
-                ->title(__('Outbound email is off'))
-                ->body(__('Turn it on, fill in the SMTP server and the From address, and save first.'))
-                ->send();
-
+        if ($user === null) {
             return;
         }
 
@@ -518,22 +506,28 @@ class Email extends SettingsPage implements HasTable
         Notification::make()->danger()->title($title)->body($body)->send();
     }
 
-    private function adminName(): ?string
+    /**
+     * The signed-in admin a test message goes to; null, after saying so, when
+     * outbound email is off.
+     */
+    private function testRecipient(OutboundMail $mail): ?User
     {
         $user = Filament::auth()->user();
 
-        return $user instanceof User ? $user->username : null;
-    }
+        if (! $user instanceof User) {
+            return null;
+        }
 
-    private function number(string $key, string $label): TextInput
-    {
-        $definition = SettingsService::DEFINITIONS[$key];
+        if (! $mail->enabled()) {
+            Notification::make()
+                ->warning()
+                ->title(__('Outbound email is off'))
+                ->body(__('Turn it on, fill in the SMTP server and the From address, and save first.'))
+                ->send();
 
-        return TextInput::make($key)
-            ->label($label)
-            ->integer()
-            ->required()
-            ->minValue($definition['min'] ?? null)
-            ->maxValue($definition['max'] ?? null);
+            return null;
+        }
+
+        return $user;
     }
 }

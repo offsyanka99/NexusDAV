@@ -135,7 +135,7 @@ class ItemIndexerTest extends TestCase
         $this->assertSame(ItemIndex::TASK, $row['kind']);
         $this->assertSame('abc', $row['etag']);
         $this->assertNull($row['title']);
-        $this->assertSame([['warning', 'An item could not be indexed', ['calendar' => $this->calendar(), 'error' => EofException::class]]], $lines);
+        $this->assertSame([['warning', 'An item could not be indexed', ['calendar' => $this->calendar(), 'exception' => EofException::class]]], $lines);
         $this->assertStringNotContainsString('Secret', (string) json_encode($lines));
         $this->assertStringNotContainsString('secret-name', (string) json_encode($lines));
     }

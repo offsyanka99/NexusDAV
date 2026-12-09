@@ -2,19 +2,17 @@
 
 namespace App\Filament\Portal;
 
-use App\Models\User;
 use App\Portal\Calendar\EditsSeries;
+use App\Portal\Calendar\ListsItems;
 use App\Portal\Calendar\RepeatForm;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\Portal\CalendarItemReader;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CollectionRef;
-use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\ItemEditor;
-use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use App\Services\Portal\PortalTasks;
 use App\Services\Portal\RecurringSeries;
@@ -23,7 +21,6 @@ use App\Services\Portal\SeriesEdit;
 use App\Services\Portal\StoredItem;
 use App\Services\Portal\TaskFields;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
@@ -60,6 +57,7 @@ class Tasks extends PortalPage implements HasTable
 {
     use EditsSeries;
     use InteractsWithTable;
+    use ListsItems;
 
     protected static ?string $slug = 'tasks';
 
@@ -400,13 +398,8 @@ class Tasks extends PortalPage implements HasTable
             (bool) ($filters['completed']['isActive'] ?? false),
             $search,
         );
-        $keyed = [];
 
-        foreach (array_slice($rows, (max(1, $page) - 1) * $perPage, $perPage) as $row) {
-            $keyed[(string) $row['id']] = $row;
-        }
-
-        return new LengthAwarePaginator($keyed, count($rows), $perPage, max(1, $page));
+        return $this->page($rows, $page, $perPage);
     }
 
     /**
@@ -430,31 +423,6 @@ class Tasks extends PortalPage implements HasTable
                 ->required(fn (Get $get): bool => ! $subtask($get))->selectablePlaceholder(false)->visible($withList)
                 ->disabled($subtask)->helperText(fn (Get $get): ?string => $subtask($get) ? __('A subtask moves with its parent task.') : null),
         ];
-    }
-
-    /**
-     * @param  list<CollectionRef>  $lists
-     * @return array<int, string>
-     */
-    private function listOptions(array $lists): array
-    {
-        $options = [];
-
-        foreach ($lists as $ref) {
-            $options[$ref->id] = $ref->name;
-        }
-
-        return $options;
-    }
-
-    /**
-     * The task of a table row, read again for the signed-in user.
-     *
-     * @param  array<string, mixed>  $record
-     */
-    private function item(array $record): StoredItem
-    {
-        return app(CalendarItemReader::class)->get($this->user(), (int) $record['calendar']->id, (string) $record['uri']);
     }
 
     /**
@@ -509,41 +477,11 @@ class Tasks extends PortalPage implements HasTable
         app(CalendarItemStore::class)->move($user, $item->collection->id, $target, $items);
     }
 
-    private function refusal(Throwable $exception): void
-    {
-        if (! $exception instanceof ChangedElsewhere) {
-            $this->notifyFailure($exception);
-
-            return;
-        }
-
-        PortalErrors::notification($exception)
-            ->actions([Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl())])
-            ->persistent()
-            ->send();
-    }
-
     /**
      * @return list<CollectionRef>
      */
     private function lists(): array
     {
         return app(PortalTasks::class)->lists($this->user());
-    }
-
-    /**
-     * @return list<CollectionRef>
-     */
-    private function writableLists(): array
-    {
-        return array_values(array_filter($this->lists(), static fn (CollectionRef $ref): bool => $ref->isWritable()));
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

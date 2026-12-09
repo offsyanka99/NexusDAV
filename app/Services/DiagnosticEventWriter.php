@@ -64,6 +64,32 @@ final class DiagnosticEventWriter
         );
     }
 
+    /**
+     * "Forgot password?" ($page AuthThrottle::SOURCE_PASSWORD_LINK) or the
+     * set-password page (SOURCE_PASSWORD_SET) refused a request over the
+     * limit, with the panel's source and the account's username, or the
+     * typed email when it has no account.
+     */
+    public function recordPasswordPageLimit(string $page, string $typed): void
+    {
+        $panel = Filament::getCurrentOrDefaultPanel();
+        $link = $page === AuthThrottle::SOURCE_PASSWORD_LINK;
+        $slug = $link ? $panel->getRequestPasswordResetRouteSlug() : $panel->getResetPasswordRouteSlug();
+        $typed = mb_strtolower(trim($typed));
+        $username = $typed === '' ? null : User::query()->where('email', $typed)->value('username');
+
+        $this->recordAuthFailure(
+            $panel->getId() === 'portal' ? DiagnosticEvent::SOURCE_PORTAL : DiagnosticEvent::SOURCE_ADMIN,
+            $this->throttle->clientIp(),
+            is_string($username) ? $username : $typed,
+            null,
+            request()->getMethod(),
+            '/'.trim(trim((string) $panel->getPath(), '/').$panel->getPasswordResetRoutePrefix().$slug, '/'),
+            429,
+            $link ? DiagnosticEvent::REASON_PASSWORD_LINK_LIMIT : DiagnosticEvent::REASON_PASSWORD_SET_LIMIT,
+        );
+    }
+
     public function recordAuthFailure(
         string $source,
         string $ip,
@@ -206,7 +232,7 @@ final class DiagnosticEventWriter
         $ip = $this->clip($ip, 45);
         $username = $this->clip($username, 255);
         $method = $this->clip(strtoupper($method), 16);
-        $path = $this->clip($path, 512);
+        $path = $this->clip(RequestLog::safePath($path), 512);
         $reason = $this->clip($reason, 64);
         $publicId = is_string($publicId) && $publicId !== '' ? $this->clip($publicId, 32) : null;
         $requestId = RequestLog::id();

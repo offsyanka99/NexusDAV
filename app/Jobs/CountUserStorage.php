@@ -33,7 +33,7 @@ class CountUserStorage implements ShouldQueue
             $user = User::query()->find($this->userId);
 
             if ($user instanceof User && FileUsage::userKey($user) === $this->userKey) {
-                $usage->scanUser($user);
+                $usage->scanUser($user, FileUsage::JOB_BUDGET_SECONDS);
             }
         } finally {
             $usage->forgetQueuedUser($this->userKey);

@@ -13,7 +13,6 @@ use DateTimeInterface;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
 use Sabre\VObject\Component;
 use Sabre\VObject\Component\VCalendar;
@@ -130,20 +129,18 @@ class Reminders
             return;
         }
 
-        $key = 'nexusdav-reminder-mail:'.$owner->getKey();
+        $key = (string) $owner->getKey();
 
-        if (RateLimiter::tooManyAttempts($key, self::PER_HOUR)) {
-            RateLimiter::hit($key, 3600);
+        if (! MailLimits::allow('reminder', $key, self::PER_HOUR)) {
             Log::notice('Mail not sent: hourly limit of reminders', [
                 'type' => self::TYPE,
                 'username' => $owner->username,
-                'over' => RateLimiter::attempts($key) - self::PER_HOUR,
+                'over' => MailLimits::over('reminder', $key, self::PER_HOUR),
             ]);
 
             return;
         }
 
-        RateLimiter::hit($key, 3600);
         $event = self::occurrence($calendar, $zone, $start);
         $locale = $owner->resolvedLocale();
         $summary = trim((string) ($event->SUMMARY ?? ''));
@@ -298,11 +295,7 @@ class Reminders
 
     private function owner(int $calendarId): ?User
     {
-        $principal = (string) DB::table('calendarinstances')->where('calendarid', $calendarId)->where('access', 1)->value('principaluri');
-
-        return str_starts_with($principal, 'principals/')
-            ? User::query()->where('username', substr($principal, strlen('principals/')))->first()
-            : null;
+        return User::forPrincipal((string) DB::table('calendarinstances')->where('calendarid', $calendarId)->where('access', 1)->value('principaluri'));
     }
 
     private static function uid(VCalendar $calendar): string

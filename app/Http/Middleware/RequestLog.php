@@ -16,7 +16,8 @@ use Throwable;
  * Gives every request an ID and writes one log line when it is answered:
  * method, path, status, user, client address and duration. The ID is added
  * to every other log line of the request, sent back as X-Request-Id, and kept
- * on Diagnostics rows. The query string, headers and body are never logged.
+ * on Diagnostics rows. The query string, headers, body and the names in the
+ * path (safePath()) are never logged.
  */
 final class RequestLog
 {
@@ -49,6 +50,31 @@ final class RequestLog
         return is_string($id) && $id !== '' ? $id : null;
     }
 
+    /**
+     * The path as logs and Diagnostics keep it (PR 125): a calendar link's
+     * token, and the names under a file home or inside a calendar or address
+     * book, which are file names or client-chosen titles, become (…).
+     */
+    public static function safePath(string $path): string
+    {
+        if (str_starts_with($path, '/ical/')) {
+            return '/ical/(…)';
+        }
+
+        $patterns = [
+            '#^(/dav/files/[^/]+/).+$#s',
+            '#^(/dav/(?:calendars|addressbooks)/[^/]+/[^/]+/).+$#s',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $path, $match) === 1) {
+                return $match[1].'(…)';
+            }
+        }
+
+        return $path;
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
         $started = hrtime(true);
@@ -69,12 +95,7 @@ final class RequestLog
 
     private function write(Request $request, int $status, int $started): void
     {
-        $path = substr($request->getPathInfo(), 0, 512);
-
-        // A calendar link's token is its password.
-        if (str_starts_with($path, '/ical/')) {
-            $path = '/ical/(…)';
-        }
+        $path = substr(self::safePath($request->getPathInfo()), 0, 512);
 
         if ($status < 400 && in_array($path, self::QUIET_PATHS, true)) {
             return;

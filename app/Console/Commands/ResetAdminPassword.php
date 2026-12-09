@@ -98,7 +98,7 @@ class ResetAdminPassword extends Command
         if (is_string($email) && trim($email) !== '') {
             $admin = User::query()
                 ->where('is_admin', true)
-                ->whereRaw('lower(email) = lower(?)', [trim($email)])
+                ->where('email', mb_strtolower(trim($email)))
                 ->first();
 
             if (! $admin instanceof User) {
