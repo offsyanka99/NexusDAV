@@ -19,7 +19,6 @@ use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CalendarReader;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\EventFields;
-use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\ItemEditor;
@@ -35,7 +34,6 @@ use App\Services\Portal\StoredItem;
 use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -890,14 +888,11 @@ class Calendar extends PortalPage
     }
 
     /**
-     * The saved message, with how many changed occurrences a new repeat
-     * rule removed.
+     * The saved message, followed by the unsent-invitations warning.
      */
     private function saved(string $title, int $dropped): void
     {
-        Notification::make()->success()->title($title)
-            ->body($dropped > 0 ? trans_choice(':count changed occurrence was removed.|:count changed occurrences were removed.', $dropped, ['count' => $dropped]) : null)
-            ->send();
+        $this->savedNotification($title, $dropped);
         $this->warnUnsentInvitations();
     }
 
@@ -909,26 +904,6 @@ class Calendar extends PortalPage
         if (app(Invitations::class)->takeUnsent() > 0) {
             Notification::make()->warning()->title(__('Invitations were not sent: outbound email is off.'))->send();
         }
-    }
-
-    /**
-     * A refusal as a notification; "changed on another device" gets a
-     * Reload button and stays until closed.
-     */
-    private function refusal(Throwable $exception): void
-    {
-        if (! $exception instanceof ChangedElsewhere) {
-            $this->notifyFailure($exception);
-
-            return;
-        }
-
-        PortalErrors::notification($exception)
-            ->actions([
-                Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl()),
-            ])
-            ->persistent()
-            ->send();
     }
 
     private function occurrences(CalendarGrid $grid): OccurrenceList
@@ -1104,13 +1079,5 @@ class Calendar extends PortalPage
             array_map(static fn (CollectionRef $ref): int => $ref->id, $this->calendars()),
             static fn (int $id): bool => ! in_array($id, $hidden, true),
         ));
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

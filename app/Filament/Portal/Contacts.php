@@ -14,16 +14,13 @@ use App\Services\Portal\ContactFields;
 use App\Services\Portal\ContactPhoto;
 use App\Services\Portal\ContactReader;
 use App\Services\Portal\ContactStore;
-use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\ItemEditor;
 use App\Services\Portal\PortalAddressBooks;
-use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use App\Services\Portal\StoredItem;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
@@ -681,20 +678,6 @@ class Contacts extends PortalPage implements HasTable
         return app(ContactReader::class)->get($this->user(), (int) $record['book']->id, (string) $record['uri']);
     }
 
-    private function refusal(Throwable $exception): void
-    {
-        if (! $exception instanceof ChangedElsewhere) {
-            $this->notifyFailure($exception);
-
-            return;
-        }
-
-        PortalErrors::notification($exception)
-            ->actions([Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl())])
-            ->persistent()
-            ->send();
-    }
-
     /**
      * @return array<int, string>
      */
@@ -760,13 +743,5 @@ class Contacts extends PortalPage implements HasTable
         $hidden = app(PortalState::class)->get($this->user(), self::STATE_HIDDEN, []);
 
         return is_array($hidden) ? array_values(array_map('intval', array_filter($hidden, 'is_numeric'))) : [];
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

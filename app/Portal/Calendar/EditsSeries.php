@@ -7,7 +7,6 @@ use App\Services\Portal\RecurringSeries;
 use App\Services\Portal\StoredItem;
 use DateTimeZone;
 use Filament\Forms\Components\Select;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Throwable;
@@ -109,16 +108,5 @@ trait EditsSeries
                     $set($name, $value);
                 }
             });
-    }
-
-    /**
-     * The saved message, with how many changed occurrences a new repeat
-     * rule removed.
-     */
-    protected function savedNotification(string $title, int $dropped): void
-    {
-        Notification::make()->success()->title($title)
-            ->body($dropped > 0 ? trans_choice(':count changed occurrence was removed.|:count changed occurrences were removed.', $dropped, ['count' => $dropped]) : null)
-            ->send();
     }
 }

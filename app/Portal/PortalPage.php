@@ -2,9 +2,12 @@
 
 namespace App\Portal;
 
+use App\Models\User;
+use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\PortalErrors;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -135,6 +138,43 @@ abstract class PortalPage extends Page
     protected function notifyFailure(Throwable $exception): void
     {
         PortalErrors::send($exception);
+    }
+
+    /**
+     * A refusal as a notification; "changed on another device" gets a
+     * Reload button and stays until closed.
+     */
+    protected function refusal(Throwable $exception): void
+    {
+        if (! $exception instanceof ChangedElsewhere) {
+            $this->notifyFailure($exception);
+
+            return;
+        }
+
+        PortalErrors::notification($exception)
+            ->actions([Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl())])
+            ->persistent()
+            ->send();
+    }
+
+    /**
+     * The saved message, with how many changed occurrences a new repeat
+     * rule removed.
+     */
+    protected function savedNotification(string $title, int $dropped): void
+    {
+        Notification::make()->success()->title($title)
+            ->body($dropped > 0 ? trans_choice(':count changed occurrence was removed.|:count changed occurrences were removed.', $dropped, ['count' => $dropped]) : null)
+            ->send();
+    }
+
+    protected function user(): User
+    {
+        $user = Filament::auth()->user();
+        abort_unless($user instanceof User, 403);
+
+        return $user;
     }
 
     /**

@@ -22,7 +22,6 @@ use App\Services\SettingsService;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -1252,13 +1251,5 @@ class Files extends PortalPage implements HasTable
         $slash = strrpos($path, '/');
 
         return $slash === false ? '' : substr($path, 0, $slash);
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

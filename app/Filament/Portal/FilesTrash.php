@@ -11,7 +11,6 @@ use App\Services\Portal\FileStore;
 use App\Services\Portal\PortalLog;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -179,13 +178,5 @@ class FilesTrash extends PortalPage implements HasTable
         }
 
         return $rows;
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }
