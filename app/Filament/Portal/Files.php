@@ -3,24 +3,23 @@
 namespace App\Filament\Portal;
 
 use App\Models\User;
+use App\Portal\Files\ChecksFiles;
 use App\Portal\Files\FileDisplay;
+use App\Portal\Files\PlacesFiles;
+use App\Portal\Files\PreviewsFiles;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\FilesVolume;
 use App\Services\FileUsage;
 use App\Services\Portal\ChunkedUploads;
-use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\FileEntry;
-use App\Services\Portal\FilePreview;
 use App\Services\Portal\FileStore;
-use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -34,7 +33,6 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Number;
 use Livewire\Attributes\Url;
@@ -51,13 +49,17 @@ use Throwable;
  * FileDownloadController. Move and copy (PR 81) use the same store as a
  * WebDAV client: Move to…, Copy to…, and a drag onto the folder tree.
  * Several checked entries (PR 102) are moved, copied or deleted one by one,
- * each with the same rules; a refused one stays checked. View (PR 104 and
- * 105) shows an image, a PDF, a video or a text file in a dialog and never
- * writes it.
+ * each with the same rules; a refused one stays checked (ChecksFiles). View
+ * (PR 104 and 105) shows an image, a PDF, a video or a text file in a
+ * dialog and never writes it (PreviewsFiles). Move to… and Copy to… are in
+ * PlacesFiles.
  */
 class Files extends PortalPage implements HasTable
 {
+    use ChecksFiles;
     use InteractsWithTable;
+    use PlacesFiles;
+    use PreviewsFiles;
 
     /**
      * Entries the delete confirmation counts before it says "more than".
@@ -91,23 +93,9 @@ class Files extends PortalPage implements HasTable
     public bool $unavailable = false;
 
     /**
-     * The checked entries' paths (PR 102), from the browser.
-     *
-     * @var array<mixed>
-     */
-    public array $checked = [];
-
-    /**
      * @var array{text: string, entries: list<FileEntry>, complete: bool}|null
      */
     private ?array $found = null;
-
-    /**
-     * The selected file's preview for this request, by its path.
-     *
-     * @var array{path: string, preview: array{entry: FileEntry, kind: string, type: string, tooLarge: bool}|null}|null
-     */
-    private ?array $previewed = null;
 
     public function getTitle(): string
     {
@@ -173,30 +161,6 @@ class Files extends PortalPage implements HasTable
         } elseif (($this->preview()['tooLarge'] ?? true) === false) {
             $this->mountAction('preview');
         }
-    }
-
-    /**
-     * One checked entry shows its details; none closes them.
-     */
-    public function updatedChecked(): void
-    {
-        $paths = array_values(array_unique(array_filter($this->checked, static fn (mixed $path): bool => is_string($path) && $path !== '')));
-        $this->checked = $paths;
-
-        if (count($paths) <= 1) {
-            $this->selected = $paths[0] ?? null;
-        }
-    }
-
-    /**
-     * Checks every entry of the open folder, or none when all are checked.
-     */
-    public function toggleAllChecked(): void
-    {
-        $paths = $this->folderPaths();
-        $all = $paths !== [] && array_diff($paths, $this->checkedPaths()) === [];
-        $this->checked = $all ? [] : $paths;
-        $this->selected = ! $all && count($paths) === 1 ? $paths[0] : null;
     }
 
     public function table(Table $table): Table
@@ -314,30 +278,6 @@ class Files extends PortalPage implements HasTable
             });
     }
 
-    public function previewAction(): Action
-    {
-        return Action::make('preview')
-            ->label(__('View'))
-            ->icon('heroicon-o-eye')
-            ->color(fn (): string => ($this->preview()['tooLarge'] ?? false) ? 'gray' : 'primary')
-            ->size('sm')
-            ->extraAttributes(['class' => 'flex-1'])
-            ->visible(fn (): bool => $this->preview() !== null)
-            ->disabled(fn (): bool => $this->preview()['tooLarge'] ?? false)
-            ->tooltip(fn (): ?string => ($this->preview()['tooLarge'] ?? false) ? __('This file is too large to show here.') : null)
-            ->modalHeading(fn (): string => $this->preview()['entry']->name ?? '')
-            ->modalWidth(Width::SevenExtraLarge)
-            ->modalContent(fn (): View => $this->previewContent())
-            ->modalSubmitAction(false)
-            ->modalCancelActionLabel(__('Close'))
-            ->extraModalFooterActions(fn (): array => $this->preview() === null ? [] : [
-                Action::make('previewDownload')
-                    ->label(__('Download'))
-                    ->icon('heroicon-m-arrow-down-tray')
-                    ->url(route('filament.portal.files.download', ['path' => $this->preview()['entry']->path])),
-            ]);
-    }
-
     /**
      * Move to…, Copy to…, Rename and Delete of the selected entry, under ⋯.
      */
@@ -416,40 +356,6 @@ class Files extends PortalPage implements HasTable
             });
     }
 
-    public function moveToAction(): Action
-    {
-        return $this->placeAction('moveTo', false);
-    }
-
-    public function copyToAction(): Action
-    {
-        return $this->placeAction('copyTo', true);
-    }
-
-    public function moveCheckedAction(): Action
-    {
-        return $this->placeCheckedAction('moveChecked', false);
-    }
-
-    public function copyCheckedAction(): Action
-    {
-        return $this->placeCheckedAction('copyChecked', true);
-    }
-
-    public function deleteCheckedAction(): Action
-    {
-        return Action::make('deleteChecked')
-            ->label(__('Delete'))
-            ->icon('heroicon-o-trash')
-            ->color('danger')
-            ->size('sm')
-            ->requiresConfirmation()
-            ->modalHeading(fn (): string => trans_choice('Delete :count item?|Delete :count items?', count($this->checkedPaths()), ['count' => count($this->checkedPaths())]))
-            ->modalDescription(fn (): string => $this->checkedDeletionText())
-            ->modalSubmitActionLabel(__('Delete'))
-            ->action(fn () => $this->applyToChecked('delete'));
-    }
-
     /**
      * A drag onto the folder tree moves the entry, or every checked entry
      * when the dragged one is checked. The path is looked up again for the
@@ -494,69 +400,6 @@ class Files extends PortalPage implements HasTable
         } catch (NotFound) {
             return null;
         }
-    }
-
-    /**
-     * The selected file's kind for View, read again; null for a folder, a
-     * gone file or a file View does not show.
-     *
-     * @return array{entry: FileEntry, kind: string, type: string, tooLarge: bool}|null
-     */
-    private function preview(): ?array
-    {
-        if ($this->previewed !== null && $this->previewed['path'] === $this->selected) {
-            return $this->previewed['preview'];
-        }
-
-        $entry = $this->selectedEntry();
-        $preview = $entry === null ? null : app(FilePreview::class)->of($this->user(), $entry);
-        $this->previewed = [
-            'path' => (string) $this->selected,
-            'preview' => $entry === null || $preview === null ? null : $preview + ['entry' => $entry, 'tooLarge' => FilePreview::tooLarge($preview, (int) $entry->size)],
-        ];
-
-        return $this->previewed['preview'];
-    }
-
-    private function previewContent(): View
-    {
-        $preview = $this->preview();
-        $text = null;
-
-        if ($preview !== null && $preview['kind'] === FilePreview::TEXT && ! $preview['tooLarge']) {
-            try {
-                $text = app(FilePreview::class)->text($this->user(), $preview['entry']);
-            } catch (NotFound) {
-                $preview = null;
-            }
-        }
-
-        return view('filament.portal.files.preview', [
-            'preview' => $preview === null || $preview['tooLarge'] ? null : $preview,
-            'url' => $preview === null ? null : route('filament.portal.files.preview', ['path' => $preview['entry']->path]),
-            'text' => $text,
-            'pdfModule' => $preview !== null && $preview['kind'] === FilePreview::PDF ? Vite::asset('resources/js/portal/pdf.js') : null,
-        ]);
-    }
-
-    /**
-     * The checked entries that still exist; empty while searching.
-     *
-     * @return list<FileEntry>
-     */
-    public function checkedEntries(): array
-    {
-        $entries = [];
-
-        foreach ($this->checkedPaths() as $path) {
-            try {
-                $entries[] = app(FileStore::class)->entryAt($this->user(), $path);
-            } catch (NotFound) {
-                continue;
-            }
-        }
-
-        return $entries;
     }
 
     /**
@@ -742,118 +585,6 @@ class Files extends PortalPage implements HasTable
         return $nodes;
     }
 
-    private function placeAction(string $name, bool $copy): Action
-    {
-        return Action::make($name)
-            ->label($copy ? __('Copy to…') : __('Move to…'))
-            ->icon($copy ? 'heroicon-o-document-duplicate' : 'heroicon-o-arrow-right')
-            ->color('gray')
-            ->size('sm')
-            ->modalHeading(fn (): string => $copy
-                ? __('Copy ":name" to…', ['name' => $this->selectedEntry()->name ?? ''])
-                : __('Move ":name" to…', ['name' => $this->selectedEntry()->name ?? '']))
-            ->modalSubmitActionLabel($copy ? __('Copy') : __('Move'))
-            ->schema([
-                Select::make('folder')
-                    ->label(__('Folder'))
-                    ->options(fn (): array => $this->destinationOptions(array_filter([$this->selectedEntry()])))
-                    ->required()
-                    ->selectablePlaceholder(false)
-                    ->searchable(),
-            ])
-            ->action(function (array $data) use ($name): void {
-                $folder = (string) ($data['folder'] ?? '');
-                $this->place((string) $this->selected, $folder === '/' ? '' : $folder, $name === 'copyTo');
-            });
-    }
-
-    /**
-     * Moves or copies the entry into a folder. The current folder follows a
-     * move of the folder being viewed. A dialog stops on a refusal; a drag
-     * shows it and stays on the page.
-     */
-    private function place(string $path, string $folder, bool $copy, bool $haltOnFailure = true): void
-    {
-        $user = $this->user();
-
-        try {
-            $entry = $copy
-                ? app(FileStore::class)->copy($user, $path, $folder)
-                : app(FileStore::class)->move($user, $path, $folder);
-        } catch (Throwable $exception) {
-            $this->notifyFailure($exception);
-
-            if ($haltOnFailure) {
-                throw new Halt;
-            }
-
-            return;
-        }
-
-        if (! $copy && ($this->folder === $path || str_starts_with($this->folder, $path.'/'))) {
-            $this->folder = $entry->path.substr($this->folder, strlen($path));
-        }
-
-        $this->selected = $entry->path;
-        PortalLog::info($copy ? 'Portal file copied' : 'Portal file moved', ['username' => $user->username]);
-        Notification::make()->success()->title($copy ? __('Copied') : __('Moved'))->send();
-    }
-
-    /**
-     * Folders the selected entry can move or copy into. The folder it is
-     * already in is left out (a move would change nothing, and a copy would
-     * take its own name). A folder is not offered itself or inside itself.
-     * The home is "/" in the form, because an empty option is not a choice.
-     *
-     * @param  list<FileEntry>  $entries
-     * @return array<string, string>
-     */
-    private function destinationOptions(array $entries): array
-    {
-        if ($entries === []) {
-            return [];
-        }
-
-        $parents = array_map(static fn (FileEntry $entry): string => self::parent($entry->path), $entries);
-        $inside = array_map(static fn (FileEntry $entry): string => $entry->path, array_filter($entries, static fn (FileEntry $entry): bool => $entry->folder));
-        $options = [];
-        $this->addDestinations('', $parents, $inside, $options);
-
-        return $options;
-    }
-
-    /**
-     * @param  list<string>  $parents
-     * @param  list<string>  $inside
-     * @param  array<string, string>  $options
-     */
-    private function addDestinations(string $path, array $parents, array $inside, array &$options): void
-    {
-        foreach ($inside as $folder) {
-            if ($path === $folder || str_starts_with($path, $folder.'/')) {
-                return;
-            }
-        }
-
-        if (! in_array($path, $parents, true)) {
-            $home = (string) __('Files');
-            $options[$path === '' ? '/' : $path] = $path === '' ? $home : $home.' / '.str_replace('/', ' / ', $path);
-        }
-
-        try {
-            $folders = array_filter(
-                app(FileStore::class)->list($this->user(), $path),
-                static fn (FileEntry $entry): bool => $entry->folder,
-            );
-        } catch (PortalException) {
-            return;
-        }
-
-        foreach ($folders as $folder) {
-            $this->addDestinations($folder->path, $parents, $inside, $options);
-        }
-    }
-
     private function deletionText(): string
     {
         $entry = $this->selectedEntry();
@@ -912,187 +643,6 @@ class Files extends PortalPage implements HasTable
         }
 
         return [$files, $folders, false];
-    }
-
-    /**
-     * The delete confirmation for the checked entries: what is checked, and
-     * what the checked folders hold, as deleteAction counts it.
-     */
-    private function checkedDeletionText(): string
-    {
-        $entries = $this->checkedEntries();
-        $folders = array_values(array_map(static fn (FileEntry $entry): string => $entry->path, array_filter($entries, static fn (FileEntry $entry): bool => $entry->folder)));
-        $text = __('These are deleted on every device: :items.', ['items' => FileDisplay::itemsText(count($entries) - count($folders), count($folders))]);
-
-        if ($folders === []) {
-            return $text;
-        }
-
-        [$insideFiles, $insideFolders, $more] = $this->countInside($folders);
-
-        if ($more) {
-            return $text.' '.__('Inside the folders: more than :count items.', ['count' => Number::format(self::COUNT_LIMIT)]);
-        }
-
-        return $insideFiles + $insideFolders === 0
-            ? $text
-            : $text.' '.__('Inside the folders: :items.', ['items' => FileDisplay::itemsText($insideFiles, $insideFolders)]);
-    }
-
-    private function placeCheckedAction(string $name, bool $copy): Action
-    {
-        return Action::make($name)
-            ->label($copy ? __('Copy to…') : __('Move to…'))
-            ->icon($copy ? 'heroicon-o-document-duplicate' : 'heroicon-o-arrow-right')
-            ->color('gray')
-            ->size('sm')
-            ->modalHeading(fn (): string => $copy
-                ? trans_choice('Copy :count item to…|Copy :count items to…', count($this->checkedPaths()), ['count' => count($this->checkedPaths())])
-                : trans_choice('Move :count item to…|Move :count items to…', count($this->checkedPaths()), ['count' => count($this->checkedPaths())]))
-            ->modalSubmitActionLabel($copy ? __('Copy') : __('Move'))
-            ->schema([
-                Select::make('folder')
-                    ->label(__('Folder'))
-                    ->options(fn (): array => $this->destinationOptions($this->checkedEntries()))
-                    ->required()
-                    ->selectablePlaceholder(false)
-                    ->searchable(),
-            ])
-            ->action(function (array $data) use ($copy): void {
-                $folder = (string) ($data['folder'] ?? '');
-                $this->applyToChecked($copy ? 'copy' : 'move', $folder === '/' ? '' : $folder);
-            });
-    }
-
-    /**
-     * Moves, copies or deletes each checked entry through FileStore, with no
-     * transaction across them: what is done stays done. A checked folder
-     * takes what is checked inside it along. The refused entries stay
-     * checked, and the notification names each with its reason.
-     *
-     * @param  'move'|'copy'|'delete'  $operation
-     */
-    private function applyToChecked(string $operation, string $folder = ''): void
-    {
-        $user = $this->user();
-        $store = app(FileStore::class);
-        $done = 0;
-        $refused = [];
-
-        foreach (self::outermost($this->checkedPaths()) as $path) {
-            if ($operation === 'move' && self::parent($path) === $folder) {
-                continue;
-            }
-
-            try {
-                if ($operation === 'move') {
-                    $entry = $store->move($user, $path, $folder);
-
-                    if ($this->folder === $path || str_starts_with($this->folder, $path.'/')) {
-                        $this->folder = $entry->path.substr($this->folder, strlen($path));
-                    }
-                } elseif ($operation === 'copy') {
-                    $store->copy($user, $path, $folder);
-                } else {
-                    $store->delete($user, $path);
-                }
-
-                $done++;
-            } catch (Throwable $exception) {
-                if (! PortalErrors::handles($exception)) {
-                    throw $exception;
-                }
-
-                $notification = PortalErrors::notification($exception);
-                $reason = $exception instanceof InvalidItem ? (string) $notification->getBody() : (string) $notification->getTitle();
-                $refused[] = ['path' => $path, 'reason' => $reason];
-            }
-        }
-
-        // Every entry was already in the folder: nothing to report.
-        if ($done === 0 && $refused === []) {
-            return;
-        }
-
-        $this->checked = array_column($refused, 'path');
-        $this->selected = count($refused) === 1 ? $refused[0]['path'] : null;
-
-        if ($done > 0) {
-            PortalLog::info(match ($operation) {
-                'move' => 'Portal files moved',
-                'copy' => 'Portal files copied',
-                default => 'Portal files deleted',
-            }, ['username' => $user->username, 'count' => $done]);
-        }
-
-        $lines = array_map(static fn (array $item): string => e(basename($item['path'])).': '.e($item['reason']), array_slice($refused, 0, self::REFUSALS_SHOWN));
-
-        if (count($refused) > self::REFUSALS_SHOWN) {
-            $lines[] = e(__('And :count more.', ['count' => Number::format(count($refused) - self::REFUSALS_SHOWN)]));
-        }
-
-        $replace = ['count' => Number::format($done)];
-
-        Notification::make()
-            ->title(match ($operation) {
-                'move' => trans_choice(':count item moved|:count items moved', $done, $replace),
-                'copy' => trans_choice(':count item copied|:count items copied', $done, $replace),
-                default => trans_choice(':count item deleted|:count items deleted', $done, $replace),
-            })
-            ->body($lines === [] ? null : implode('<br>', $lines))
-            ->status($refused === [] ? 'success' : ($done > 0 ? 'warning' : 'danger'))
-            ->send();
-    }
-
-    /**
-     * The checked paths; none while searching, where no row can be checked.
-     *
-     * @return list<string>
-     */
-    private function checkedPaths(): array
-    {
-        if ($this->getTableSearch() !== null) {
-            return [];
-        }
-
-        return array_values(array_unique(array_filter($this->checked, static fn (mixed $path): bool => is_string($path) && $path !== '')));
-    }
-
-    /**
-     * The paths of the open folder's entries.
-     *
-     * @return list<string>
-     */
-    private function folderPaths(): array
-    {
-        try {
-            return array_map(static fn (FileEntry $entry): string => $entry->path, app(FileStore::class)->list($this->user(), $this->folder));
-        } catch (PortalException) {
-            return [];
-        }
-    }
-
-    /**
-     * The paths without any that lies inside another of them, so a folder
-     * and an entry in it are one action, on the folder.
-     *
-     * @param  list<string>  $paths
-     * @return list<string>
-     */
-    private static function outermost(array $paths): array
-    {
-        sort($paths, SORT_STRING);
-        $kept = [];
-
-        foreach ($paths as $path) {
-            if (array_any($kept, static fn (string $outer): bool => $path === $outer || str_starts_with($path, $outer.'/'))) {
-                continue;
-            }
-
-            $kept[] = $path;
-        }
-
-        return $kept;
     }
 
     private static function parent(string $path): string
