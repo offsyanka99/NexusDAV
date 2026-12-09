@@ -13,6 +13,7 @@ use App\Services\Portal\PortalLog;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
@@ -54,22 +55,27 @@ final class ImportJobs
     {
         $this->abandonStale();
 
-        if ($this->active($user) !== null) {
-            throw new InvalidItem('An import is already running.');
-        }
+        // The user row lock keeps two requests from both passing the check.
+        $run = DB::transaction(function () use ($user, $ref, $bytes, $replace): PortalImport {
+            User::query()->whereKey($user->getKey())->lockForUpdate()->first();
 
-        $run = PortalImport::query()->create([
-            'user_id' => $user->getKey(),
-            'type' => $ref->type,
-            'collection_id' => $ref->id,
-            'collection_name' => mb_substr($ref->name, 0, 255),
-            'replace' => $replace,
-            'status' => PortalImport::QUEUED,
-            'cancel' => false,
-            'bytes' => $bytes,
-            'processed' => 0,
-            'queued_at' => CarbonImmutable::now(),
-        ]);
+            if ($this->active($user) !== null) {
+                throw new InvalidItem('An import is already running.');
+            }
+
+            return PortalImport::query()->create([
+                'user_id' => $user->getKey(),
+                'type' => $ref->type,
+                'collection_id' => $ref->id,
+                'collection_name' => mb_substr($ref->name, 0, 255),
+                'replace' => $replace,
+                'status' => PortalImport::QUEUED,
+                'cancel' => false,
+                'bytes' => $bytes,
+                'processed' => 0,
+                'queued_at' => CarbonImmutable::now(),
+            ]);
+        });
 
         try {
             $this->store($run, $user, $source, $bytes);
@@ -169,7 +175,7 @@ final class ImportJobs
         } catch (PortalException $exception) {
             $this->finish($run, PortalImport::FAILED, $exception->getMessage());
         } catch (Throwable $exception) {
-            Log::warning('Portal import failed.', ['type' => $exception::class]);
+            Log::warning('Portal import failed.', ['exception' => $exception::class]);
             $this->finish($run, PortalImport::FAILED, class_basename($exception));
         } finally {
             fclose($stream);
@@ -385,7 +391,7 @@ final class ImportJobs
     {
         $username = (string) $user->username;
 
-        if (preg_match('/^[a-z0-9][a-z0-9_-]*$/', $username) !== 1 || $id < 1) {
+        if (preg_match(User::USERNAME_PATTERN, $username) !== 1 || $id < 1) {
             throw new RuntimeException('Not a valid import directory.');
         }
 

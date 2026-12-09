@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Support\Principals;
 use Sabre\DAV\Exception\Forbidden;
 
 /**
@@ -12,13 +13,14 @@ final class FileHome extends FileDirectory
 {
     /**
      * @param  array<string, mixed>  $principal
+     * @param  (\Closure(): bool)|null  $createOnly
      */
-    public function __construct(FileStorage $storage, array $principal)
+    public function __construct(FileStorage $storage, array $principal, ?\Closure $createOnly = null)
     {
         $uri = (string) ($principal['uri'] ?? '');
-        $username = substr($uri, strlen('principals/'));
+        $username = Principals::username($uri) ?? '';
 
-        parent::__construct($storage->ensureHome($username), $uri, $storage);
+        parent::__construct($storage->ensureHome($username), $uri, $storage, $createOnly);
     }
 
     public function delete()

@@ -16,7 +16,7 @@ Thank you for your interest in NexusDAV! Contributions of all kinds are welcome:
 
 ## Development setup
 
-You need the components listed under [Requirements](docs/guide.md#requirements): PHP 8.3+ (8.4 recommended) with the required extensions, Composer 2, Node.js (current LTS) and either SQLite or PostgreSQL.
+You need the components listed under [Requirements](docs/guide.md#requirements): PHP 8.4+ with the required extensions, Composer 2, Node.js (current LTS) and either SQLite or PostgreSQL.
 
 ```bash
 git clone https://github.com/offsyanka99/NexusDAV.git
@@ -28,6 +28,8 @@ php artisan key:generate
 php artisan migrate
 npm run dev
 ```
+
+`.env.example` has production defaults. For development, set `APP_ENV=local` and `APP_DEBUG=true` in `.env` before `php artisan migrate` (in production, `migrate` asks for confirmation).
 
 The user portal has its own Filament theme (`resources/css/filament/portal/theme.css`), which imports Filament's CSS from `vendor`, so run `composer install` before building it. `npm run dev` serves it while you work; `npm ci && npm run build` writes `public/build`, as CI and the image do. The admin panel uses Filament's prebuilt styles and needs no build. The tests do not need built assets (`TestCase` turns Vite off).
 

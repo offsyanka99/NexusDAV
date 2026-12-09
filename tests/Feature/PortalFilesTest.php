@@ -300,7 +300,7 @@ class PortalFilesTest extends TestCase
         $this->putFile('Sub/b.bin', str_repeat('y', 500), true);
 
         Livewire::test(Files::class)->assertSee('1.5 KB in 2 files');
-        $this->assertSame(1500, app(FileUsage::class)->lastForUser($this->ada)['bytes'] ?? null);
+        $this->assertSame(1500, app(FileUsage::class)->currentForUser($this->ada)['bytes'] ?? null);
 
         $this->putFile('c.bin', str_repeat('z', 500));
         Livewire::test(Files::class)->assertSee('1.5 KB in 2 files')

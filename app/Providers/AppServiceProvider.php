@@ -76,6 +76,13 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Failed::class, function (Failed $event): void {
             app(DiagnosticEventWriter::class)->recordPanel($event);
             app(AuthThrottle::class)->hitAddress();
+
+            // A wrong password or code counts for the account; the right
+            // password on a panel the user may not open does not.
+            if (request()->attributes->get('nexusdav.panel_auth_failure') !== 'panel') {
+                $typed = $event->credentials['email'] ?? $event->credentials['username'] ?? '';
+                app(AuthThrottle::class)->hitAccount($event->user instanceof User ? $event->user->username : (is_string($typed) ? $typed : ''));
+            }
         });
 
         // Only the panels' sign-in pages sign in through the guard; DAV does not.

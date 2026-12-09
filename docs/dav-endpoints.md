@@ -21,7 +21,7 @@ Most clients only need the root URL. They discover principals and collections th
 | Purpose | Method | Path / Header | Notes |
 |---------|--------|---------------|-------|
 | Collection sync | REPORT | `sync-collection` | Uses sync-token; see [Sync tokens](#sync-tokens) |
-| Calendar query | REPORT | `calendar-query` | Filter events |
+| Calendar query | REPORT | `calendar-query` | Filter events. **507** with `DAV:number-of-matches-within-limits` when more than 10,000 objects of the calendar fit the query's component and time range before the full filter; ask for a shorter range or use `sync-collection`. An `expand` (also in `calendar-multiget`) longer than 10 years is **403** |
 | Address book query | REPORT | `addressbook-query` | Filter contacts |
 | Current user principal | PROPFIND | `current-user-principal` | Discovery |
 | Calendar home set | PROPFIND | `calendar-home-set` | Discovery |
@@ -88,7 +88,7 @@ A home's token is a snapshot of its children and their tokens (`home-1.` and bas
 
 ## Shared calendars
 
-An admin shares a calendar in the panel (see [sharing.md](design/sharing.md)). The sharee's client finds it in their own calendar home, under a name of its own, usually the owner's calendar name (`default-<owner>` when the sharee already has that name).
+An admin shares a calendar in the panel. The sharee's client finds it in their own calendar home, under a name of its own, usually the owner's calendar name (`default-<owner>` when the sharee already has that name).
 
 - **Read only:** the sharee reads events, tasks and notes. A `PUT`, `DELETE` or `MOVE` of an item is **403**. `current-user-privilege-set` holds `read` and `write-properties`, so DAVx5 and Thunderbird show the calendar as read-only.
 - **Read and write:** the sharee creates, changes and deletes items in the owner's calendar. The owner and every other sharee see the change.
@@ -166,10 +166,10 @@ Ordinary WebDAV at `/dav/files/<username>/` (0.4.0). It is off until an admin sw
 | Any request with an app password without files | **403** "This app password cannot access files.", for any user's home |
 | Any request into another user's home | **404**, as for a username that does not exist. A new name there fails like a name under a missing user (404 or 409). This is decided right after sign-in, before lock tokens are checked |
 | `GET`, `HEAD` | The file; `Range` is supported (206, or 416 when the range is past the end). `ETag` and `Last-Modified` come from the file |
-| `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full, when the write would go over the user's storage quota (set on the user form; a smaller replace is allowed), or when the write would leave less free space than **Keep this much free space** (Settings → Files, 1024 MB by default; checked before the body is written when `Content-Length` gives its size, and again once it is written). A failed upload leaves nothing and keeps the old file |
-| `MKCOL` | 201; 405 when the name exists; 409 when the parent is missing |
-| `PROPFIND` | Depth 0 and 1. Depth `infinity` is answered as depth 1. A folder reports `quota-used-bytes` and `quota-available-bytes`: for a user with a storage quota, the use of their files and what is left of the quota (never more than the volume's free space); otherwise those of the whole volume |
-| `COPY`, `MOVE` | Files and folder trees inside the home, with `Overwrite` (412 when it is `F` and the name exists) and `Depth`. A rename is a `MOVE`. A folder into itself is 409. Into another home is 409, into another root (`/dav/calendars/`, `/dav/addressbooks/`) is 403. A copy is not an upload and has no size limit, but a `COPY` over the user's storage quota is **507**. A move releases the source's locks and moves its properties |
+| `PUT` | 201 or 204; `If-Match` and `If-None-Match` are honoured (412). A new file takes its name in one step (PR 123): when another request creates that name while the body is written, a `PUT` with `If-None-Match: *` answers **412** and leaves the other file; a `PUT` without it replaces the other file, which goes to the Trash; a folder made there meanwhile is 403. The body is written to a temporary file and renamed into place. **413** when it is over Maximum upload size (checked from `Content-Length`, and by a byte count for a chunked upload); **400** when it ends before its `Content-Length`; **507** when the disk or a quota is full, when the write would go over the user's storage quota (set on the user form; a smaller replace is allowed; the user's Trash is in the quota, and its oldest entries are deleted for good first when that makes room), or when the write would leave less free space than **Keep this much free space** (Settings → Files, 1024 MB by default; checked before the body is written when `Content-Length` gives its size, and again once it is written); **507** with `Retry-After: 60` when the user has a quota, their files have never been counted and the count did not finish within 10 seconds (the worker goes on). A failed upload leaves nothing and keeps the old file |
+| `MKCOL` | 201; 405 when the name exists, also when another request takes it while the folder is made; 409 when the parent is missing |
+| `PROPFIND` | Depth 0 and 1. Depth `infinity` is answered as depth 1. A folder reports `quota-used-bytes` and `quota-available-bytes`: for a user with a storage quota, the use of their files and their Trash and what is left of the quota (never more than the volume's free space); otherwise those of the whole volume |
+| `COPY`, `MOVE` | Files and folder trees inside the home, with `Overwrite` (412 when it is `F` and the name exists, also when another request takes the name while the entry is moved or copied; a move never replaces it) and `Depth`. A rename is a `MOVE`. A folder into itself is 409. Into another home is 409, into another root (`/dav/calendars/`, `/dav/addressbooks/`) is 403. A copy is not an upload and has no size limit, but a `COPY` over the user's storage quota is **507**. A folder `COPY` that fails part way (a full quota, say) leaves no partial copy: the folder it made is deleted outright, not to the trash. A move releases the source's locks and moves its properties |
 | `LOCK`, `UNLOCK` | Shared and exclusive, depth 0 and `infinity`. A write without the lock token is **423**; a `LOCK` of a new name creates an empty file |
 | `PROPPATCH` | Dead properties, kept in `propertystorage`; they follow a copy or a move and go with a delete |
 | `DELETE` | A file, or a folder with everything in it. The file or folder is moved to the owner's trash (`.meta/<username>/trash/`, beside the homes, never listed or reachable over WebDAV), where the user portal restores it, and removed for good after **Keep deleted items for** days (default 30); the response, the sync of other clients and the push are as for a final delete, and its dead properties are kept with it. The destination of a `MOVE` or `COPY` with `Overwrite: T` goes to the trash the same way. A link on disk is removed, never followed. The home itself cannot be deleted (403) |
@@ -183,7 +183,7 @@ Ordinary WebDAV at `/dav/files/<username>/` (0.4.0). It is off until an admin sw
 
 ## WebDAV-Push
 
-The bitfire draft (`draft-bitfire-webdav-push-00`, commit `611abe2`), 0.5.0. It is off until an admin switches it on in **Settings → WebDAV-Push**; the queue worker sends the messages. Design: [webdav-push.md](design/webdav-push.md).
+The bitfire draft (`draft-bitfire-webdav-push-00`, commit `611abe2`), 0.5.0. It is off until an admin switches it on in **Settings → WebDAV-Push**; the queue worker sends the messages.
 
 **Discovery.** With push on, `OPTIONS` lists `webdav-push` in the `DAV` header, and a `PROPFIND` for these properties (namespace `https://bitfire.at/webdav-push`) answers on push-capable collections:
 

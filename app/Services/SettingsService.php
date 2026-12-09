@@ -58,6 +58,7 @@ final class SettingsService
         'week_start' => ['config' => 'nexusdav.week_start', 'env' => 'NEXUSDAV_WEEK_START', 'type' => 'int', 'min' => 0, 'max' => 6, 'default' => 1],
         'rate_limit_max_attempts' => ['config' => 'nexusdav.rate_limit.max_attempts', 'env' => 'NEXUSDAV_RATE_LIMIT_MAX_ATTEMPTS', 'type' => 'int', 'min' => 1, 'max' => 100, 'default' => 5],
         'rate_limit_per_address' => ['config' => 'nexusdav.rate_limit.max_attempts_per_address', 'env' => 'NEXUSDAV_RATE_LIMIT_PER_ADDRESS', 'type' => 'int', 'min' => 1, 'max' => 1000, 'default' => 20],
+        'rate_limit_per_account' => ['config' => 'nexusdav.rate_limit.max_attempts_per_account', 'env' => 'NEXUSDAV_RATE_LIMIT_PER_ACCOUNT', 'type' => 'int', 'min' => 5, 'max' => 1000, 'default' => 30],
         'rate_limit_decay_seconds' => ['config' => 'nexusdav.rate_limit.decay_seconds', 'env' => 'NEXUSDAV_RATE_LIMIT_DECAY_SECONDS', 'type' => 'int', 'min' => 10, 'max' => 3600, 'default' => 60],
         'session_lifetime' => ['config' => 'nexusdav.admin.session_lifetime', 'env' => 'SESSION_LIFETIME', 'type' => 'int', 'min' => 5, 'max' => 10080, 'default' => 120],
         'portal' => ['config' => 'nexusdav.portal.enabled', 'env' => 'NEXUSDAV_PORTAL', 'type' => 'bool', 'default' => true],

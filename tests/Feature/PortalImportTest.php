@@ -10,13 +10,17 @@ use App\Services\Dav\BinaryValue;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\SharingService;
 use App\Services\Portal\CollectionRef;
+use App\Services\Portal\ContactPhoto;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\ReadOnlyCollection;
 use App\Services\Portal\Import\CollectionImport;
+use App\Services\Portal\Import\ContentLines;
 use App\Services\Portal\Import\ImportResult;
 use App\Services\Portal\PortalCollections;
+use App\Services\RequestBody;
 use App\Services\SettingsService;
+use Closure;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -252,12 +256,80 @@ class PortalImportTest extends TestCase
         $this->assertSame(0, DB::table('calendarobjects')->where('calendarid', $this->calendarId($cleo))->count());
     }
 
+    public function test_one_huge_line_fails_with_bounded_memory(): void
+    {
+        $path = $this->tempFile(function ($out): void {
+            fwrite($out, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VEVENT\r\nUID:huge\r\nDESCRIPTION:");
+
+            for ($i = 0; $i < 20; $i++) {
+                fwrite($out, str_repeat('a', 1048576));
+            }
+
+            fwrite($out, "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        });
+        $stream = fopen($path, 'rb');
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+
+        try {
+            $this->assertFailsWith(ContentLines::LINE_TOO_LONG, fn () => app(CollectionImport::class)->calendar($this->ada, $this->calendarId($this->ada), $stream, false));
+        } finally {
+            fclose($stream);
+            @unlink($path);
+        }
+
+        $peak = memory_get_peak_usage() - $before;
+        $this->assertLessThan(40 * 1048576, $peak, 'Peak: '.round($peak / 1048576, 1).' MB.');
+        $this->assertSame(0, DB::table('calendarobjects')->count());
+    }
+
+    public function test_an_item_too_large_fails_the_import(): void
+    {
+        $line = 'DESCRIPTION:'.rtrim(chunk_split(str_repeat('b', 1048576), 73, "\r\n "), "\r\n ")."\r\n";
+        $file = $this->calendarFile("BEGIN:VEVENT\r\nUID:big\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261102T090000Z\r\n".str_repeat($line, 20)."END:VEVENT\r\n");
+
+        $this->assertFailsWith(ContentLines::ITEM_TOO_LARGE, fn () => $this->importCalendar($this->calendarId($this->ada), $file, false));
+
+        $cards = str_repeat($this->card('c', 'C'), 2)."BEGIN:VCARD\r\nVERSION:3.0\r\nUID:big\r\nFN:Big\r\n".str_repeat('NOTE:'.str_repeat('n', 1048576)."\r\n", 17)."END:VCARD\r\n";
+        $this->assertFailsWith(ContentLines::ITEM_TOO_LARGE, fn () => app(CollectionImport::class)->addressBook($this->ada, $this->addressBookId($this->ada), $this->stream($cards), false));
+    }
+
+    public function test_a_contact_with_a_large_photo_imports_on_one_line_and_folded(): void
+    {
+        $this->withoutBodyLimit();
+        $photo = base64_encode(random_bytes(ContactPhoto::MAX_BYTES));
+        $card = fn (string $uid, string $value): string => "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:$uid\r\nFN:Photo $uid\r\nN:;Photo;;;\r\nPHOTO;ENCODING=b;TYPE=JPEG:$value\r\nEND:VCARD\r\n";
+        $book = $this->addressBookId($this->ada);
+
+        $this->assertCounts([1, 0, 0, 0, 0], app(CollectionImport::class)->addressBook($this->ada, $book, $this->stream($card('flat', $photo)), false));
+        $this->assertCounts([1, 0, 0, 0, 0], app(CollectionImport::class)->addressBook($this->ada, $book, $this->stream($card('folded', rtrim(chunk_split($photo, 74, "\r\n "), "\r\n "))), false));
+    }
+
+    public function test_a_line_of_the_limit_imports_and_one_byte_more_fails(): void
+    {
+        $this->withoutBodyLimit();
+        $prefix = 'DESCRIPTION:';
+        $event = fn (string $uid, int $length): string => $this->calendarFile("BEGIN:VEVENT\r\nUID:$uid\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20261102T090000Z\r\n".$prefix.str_repeat('x', $length - strlen($prefix))."\r\nEND:VEVENT\r\n");
+
+        $this->assertCounts([1, 0, 0, 0, 0], $this->importCalendar($this->calendarId($this->ada), $event('limit', ContentLines::MAX_LINE_BYTES), false));
+        $this->assertFailsWith(ContentLines::LINE_TOO_LONG, fn () => $this->importCalendar($this->calendarId($this->ada), $event('over', ContentLines::MAX_LINE_BYTES + 1), false));
+        $this->assertFailsWith(ContentLines::LINE_TOO_LONG, fn () => $this->importCalendar($this->calendarId($this->ada), str_replace("\r\n", "\n", $event('over-lf', ContentLines::MAX_LINE_BYTES + 1)), false));
+
+        $bom = "\xEF\xBB\xBF".str_replace("\r\n", "\n", $this->calendarFile($this->event('lf', 'LF endings')));
+        $this->assertCounts([1, 0, 0, 0, 0], $this->importCalendar($this->calendarId($this->ada), $bom, false));
+    }
+
     /**
      * @param  array{0: int, 1: int, 2: int, 3: int, 4: int}  $expected  added, replaced, skipped, not held, refused
      */
     private function assertCounts(array $expected, ImportResult $result): void
     {
         $this->assertSame($expected, [$result->added, $result->replaced, $result->skipped, $result->notHeld, $result->refusedCount], json_encode($result->toArray()));
+    }
+
+    private function assertFailsWith(string $message, callable $call): void
+    {
+        $this->assertSame($message, $this->assertRefused(InvalidItem::class, $call)->getMessage());
     }
 
     private function importCalendar(int $calendarId, string $file, bool $replace): ImportResult
@@ -295,6 +367,30 @@ class PortalImportTest extends TestCase
     private function card(string $uid, string $name): string
     {
         return "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:$uid\r\nFN:$name\r\nN:;$name;;;\r\nEND:VCARD\r\n";
+    }
+
+    private function withoutBodyLimit(): void
+    {
+        $this->app->instance(RequestBody::class, new class extends RequestBody
+        {
+            public function maxBytes(): int
+            {
+                return 0;
+            }
+        });
+    }
+
+    /**
+     * @param  Closure(resource): void  $write
+     */
+    private function tempFile(Closure $write): string
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'nexusdav-import-test-');
+        $out = fopen($path, 'wb');
+        $write($out);
+        fclose($out);
+
+        return $path;
     }
 
     private function portalUser(string $username): User

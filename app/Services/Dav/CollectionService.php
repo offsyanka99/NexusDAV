@@ -61,6 +61,7 @@ final class CollectionService
         $instanceId = (int) $instance->getKey();
 
         DB::transaction(function () use ($calendarId, $instanceId, $displayName, $description, $color, $components): void {
+            DavWriteLock::lockCalendar($calendarId);
             $this->calendars()->updateCollection($calendarId, $instanceId, $displayName, $description, $color);
             $this->calendars()->setComponents($calendarId, $components);
         });
@@ -74,6 +75,7 @@ final class CollectionService
         $instanceId = (int) $instance->getKey();
 
         DB::transaction(function () use ($user, $uri, $calendarId, $instanceId): void {
+            DavWriteLock::lockCalendar($calendarId);
             $this->calendars()->deleteCalendar([$calendarId, $instanceId]);
             app(DavDataCleaner::class)->deletePath('calendars/'.$user->username.'/'.$uri);
         });
@@ -98,6 +100,7 @@ final class CollectionService
         $id = (int) $book->getKey();
 
         DB::transaction(function () use ($id, $displayName, $description): void {
+            DavWriteLock::lockAddressBook($id);
             $this->books()->updateCollection($id, $displayName, $description);
         });
     }
@@ -109,6 +112,7 @@ final class CollectionService
         $id = (int) $book->getKey();
 
         DB::transaction(function () use ($user, $uri, $id): void {
+            DavWriteLock::lockAddressBook($id);
             $this->books()->deleteAddressBook($id);
             app(DavDataCleaner::class)->deletePath('addressbooks/'.$user->username.'/'.$uri);
         });

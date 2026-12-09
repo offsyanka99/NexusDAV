@@ -3,7 +3,6 @@
 namespace App\Filament\Auth;
 
 use App\Models\DiagnosticEvent;
-use App\Models\User;
 use App\Services\AuthThrottle;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
@@ -52,14 +51,7 @@ class PortalLogin extends Login
      */
     protected function getRateLimitKey($method, $component = null)
     {
-        $login = self::normalize($this->data['email'] ?? null);
-
-        if (str_contains($login, '@')) {
-            $username = User::query()->where('email', $login)->value('username');
-            $login = is_string($username) ? $username : $login;
-        }
-
-        return app(AuthThrottle::class)->key($this->throttleSource(), $login);
+        return app(AuthThrottle::class)->key($this->throttleSource(), $this->typedUsername());
     }
 
     private static function normalize(mixed $login): string

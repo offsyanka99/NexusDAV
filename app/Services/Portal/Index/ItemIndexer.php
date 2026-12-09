@@ -69,7 +69,7 @@ final class ItemIndexer
 
                 return (int) $attempt['indexer_version'];
             } catch (Throwable $exception) {
-                Log::error('The item index could not be updated', [$type => $collection, 'error' => $exception::class]);
+                Log::error('The item index could not be updated', [$type => $collection, 'exception' => $exception::class]);
             }
         }
 
@@ -121,7 +121,7 @@ final class ItemIndexer
         } catch (Throwable $exception) {
             Log::warning('An item could not be indexed', [
                 $calendar ? 'calendar' : 'addressbook' => $collectionId,
-                'error' => $exception::class,
+                'exception' => $exception::class,
             ]);
 
             $fields = ['kind' => $calendar ? $this->guessKind($data) : ItemIndex::CONTACT];
@@ -275,7 +275,7 @@ final class ItemIndexer
                     continue;
                 }
 
-                Log::error('The item index could not be updated', [$type => $collectionId, 'error' => $exception::class]);
+                Log::error('The item index could not be updated', [$type => $collectionId, 'exception' => $exception::class]);
 
                 return;
             }

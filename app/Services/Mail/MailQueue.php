@@ -5,8 +5,10 @@ namespace App\Services\Mail;
 use App\Jobs\SendMail;
 use App\Models\DiagnosticEvent;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -145,7 +147,10 @@ class MailQueue
     }
 
     /**
-     * The mail a SendMail job payload carries; null for any other job.
+     * The mail a SendMail job payload carries; null for any other job. The
+     * command is encrypted since PR 116 and plain in jobs queued before. A
+     * command that no longer decrypts (APP_KEY changed) gives an empty
+     * message, so the row can still be deleted.
      */
     private static function message(string $payload): ?MailMessage
     {
@@ -155,8 +160,22 @@ class MailQueue
             return null;
         }
 
+        $command = $data['data']['command'];
+
         try {
-            $job = unserialize($data['data']['command'], ['allowed_classes' => [SendMail::class, MailMessage::class]]);
+            if (! str_starts_with($command, 'O:')) {
+                $command = Crypt::decrypt($command);
+            }
+        } catch (DecryptException) {
+            return new MailMessage('', '', '', '');
+        }
+
+        if (! is_string($command)) {
+            return null;
+        }
+
+        try {
+            $job = unserialize($command, ['allowed_classes' => [SendMail::class, MailMessage::class]]);
         } catch (Throwable) {
             return null;
         }

@@ -7,7 +7,6 @@ use App\Models\CalendarInstance;
 use App\Models\User;
 use App\Services\Dav\SharingService;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * The notice a user gets when a calendar or an address book is newly shared
@@ -32,29 +31,23 @@ class ShareMail
 
     public function shared(CalendarInstance|AddressBook $collection, User $sharee, int $access): bool
     {
-        $principal = (string) $collection->getAttribute('principaluri');
-        $owner = str_starts_with($principal, 'principals/')
-            ? User::query()->where('username', substr($principal, strlen('principals/')))->first()
-            : null;
+        $owner = User::forPrincipal((string) $collection->getAttribute('principaluri'));
 
         if (! $this->enabled() || ! $owner instanceof User || ! $sharee->is_active || $sharee->email === '') {
             return false;
         }
 
-        $key = 'nexusdav-share-mail:'.$owner->getKey();
+        $key = (string) $owner->getKey();
 
-        if (RateLimiter::tooManyAttempts($key, self::PER_HOUR)) {
-            RateLimiter::hit($key, 3600);
+        if (! MailLimits::allow('share', $key, self::PER_HOUR)) {
             Log::notice('Mail not sent: hourly limit of share notices', [
                 'type' => self::TYPE,
                 'username' => $owner->username,
-                'over' => RateLimiter::attempts($key) - self::PER_HOUR,
+                'over' => MailLimits::over('share', $key, self::PER_HOUR),
             ]);
 
             return false;
         }
-
-        RateLimiter::hit($key, 3600);
 
         $locale = $sharee->resolvedLocale();
         $name = trim((string) $collection->getAttribute('displayname'));

@@ -2,22 +2,15 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
-use App\Models\AppPassword;
+use App\Filament\Resources\Users\AppPasswordParts;
 use App\Models\User;
-use App\Services\AppPasswordService;
 use App\Support\PanelErrorTranslator;
-use DateTimeInterface;
 use Filament\Actions\Action;
-use Filament\Forms\Components\CheckboxList;
-use Filament\Forms\Components\DateTimePicker;
-use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\FontFamily;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -45,12 +38,7 @@ class AppPasswordsRelationManager extends RelationManager
                     ->description(__('Copy this password now. It is shown once and is not stored.'))
                     ->visible(fn (): bool => filled($this->plainTextToken))
                     ->schema([
-                        TextEntry::make('plain_text_token')
-                            ->label(__('Password'))
-                            ->state(fn (): ?string => $this->plainTextToken)
-                            ->copyable()
-                            ->wrap()
-                            ->fontFamily(FontFamily::Mono),
+                        AppPasswordParts::tokenEntry(fn (): ?string => $this->plainTextToken),
                     ]),
                 EmbeddedTable::make(),
             ]);
@@ -63,10 +51,7 @@ class AppPasswordsRelationManager extends RelationManager
                 TextColumn::make('name')->label(__('Name')),
                 TextColumn::make('public_id')
                     ->label(__('Public id')),
-                TextColumn::make('scopes')
-                    ->label(__('Scopes'))
-                    ->state(fn (AppPassword $record): array => array_map(AppPassword::labelFor(...), $record->grantedScopes()))
-                    ->badge(),
+                AppPasswordParts::scopesColumn(),
                 TextColumn::make('expires_at')
                     ->label(__('Expires'))
                     ->dateTime()
@@ -89,22 +74,7 @@ class AppPasswordsRelationManager extends RelationManager
                 Action::make('generate')
                     ->label(__('Generate app password'))
                     ->icon(Heroicon::OutlinedKey)
-                    ->schema([
-                        TextInput::make('name')
-                            ->label(__('Name'))
-                            ->required()
-                            ->maxLength(255)
-                            ->helperText(__('A label for this device, such as "Pixel 7".')),
-                        DateTimePicker::make('expires_at')
-                            ->label(__('Expires'))
-                            ->helperText(__('Optional.')),
-                        CheckboxList::make('scopes')
-                            ->label(__('Scopes'))
-                            ->options(AppPassword::choices())
-                            ->default(AppPassword::SCOPES)
-                            ->required()
-                            ->helperText(__('What a device with this password can open. It cannot be changed later.')),
-                    ])
+                    ->schema(AppPasswordParts::fields())
                     ->action(function (array $data): void {
                         $owner = $this->getOwnerRecord();
 
@@ -112,15 +82,8 @@ class AppPasswordsRelationManager extends RelationManager
                             throw new RuntimeException('App passwords belong to a user.');
                         }
 
-                        $expiresAt = $data['expires_at'] ?? null;
-
                         try {
-                            $issued = app(AppPasswordService::class)->issue(
-                                $owner,
-                                (string) $data['name'],
-                                is_string($expiresAt) || $expiresAt instanceof DateTimeInterface ? $expiresAt : null,
-                                (array) ($data['scopes'] ?? []),
-                            );
+                            $issued = AppPasswordParts::issue($owner, $data);
                         } catch (InvalidArgumentException $exception) {
                             Notification::make()
                                 ->danger()
@@ -142,21 +105,7 @@ class AppPasswordsRelationManager extends RelationManager
                     }),
             ])
             ->recordActions([
-                Action::make('revoke')
-                    ->label(__('Revoke'))
-                    ->icon(Heroicon::OutlinedNoSymbol)
-                    ->color('danger')
-                    ->requiresConfirmation()
-                    ->modalDescription(__('Revoking keeps this password but it can no longer be used.'))
-                    ->visible(fn (AppPassword $record): bool => $record->revoked_at === null)
-                    ->action(function (AppPassword $record): void {
-                        app(AppPasswordService::class)->revoke($record);
-
-                        Notification::make()
-                            ->success()
-                            ->title(__('App password revoked'))
-                            ->send();
-                    }),
+                AppPasswordParts::revokeAction(),
             ]);
     }
 }

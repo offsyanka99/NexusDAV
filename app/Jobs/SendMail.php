@@ -6,6 +6,7 @@ use App\Exceptions\MailNotSentException;
 use App\Services\Mail\MailMessage;
 use App\Services\Mail\OutboundMail;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -15,11 +16,12 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 /**
  * Sends one mail through OutboundMail, with the settings of the moment it
  * runs. A failure is tried again after 1, 5, 15 and 60 minutes, then the
- * job goes to failed_jobs. The log and the failed job carry the type, the
- * recipient's domain and the exception class, never the address, the text
- * or the server's answer.
+ * job goes to failed_jobs. The log carries the type, the recipient's domain
+ * and the exception class, never the address, the text or the server's
+ * answer. The queued job is encrypted with APP_KEY, because the message
+ * (address, subject, text, password link) is in it.
  */
-class SendMail implements ShouldQueue
+class SendMail implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 

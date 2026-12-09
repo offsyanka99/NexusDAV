@@ -173,6 +173,7 @@ return [
         'week_start' => 'первый день недели',
         'rate_limit_max_attempts' => 'число попыток входа',
         'rate_limit_per_address' => 'число попыток с адреса',
+        'rate_limit_per_account' => 'число попыток для учётной записи',
         'rate_limit_decay_seconds' => 'период блокировки',
         'session_lifetime' => 'время жизни сеанса',
         'diagnostics_retention_days' => 'срок хранения диагностики',

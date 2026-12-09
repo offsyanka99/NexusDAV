@@ -19,14 +19,15 @@ RUN apt-get update \
 COPY docker/uploads.ini ${PHP_INI_DIR}/conf.d/uploads.ini
 RUN cp "${PHP_INI_DIR}/php.ini-production" "${PHP_INI_DIR}/php.ini"
 COPY docker/php.ini ${PHP_INI_DIR}/conf.d/zz-nexusdav.ini
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 RUN groupadd --system --gid 568 nexusdav \
     && useradd --system --uid 568 --gid nexusdav --create-home --home-dir /home/nexusdav --shell /usr/sbin/nologin nexusdav
 
 COPY . /app
 
-RUN APP_KEY=base64:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE= \
+# Composer is mounted for the install only, so no layer of the image holds it.
+RUN --mount=type=bind,from=composer:2,source=/usr/bin/composer,target=/usr/bin/composer \
+    APP_KEY=base64:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE= \
     composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader \
     && chown -R nexusdav:nexusdav storage bootstrap/cache \
     && chmod +x docker/entrypoint.sh \

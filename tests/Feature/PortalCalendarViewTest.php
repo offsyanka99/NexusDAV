@@ -201,6 +201,31 @@ class PortalCalendarViewTest extends TestCase
         $this->assertCount(35, (new CalendarGrid(CalendarGrid::MONTH, CarbonImmutable::parse('2026-11-04', 'UTC')))->days());
     }
 
+    public function test_on_a_daylight_saving_day_events_sit_at_their_wall_clock_hours(): void
+    {
+        $calendar = app(PortalCollections::class)->find($this->ada, 'calendar', $this->calendarId($this->ada));
+        $at = fn (string $start, string $end): Occurrence => new Occurrence($calendar, 'e', 'e', 'e', CarbonImmutable::parse($start, 'UTC'), CarbonImmutable::parse($end, 'UTC'), false, false, null, false);
+        $place = function (string $date, Occurrence $occurrence): array {
+            $item = (new CalendarGrid(CalendarGrid::DAY, CarbonImmutable::parse($date, 'Europe/Berlin')))->columns([$occurrence])[0]['timed'][0];
+
+            return [$item['top'], $item['height']];
+        };
+
+        // 12:00–13:00 local on the day of 23 hours, the day of 25 hours, and a normal day.
+        $this->assertSame([50.0, 4.167], $place('2026-03-29', $at('2026-03-29 10:00', '2026-03-29 11:00')));
+        $this->assertSame([50.0, 4.167], $place('2026-10-25', $at('2026-10-25 11:00', '2026-10-25 12:00')));
+        $this->assertSame([50.0, 4.167], $place('2026-03-30', $at('2026-03-30 10:00', '2026-03-30 11:00')));
+
+        // 01:30 CET to 03:30 CEST, across the missing hour: 6.25 % to 14.583 %.
+        $this->assertSame([6.25, 8.333], $place('2026-03-29', $at('2026-03-29 00:30', '2026-03-29 01:30')));
+
+        // From the evening before to 01:00: from the top of the day.
+        $this->assertSame([0.0, 4.167], $place('2026-03-29', $at('2026-03-28 22:00', '2026-03-29 00:00')));
+
+        // From 23:00 to the next morning: to the bottom of the day.
+        $this->assertSame([95.833, 4.167], $place('2026-10-25', $at('2026-10-25 22:00', '2026-10-26 06:00')));
+    }
+
     /**
      * The Edit and Delete actions the details panel offers.
      *

@@ -18,8 +18,11 @@ use App\Services\Push\PushSender;
 use App\Services\Push\PushSubscriptions;
 use App\Services\UserService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\Events\JobQueueing;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
 use Tests\Support\PushHelpers;
 use Tests\TestCase;
 
@@ -345,13 +348,46 @@ class PushChangesTest extends TestCase
     public function test_a_failing_queue_never_fails_the_write(): void
     {
         $subscription = $this->subscribe(self::CALENDAR, 'ada', $this->adaToken);
-        Queue::shouldReceive('connection')->andThrow(new \RuntimeException('The queue is down.'));
+        Queue::shouldReceive('connection')->andThrow(new RuntimeException('The queue is down.'));
 
         $this->putEvent('a', 'ada', $this->adaToken);
 
         // The outbox row went back with its job, so the next change retries.
         $this->assertSame(0, DB::table('push_outbox')->where('topic', $subscription->topic)->count());
         $this->assertSame(1, DB::table('calendarobjects')->where('uri', 'a.ics')->count());
+    }
+
+    public function test_a_crash_while_queueing_the_messages_keeps_the_outbox_row(): void
+    {
+        config(['queue.default' => 'database']);
+        $subscription = $this->subscribe(self::CALENDAR, 'ada', $this->adaToken);
+        $this->subscribe(self::CALENDAR, 'ada', $this->adaToken, ['resource' => 'https://push.example.net/second']);
+        $this->putEvent('a', 'ada', $this->adaToken);
+        $this->outbox($subscription->topic);
+        DB::table('jobs')->delete();
+
+        $crash = true;
+        $queued = 0;
+        Event::listen(JobQueueing::class, function () use (&$crash, &$queued): void {
+            if ($crash && ++$queued === 2) {
+                throw new RuntimeException('The worker was killed.');
+            }
+        });
+
+        try {
+            (new SendPushMessages($subscription->topic))->handle();
+            $this->fail('The second message should not have been queued.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('The worker was killed.', $exception->getMessage());
+        }
+
+        $this->outbox($subscription->topic);
+        $this->assertSame(0, DB::table('jobs')->count(), 'The first message went back with the row.');
+
+        $crash = false;
+        (new SendPushMessages($subscription->topic))->handle();
+        $this->assertSame(0, DB::table('push_outbox')->count());
+        $this->assertSame(2, DB::table('jobs')->count());
     }
 
     public function test_delivery_skips_removed_and_expired_subscriptions(): void

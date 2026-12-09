@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Dav\AddressBookBackend;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Portal\Exceptions\NotFound;
+use App\Support\Principals;
 use Illuminate\Support\Facades\DB;
 use Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet;
 use Sabre\CardDAV\Plugin as CardDavPlugin;
@@ -198,13 +199,13 @@ final class PortalCollections
             ? DB::table('calendarinstances')->whereIn('calendarid', $ids)->where('access', CollectionRef::OWNER)->pluck('principaluri', 'calendarid')
             : DB::table('addressbooks')->whereIn('id', $ids)->pluck('principaluri', 'id');
         $names = User::query()
-            ->whereIn('username', $principals->map(static fn (mixed $principal): string => substr((string) $principal, strlen('principals/')))->unique()->values()->all())
+            ->whereIn('username', $principals->map(static fn (mixed $principal): string => Principals::username((string) $principal) ?? '')->unique()->values()->all())
             ->get(['username', 'display_name'])
             ->mapWithKeys(static fn (User $owner): array => [$owner->username => filled($owner->display_name) ? $owner->display_name : $owner->username]);
         $owners = [];
 
         foreach ($principals as $id => $principal) {
-            $username = substr((string) $principal, strlen('principals/'));
+            $username = Principals::username((string) $principal) ?? '';
             $owners[(int) $id] = (string) ($names[$username] ?? $username);
         }
 

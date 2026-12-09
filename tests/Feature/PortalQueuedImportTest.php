@@ -12,6 +12,7 @@ use App\Services\Dav\FileStorage;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Import\CollectionImport;
+use App\Services\Portal\Import\ContentLines;
 use App\Services\Portal\Import\ImportJobs;
 use App\Services\Portal\PortalCollections;
 use App\Services\SettingsService;
@@ -23,6 +24,7 @@ use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use Tests\Support\AssertsUserRowLock;
 use Tests\Support\PortalHelpers;
 use Tests\TestCase;
 
@@ -31,7 +33,7 @@ use Tests\TestCase;
  */
 class PortalQueuedImportTest extends TestCase
 {
-    use PortalHelpers, RefreshDatabase;
+    use AssertsUserRowLock, PortalHelpers, RefreshDatabase;
 
     private string $root;
 
@@ -266,6 +268,26 @@ class PortalQueuedImportTest extends TestCase
         app(ImportJobs::class)->queue($this->ada, app(PortalCollections::class)->find($this->ada, CollectionRef::CALENDAR, $this->calendarId($this->ada)), $this->body($open), 1, false);
     }
 
+    public function test_a_second_import_is_checked_after_the_user_row_is_locked(): void
+    {
+        Queue::fake();
+        $source = $this->root.'/source.ics';
+        file_put_contents($source, $this->calendarFile($this->event('a', 'One')));
+        $ref = app(PortalCollections::class)->find($this->ada, CollectionRef::CALENDAR, $this->calendarId($this->ada));
+        $imports = app(ImportJobs::class);
+
+        $this->assertUserRowLockedBeforeCheck('portal_imports', fn () => $imports->queue($this->ada, $ref, $source, (int) filesize($source), false));
+
+        try {
+            $imports->queue($this->ada, $ref, $source, (int) filesize($source), false);
+            $this->fail('A second import was queued while one is queued.');
+        } catch (InvalidItem $exception) {
+            $this->assertSame('An import is already running.', $exception->getMessage());
+        }
+
+        $this->assertSame(1, PortalImport::query()->count());
+    }
+
     public function test_an_address_book_import_runs_the_same_way_and_old_rows_are_pruned(): void
     {
         config(['nexusdav.import.queued_from' => 1]);
@@ -350,6 +372,21 @@ class PortalQueuedImportTest extends TestCase
             ->assertActionMounted('importResult')
             ->assertMountedActionModalSee('The file is not an iCalendar file.')
             ->assertNotified('The import stopped before it finished.');
+    }
+
+    public function test_a_line_too_long_fails_the_queued_import_with_its_reason(): void
+    {
+        config(['nexusdav.import.queued_from' => 1]);
+        Queue::fake();
+        $this->importOnThePage($this->calendarFile("BEGIN:VEVENT\r\nUID:long\r\nDESCRIPTION:".str_repeat('a', ContentLines::MAX_LINE_BYTES)."\r\nEND:VEVENT\r\n"));
+        $run = PortalImport::query()->firstOrFail();
+
+        app(ImportJobs::class)->execute($run);
+
+        $run->refresh();
+        $this->assertSame(PortalImport::FAILED, $run->status);
+        $this->assertSame('A line of the file is longer than 10 MB.', $run->summaryText());
+        $this->assertSame(0, DB::table('calendarobjects')->count());
     }
 
     private function importOnThePage(string $file): void

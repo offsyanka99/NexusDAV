@@ -595,6 +595,7 @@ class Calendar extends PortalPage
             'columns' => $grid->view === CalendarGrid::MONTH ? [] : $grid->columns($list->occurrences),
             'weeks' => $grid->view === CalendarGrid::MONTH ? $grid->weeks($list->occurrences) : [],
             'truncated' => $list->truncated,
+            'tooMany' => $list->tooMany,
             'today' => PortalTime::now()->format('Y-m-d'),
             'weekNumbers' => PortalTime::showWeekNumbers($this->user()),
             'twelveHour' => PortalTime::uses12Hour(),

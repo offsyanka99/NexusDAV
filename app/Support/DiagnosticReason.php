@@ -50,6 +50,8 @@ final class DiagnosticReason
             'HTTP error' => __('HTTP error'),
             'invitations: email off' => __('Invitations not sent: email is off'),
             'reminders: email off' => __('Reminders not sent: email is off'),
+            'password-link: too many' => __('Too many password link requests'),
+            'password-set: too many' => __('Too many tries to set a password'),
             default => $reason,
         };
     }

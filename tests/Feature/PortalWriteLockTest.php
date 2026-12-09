@@ -2,13 +2,19 @@
 
 namespace Tests\Feature;
 
+use App\Models\AddressBook;
+use App\Models\CalendarInstance;
 use App\Models\User;
 use App\Services\Dav\BusyDatabase;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\DavWriteLock;
+use App\Services\Dav\SharingService;
 use App\Services\Portal\CollectionRef;
+use App\Services\Portal\PortalAddressBooks;
+use App\Services\Portal\PortalCalendars;
 use App\Services\Portal\WritePipeline;
 use App\Services\UserService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -34,6 +40,11 @@ class PortalWriteLockTest extends TestCase
     private ?string $database = null;
 
     private User $ada;
+
+    /**
+     * @var list<array<mixed>>
+     */
+    private array $taken = [];
 
     protected function setUp(): void
     {
@@ -134,6 +145,50 @@ class PortalWriteLockTest extends TestCase
 
             $this->assertSame(array_map(static fn (array $lock): array => [$lock['namespace'], $lock['key']], $davOrder), $taken);
         }
+    }
+
+    public function test_collection_changes_from_the_panels_take_the_collection_lock(): void
+    {
+        $bob = app(UserService::class)->create(['username' => 'bob', 'display_name' => 'Bob', 'email' => 'bob@example.com']);
+        $service = app(CollectionService::class);
+        $service->createCalendar($this->ada, 'work', 'Work', null, '#123456', true, true);
+        $service->createAddressBook($this->ada, 'work', 'Work', null);
+        $calendar = fn (string $uri): CalendarInstance => CalendarInstance::query()->where('principaluri', 'principals/ada')->where('uri', $uri)->firstOrFail();
+        $book = fn (string $uri): AddressBook => AddressBook::query()->where('principaluri', 'principals/ada')->where('uri', $uri)->firstOrFail();
+        $calendarId = (int) $calendar('default')->calendarid;
+        $workCalendarId = (int) $calendar('work')->calendarid;
+        $bookId = (int) $book('default')->getKey();
+        $workBookId = (int) $book('work')->getKey();
+        app(SharingService::class)->share($calendar('default'), $bob, SharingService::READ);
+        app(SharingService::class)->share($book('default'), $bob, SharingService::READ);
+        DB::listen(function (QueryExecuted $query): void {
+            if (str_contains($query->sql, 'pg_advisory_xact_lock')) {
+                $this->taken[] = $query->bindings;
+            }
+        });
+
+        $this->assertLocked('PG_CALENDAR', $calendarId, fn () => $service->updateCalendar($this->ada, $calendar('default'), 'Home', null, '#123456', true, true));
+        $this->assertLocked('PG_CALENDAR', $calendarId, fn () => app(PortalCalendars::class)->update($bob, $calendarId, 'Ada', '#654321', null, false, false));
+        $this->assertLocked('PG_CALENDAR', $workCalendarId, fn () => $service->deleteCalendar($this->ada, $calendar('work')));
+        $this->assertLocked('PG_ADDRESSBOOK', $bookId, fn () => $service->updateAddressBook($this->ada, $book('default'), 'Contacts', null));
+        $this->assertLocked('PG_ADDRESSBOOK', $bookId, fn () => app(PortalAddressBooks::class)->update($bob, $bookId, 'Ada', null));
+        $this->assertLocked('PG_ADDRESSBOOK', $workBookId, fn () => $service->deleteAddressBook($this->ada, $book('work')));
+
+        $this->assertSame('Ada', DB::table('calendarinstances')->where('principaluri', 'principals/bob')->where('calendarid', $calendarId)->value('displayname'));
+        $this->assertFalse(DB::table('calendars')->where('id', $workCalendarId)->exists());
+        $this->assertFalse(DB::table('addressbooks')->where('id', $workBookId)->exists());
+    }
+
+    /**
+     * The write takes the collection's advisory lock on PostgreSQL; on SQLite
+     * the transaction's write lock is the lock.
+     */
+    private function assertLocked(string $namespace, int $id, callable $write): void
+    {
+        $this->taken = [];
+        $write();
+
+        $this->assertSame($this->driver === 'pgsql' ? [[$this->constant($namespace), $id]] : [], $this->taken);
     }
 
     /**

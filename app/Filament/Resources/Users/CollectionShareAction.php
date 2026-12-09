@@ -11,6 +11,7 @@ use App\Services\Dav\FileStorage;
 use App\Services\Dav\SharingService;
 use App\Services\Mail\ShareMail;
 use App\Support\PanelErrorTranslator;
+use App\Support\Principals;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -445,13 +446,7 @@ final class CollectionShareAction
 
     public static function username(string $principal): string
     {
-        $prefix = 'principals/';
-
-        if (! str_starts_with($principal, $prefix)) {
-            return '';
-        }
-
-        return substr($principal, strlen($prefix));
+        return Principals::username($principal) ?? '';
     }
 
     private static function collectionName(mixed $display, mixed $uri): string

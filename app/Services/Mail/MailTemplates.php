@@ -296,7 +296,7 @@ class MailTemplates
     public function sample(string $name, string $locale): array
     {
         $today = CarbonImmutable::now()->locale($locale);
-        $url = url('/');
+        $url = rtrim((string) config('app.url'), '/');
 
         return match ($name) {
             self::ADMIN_SUMMARY => [['new_users' => 2, 'failed_signins' => 5, 'failed_jobs' => 0, 'disk' => self::diskWord('ok', $locale), 'hours' => DiagnosticsSummary::WINDOW_HOURS], []],

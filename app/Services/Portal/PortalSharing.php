@@ -11,6 +11,7 @@ use App\Services\Mail\ShareMail;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\TooManySearches;
+use App\Support\Principals;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -249,13 +250,13 @@ final class PortalSharing
     {
         $shares = $this->sharing->sharees($owned);
         $users = User::query()
-            ->whereIn('username', $shares->map(static fn (CalendarInstance|AddressBookInstance $share): string => substr((string) $share->principaluri, strlen('principals/')))->all())
+            ->whereIn('username', $shares->map(static fn (CalendarInstance|AddressBookInstance $share): string => Principals::username((string) $share->principaluri) ?? '')->all())
             ->get()
             ->keyBy('username');
         $list = [];
 
         foreach ($shares as $share) {
-            $sharee = $users->get(substr((string) $share->principaluri, strlen('principals/')));
+            $sharee = $users->get(Principals::username((string) $share->principaluri) ?? '');
 
             if ($sharee instanceof User) {
                 $list[] = ['user' => $sharee, 'access' => (int) $share->getAttribute('access')];

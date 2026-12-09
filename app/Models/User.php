@@ -7,6 +7,7 @@ use App\Services\Portal\PortalConfig;
 use App\Services\Push\PushSubscriptions;
 use App\Services\UserService;
 use App\Support\LocaleCatalog;
+use App\Support\Principals;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthenticationRecovery;
@@ -29,6 +30,9 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
+ * is_admin, is_active and quota_bytes are not fillable: UserService sets them
+ * from its own checked values.
+ *
  * @property-read string $principal_uri
  * @property bool $show_week_numbers
  * @property int|null $work_hours_start
@@ -42,13 +46,10 @@ use InvalidArgumentException;
     'display_name',
     'email',
     'password',
-    'is_admin',
-    'is_active',
     'timezone',
     'locale',
-    'quota_bytes',
 ])]
-#[Hidden(['password'])]
+#[Hidden(['password', 'app_authentication_secret', 'app_authentication_recovery_codes'])]
 class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, HasName
 {
     public const USERNAME_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,62}$/';
@@ -81,6 +82,10 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             app(DavDataCleaner::class)->deleteForUser($user);
         });
 
+        static::deleted(function (User $user): void {
+            self::forgetSessions($user);
+        });
+
         static::saved(function (User $user): void {
             // A disabled user's devices stop getting push messages; they
             // register again once the user is enabled and syncs.
@@ -92,9 +97,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             // moving; enabling or promoting the user again must not bring it
             // back without a new sign-in.
             if (($user->wasChanged('is_active') && ! $user->is_active) || ($user->wasChanged('is_admin') && ! $user->is_admin)) {
-                if (config('session.driver') === 'database') {
-                    DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->getKey())->delete();
-                }
+                self::forgetSessions($user);
             }
 
             if (! $user->wasChanged(['display_name', 'email']) && $user->principal()->exists()) {
@@ -119,6 +122,13 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public function delete()
     {
         return app(UserService::class)->withAdminLock(fn () => parent::delete());
+    }
+
+    private static function forgetSessions(User $user): void
+    {
+        if (config('session.driver') === 'database') {
+            DB::table((string) config('session.table', 'sessions'))->where('user_id', $user->getKey())->delete();
+        }
     }
 
     /**
@@ -163,7 +173,14 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
      */
     protected function principalUri(): Attribute
     {
-        return Attribute::get(fn (): string => 'principals/'.$this->username);
+        return Attribute::get(fn (): string => Principals::PREFIX.$this->username);
+    }
+
+    public static function forPrincipal(string $principalUri): ?self
+    {
+        $username = Principals::username($principalUri);
+
+        return $username === null ? null : self::query()->where('username', $username)->first();
     }
 
     /**

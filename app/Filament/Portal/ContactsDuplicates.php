@@ -216,7 +216,7 @@ class ContactsDuplicates extends PortalPage implements HasTable
      */
     protected function getViewData(): array
     {
-        return ['contactsUrl' => Contacts::getUrl()];
+        return ['contactsUrl' => Contacts::getUrl(), 'capped' => app(ContactDuplicates::class)->capped($this->user())];
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Portal;
 
 use App\Models\User;
 use App\Services\Dav\ChunkOffset;
+use App\Services\Dav\StorageCounting;
 use App\Services\Portal\ChunkedUploads;
 use App\Services\Portal\Exceptions\AlreadyExists;
 use App\Services\Portal\Exceptions\InvalidItem;
@@ -109,7 +110,7 @@ final class FileUploadController
         return response()->json([
             'code' => $exception instanceof AlreadyExists ? 'exists' : null,
             'message' => trim($notification->getTitle().' '.($notification->getBody() ?? '')),
-        ], $status);
+        ], $status, $exception->getPrevious() instanceof StorageCounting ? ['Retry-After' => (string) StorageCounting::RETRY_SECONDS] : []);
     }
 
     private function uploads(): ChunkedUploads

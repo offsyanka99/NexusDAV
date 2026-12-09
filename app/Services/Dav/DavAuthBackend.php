@@ -172,7 +172,7 @@ final class DavAuthBackend extends AbstractBasic
         $user = User::query()->where('username', strtolower($login))->first();
 
         if (! $user instanceof User) {
-            $user = User::query()->whereRaw('lower(email) = lower(?)', [$login])->first();
+            $user = User::query()->where('email', $this->attemptedUsername)->first();
         }
 
         if (! $user instanceof User) {

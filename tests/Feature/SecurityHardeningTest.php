@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Auth\Login;
 use App\Filament\Resources\Users\Pages\CreateUser;
+use App\Http\Middleware\TrustProxies;
 use App\Models\DiagnosticEvent;
 use App\Models\User;
 use App\Services\AppPasswordService;
@@ -139,7 +140,7 @@ class SecurityHardeningTest extends TestCase
         $this->dav('PROPFIND', '/dav/', 'ada', $token, '10.9.9.9')->assertStatus(207);
     }
 
-    public function test_trusted_proxies_default_to_the_private_ranges(): void
+    public function test_trusted_proxies_default_to_the_loopback(): void
     {
         $saved = [getenv('TRUSTED_PROXIES'), $_ENV['TRUSTED_PROXIES'] ?? null, $_SERVER['TRUSTED_PROXIES'] ?? null];
 
@@ -154,12 +155,52 @@ class SecurityHardeningTest extends TestCase
             $_SERVER['TRUSTED_PROXIES'] = $saved[2];
         }
 
-        $this->assertSame('10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1,::1,fc00::/7', $config['trusted_proxies']);
+        $this->assertSame('127.0.0.1,::1', $config['trusted_proxies']);
         config(['nexusdav.trusted_proxies' => $config['trusted_proxies']]);
 
+        // Another container or machine is counted and logged as itself.
         $this->assertTrue(app(AuthThrottle::class)->addressIsReal());
         $this->dav('PROPFIND', '/dav/', 'nobody', 'x.y', '172.18.0.5', ['HTTP_X_FORWARDED_FOR' => '203.0.113.9'])->assertUnauthorized();
+        $this->assertSame('172.18.0.5', DiagnosticEvent::query()->value('ip'));
+
+        $this->assertSame(['172.18.0.5', 'dav.example.com', false], $this->forwardedView('172.18.0.5'));
+        $this->assertSame(['203.0.113.9', 'other.example', true], $this->forwardedView('127.0.0.1'));
+    }
+
+    public function test_a_listed_proxy_range_supplies_the_client_address(): void
+    {
+        config(['nexusdav.trusted_proxies' => '172.18.0.0/16']);
+
+        $this->assertSame(['203.0.113.9', 'other.example', true], $this->forwardedView('172.18.0.5'));
+        $this->assertSame(['172.19.0.5', 'dav.example.com', false], $this->forwardedView('172.19.0.5'));
+
+        $this->dav('PROPFIND', '/dav/', 'nobody', 'x.y', '172.18.0.5', ['HTTP_X_FORWARDED_FOR' => '203.0.113.9'])->assertUnauthorized();
         $this->assertSame('203.0.113.9', DiagnosticEvent::query()->value('ip'));
+    }
+
+    public function test_forwarding_from_an_unlisted_peer_is_noticed_once_per_peer(): void
+    {
+        config(['nexusdav.trusted_proxies' => AuthThrottle::DEFAULT_TRUSTED_PROXIES]);
+        $notices = [];
+        Log::listen(function (MessageLogged $event) use (&$notices): void {
+            if (str_starts_with($event->message, 'X-Forwarded-For from a peer')) {
+                $notices[] = [$event->level, $event->context];
+            }
+        });
+
+        $this->forwardedView('172.18.0.5');
+        $this->forwardedView('172.18.0.5');
+        $this->forwardedView('172.18.0.6');
+        $this->forwardedView('127.0.0.1');
+        app(TrustProxies::class)->handle(
+            Request::create('http://dav.example.com/dav/', 'GET', server: ['REMOTE_ADDR' => '172.18.0.7']),
+            fn (Request $request): null => null,
+        );
+
+        $this->assertSame([
+            ['notice', ['peer' => '172.18.0.5']],
+            ['notice', ['peer' => '172.18.0.6']],
+        ], $notices);
     }
 
     public function test_prepare_warns_when_every_peer_is_trusted(): void
@@ -174,7 +215,7 @@ class SecurityHardeningTest extends TestCase
         $this->artisan('nexusdav:prepare')->doesntExpectOutputToContain('TRUSTED_PROXIES')->assertSuccessful();
 
         config(['nexusdav.trusted_proxies' => AuthThrottle::DEFAULT_TRUSTED_PROXIES]);
-        $this->artisan('nexusdav:prepare')->expectsOutputToContain('TRUSTED_PROXIES is unset')->assertSuccessful();
+        $this->artisan('nexusdav:prepare')->doesntExpectOutputToContain('TRUSTED_PROXIES')->assertSuccessful();
     }
 
     public function test_overlong_client_values_get_a_client_error_not_a_server_error(): void
@@ -326,14 +367,59 @@ class SecurityHardeningTest extends TestCase
         }
     }
 
+    public function test_an_accented_email_matches_in_any_case(): void
+    {
+        // UserService refuses a non-ASCII email, but older data may have one.
+        $emile = $this->makeUser('emile', 'emile@example.com', true);
+        DB::table('users')->where('id', $emile->getKey())->update(['email' => 'émile@example.com']);
+
+        $token = app(AppPasswordService::class)->issue($emile, 'phone')['token'];
+        $this->dav('PROPFIND', '/dav/', 'ÉMILE@example.com', $token)->assertStatus(207);
+        $this->assertTrue(app(UserService::class)->emailTaken(' Émile@EXAMPLE.com '));
+
+        Livewire::test(Login::class)
+            ->fillForm(['email' => 'ÉMILE@EXAMPLE.COM', 'password' => 'correct-horse-battery'])
+            ->call('authenticate');
+        $this->assertAuthenticatedAs($emile);
+    }
+
+    public function test_unicode_email_migration_lowercases_and_stops_on_a_collision(): void
+    {
+        $migration = require database_path('migrations/2026_12_18_000000_lowercase_unicode_emails.php');
+        // PostgreSQL's lower() folds É, so its index would refuse the collision below.
+        (require database_path('migrations/2026_11_01_000000_lowercase_user_emails.php'))->down();
+
+        $emile = $this->makeUser('emile', 'emile@example.com');
+        DB::table('users')->where('id', $emile->getKey())->update(['email' => 'ÉMILE@Example.com']);
+        DB::table('principals')->where('user_id', $emile->getKey())->update(['email' => 'ÉMILE@Example.com']);
+
+        $migration->up();
+        $this->assertSame('émile@example.com', DB::table('users')->where('id', $emile->getKey())->value('email'));
+        $this->assertSame('émile@example.com', DB::table('principals')->where('user_id', $emile->getKey())->value('email'));
+
+        $other = $this->makeUser('emile2', 'other@example.com');
+        DB::table('users')->where('id', $other->getKey())->update(['email' => 'ÉMILE@example.com']);
+
+        try {
+            $migration->up();
+            $this->fail('The migration accepted two emails that differ only in case.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('emile, emile2', $exception->getMessage());
+            $this->assertStringNotContainsString('example.com', $exception->getMessage());
+        }
+
+        $this->assertSame('ÉMILE@example.com', DB::table('users')->where('id', $other->getKey())->value('email'));
+    }
+
     public function test_panel_responses_carry_security_headers_and_dav_responses_do_not(): void
     {
         $login = $this->get('/admin/login');
         $login->assertOk();
         $login->assertHeader('X-Frame-Options', 'DENY');
-        $login->assertHeader('Content-Security-Policy', "frame-ancestors 'none'");
+        $login->assertHeader('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
         $login->assertHeader('Referrer-Policy', 'same-origin');
         $login->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertFalse($login->headers->has('Strict-Transport-Security'));
 
         $ada = $this->makeUser('ada', 'ada@example.com');
         $token = app(AppPasswordService::class)->issue($ada, 'phone')['token'];
@@ -341,6 +427,18 @@ class SecurityHardeningTest extends TestCase
         $dav->assertStatus(207);
         $this->assertFalse($dav->headers->has('X-Frame-Options'));
         $this->assertFalse($this->get('/health')->headers->has('X-Frame-Options'));
+    }
+
+    public function test_panel_responses_send_hsts_only_when_app_url_is_https(): void
+    {
+        config(['app.url' => 'https://dav.example.com']);
+
+        $this->get('/admin/login')->assertOk()->assertHeader('Strict-Transport-Security', 'max-age=31536000');
+        $this->assertFalse($this->get('/health')->headers->has('Strict-Transport-Security'));
+
+        config(['app.url' => 'http://dav.example.com']);
+
+        $this->assertFalse($this->get('/admin/login')->headers->has('Strict-Transport-Security'));
     }
 
     private function makeUser(string $username, string $email, bool $admin = false, string $password = 'correct-horse-battery'): User
@@ -385,6 +483,24 @@ class SecurityHardeningTest extends TestCase
 
         $this->assertSame(207, $response->getStatusCode(), $body);
         $this->assertStringContainsString('403', $body);
+    }
+
+    /**
+     * @return array{0: string|null, 1: string, 2: bool}
+     */
+    private function forwardedView(string $peer): array
+    {
+        $request = Request::create('http://dav.example.com/dav/', 'GET', server: [
+            'REMOTE_ADDR' => $peer,
+            'HTTP_X_FORWARDED_FOR' => '203.0.113.9',
+            'HTTP_X_FORWARDED_HOST' => 'other.example',
+            'HTTP_X_FORWARDED_PROTO' => 'https',
+        ]);
+
+        return app(TrustProxies::class)->handle(
+            $request,
+            fn (Request $request): array => [$request->ip(), $request->getHost(), $request->isSecure()],
+        );
     }
 
     private function useClientIp(string $ip): void

@@ -2,12 +2,9 @@
 
 namespace App\Http\Controllers\Portal;
 
-use App\Models\User;
 use App\Services\Portal\ContactFields;
 use App\Services\Portal\ContactReader;
-use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\PortalLog;
-use Filament\Facades\Filament;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -19,19 +16,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ContactCardController
 {
+    use FindsContact;
+
     public function __invoke(Request $request, ContactReader $contacts): Response
     {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-        $id = filter_var($request->query('addressbook'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $uri = $request->query('uri');
-        abort_unless($id !== false && is_string($uri) && $uri !== '', 404);
-
-        try {
-            $item = $contacts->get($user, $id, $uri);
-        } catch (PortalException) {
-            abort(404);
-        }
+        [$user, $item] = $this->contact($request, $contacts);
 
         $name = trim(ContactFields::read($item->card())['display']);
         PortalLog::info('Portal contact exported', ['username' => $user->username]);

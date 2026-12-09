@@ -2,6 +2,7 @@
 
 namespace App\Services\Portal\Import;
 
+use App\Services\Portal\Exceptions\InvalidItem;
 use Generator;
 use RuntimeException;
 
@@ -159,6 +160,10 @@ final class ICalendarSplitter
                 if ($component !== null) {
                     $component['raw'] .= $line['raw'];
 
+                    if (strlen($component['raw']) > ContentLines::MAX_ITEM_BYTES) {
+                        throw new InvalidItem(ContentLines::ITEM_TOO_LARGE);
+                    }
+
                     if (count($stack) === 2) {
                         match ($line['name']) {
                             'UID' => $component['uid'] ??= trim($line['value']),
@@ -218,6 +223,8 @@ final class ICalendarSplitter
         if (! is_file($path)) {
             @mkdir(dirname($path), 0700);
             fwrite($order, $hash."\t".$position."\n");
+        } elseif ((int) filesize($path) + strlen($component['raw']) > ContentLines::MAX_ITEM_BYTES) {
+            throw new InvalidItem(ContentLines::ITEM_TOO_LARGE);
         }
 
         if (@file_put_contents($path, $component['raw'], FILE_APPEND) === false) {

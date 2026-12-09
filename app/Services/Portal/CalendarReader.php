@@ -5,6 +5,7 @@ namespace App\Services\Portal;
 use App\Models\User;
 use App\Portal\PortalTime;
 use App\Services\Dav\CalendarBackend;
+use App\Services\Dav\TooManyCandidates;
 use Carbon\CarbonImmutable;
 use DateInterval;
 use DateTimeImmutable;
@@ -81,6 +82,7 @@ final class CalendarReader
 
         $occurrences = [];
         $truncated = false;
+        $tooMany = false;
         // Once the earliest MAX_OCCURRENCES are known, later objects are
         // expanded only up to that last start. expand() is exclusive of its end.
         $expandTo = $to;
@@ -90,7 +92,7 @@ final class CalendarReader
                 continue;
             }
 
-            foreach ($this->objects($calendar, $from, $to, $truncated) as $object) {
+            foreach ($this->objects($calendar, $from, $to, $truncated, $tooMany) as $object) {
                 foreach ($this->expand($calendar, $object['uri'], $object['data'], $object['etag'], $from, $expandTo, $zone, $truncated) as $occurrence) {
                     // Only what overlaps the range: a zero-length one at its start counts.
                     if ($occurrence->start < $to && ($occurrence->end > $from || $occurrence->start >= $from)) {
@@ -114,13 +116,13 @@ final class CalendarReader
             $truncated = true;
         }
 
-        return new OccurrenceList($occurrences, $truncated);
+        return new OccurrenceList($occurrences, $truncated, $tooMany);
     }
 
     /**
      * @return iterable<int, array{uri: string, data: string, etag: ?string}>
      */
-    private function objects(CollectionRef $calendar, DateTimeImmutable $from, DateTimeImmutable $to, bool &$truncated): iterable
+    private function objects(CollectionRef $calendar, DateTimeImmutable $from, DateTimeImmutable $to, bool &$truncated, bool &$tooMany): iterable
     {
         $backend = app(CalendarBackend::class);
         // sabre keeps a floating or all-day event's first and last occurrence
@@ -149,6 +151,10 @@ final class CalendarReader
             // occurrence still list the candidates; expand() reports that series.
             $truncated = true;
             $uris = $this->urisBetween($calendar, $from, $to);
+        } catch (TooManyCandidates) {
+            $tooMany = true;
+
+            return;
         }
 
         foreach (array_chunk($uris, self::CHUNK) as $chunk) {
@@ -226,7 +232,7 @@ final class CalendarReader
                     return [];
                 } catch (Throwable $exception) {
                     // A rule with no instance left, or data vobject cannot expand.
-                    Log::info('An event could not be expanded', ['calendar' => $calendar->id, 'error' => $exception::class]);
+                    Log::info('An event could not be expanded', ['calendar' => $calendar->id, 'exception' => $exception::class]);
 
                     return [];
                 }

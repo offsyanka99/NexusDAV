@@ -270,12 +270,13 @@ class UserResource extends Resource
     }
 
     /**
-     * "906.1 KB", or "906.1 KB / 5 GB" with a quota; "—" before the first count.
+     * "906.1 KB", or "906.1 KB / 5 GB" with a quota, the Trash included;
+     * "—" before the first count.
      */
     public static function storageText(User $user): string
     {
         $current = app(FileUsage::class)->currentForUser($user);
-        $used = $current === null ? '—' : Number::fileSize($current['bytes'], 0, 1);
+        $used = $current === null ? '—' : Number::fileSize($current['bytes'] + $current['trash_bytes'], 0, 1);
         $limit = FileQuota::limit($user);
 
         return $limit === null ? $used : $used.' / '.Number::fileSize($limit, 0, 1);
@@ -285,11 +286,12 @@ class UserResource extends Resource
     {
         $limit = FileQuota::limit($user);
         $current = $limit === null ? null : app(FileUsage::class)->currentForUser($user);
+        $used = $current === null ? 0 : $current['bytes'] + $current['trash_bytes'];
 
         return match (true) {
             $limit === null || $current === null => null,
-            $current['bytes'] >= $limit => 'danger',
-            $current['bytes'] >= $limit * 0.9 => 'warning',
+            $used >= $limit => 'danger',
+            $used >= $limit * 0.9 => 'warning',
             default => null,
         };
     }

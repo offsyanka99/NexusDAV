@@ -90,6 +90,7 @@ class Configuration extends SettingsPage
             'week_start',
             'rate_limit_max_attempts',
             'rate_limit_per_address',
+            'rate_limit_per_account',
             'rate_limit_decay_seconds',
             'session_lifetime',
             'portal_session_lifetime',
@@ -167,6 +168,8 @@ class Configuration extends SettingsPage
                             ->helperText(__('Across all usernames. Off when TRUSTED_PROXIES is "*".')), 'rate_limit_per_address'),
                         $this->lockable($this->number('rate_limit_decay_seconds', __('Window'))
                             ->suffix(__('seconds')), 'rate_limit_decay_seconds'),
+                        $this->lockable($this->number('rate_limit_per_account', __('Failed sign-ins per account per hour'))
+                            ->helperText(__('Admin panel and user portal, from any address. DAV is not affected.')), 'rate_limit_per_account'),
                     ]),
                 Section::make(__('Sessions'))
                     ->columns(2)
@@ -571,24 +574,5 @@ class Configuration extends SettingsPage
         if ($localeAfter !== $localeBefore) {
             $this->redirect(static::getUrl(), navigate: false);
         }
-    }
-
-    private function adminName(): ?string
-    {
-        $user = Filament::auth()->user();
-
-        return $user instanceof User ? $user->username : null;
-    }
-
-    private function number(string $key, string $label): TextInput
-    {
-        $definition = SettingsService::DEFINITIONS[$key];
-
-        return TextInput::make($key)
-            ->label($label)
-            ->integer()
-            ->required()
-            ->minValue($definition['min'] ?? null)
-            ->maxValue($definition['max'] ?? null);
     }
 }

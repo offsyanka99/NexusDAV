@@ -10,6 +10,7 @@ use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\LockedItem;
 use App\Services\Portal\Exceptions\NotFound;
+use App\Support\Principals;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Sabre\DAV\Locks\Backend\PDO as LockBackend;
@@ -221,7 +222,7 @@ final class CalendarItemStore extends ItemStore
         $instances = DB::table('calendarinstances')->where('calendarid', $ref->id)->get(['principaluri', 'uri']);
 
         foreach ($instances as $instance) {
-            $calendar = 'calendars/'.substr((string) $instance->principaluri, strlen('principals/')).'/'.$instance->uri;
+            $calendar = 'calendars/'.Principals::username((string) $instance->principaluri).'/'.$instance->uri;
 
             if ($locks->getLocks($calendar, false) !== [] || $locks->getLocks($calendar.'/'.$uri, false) !== []) {
                 throw new LockedItem(false);

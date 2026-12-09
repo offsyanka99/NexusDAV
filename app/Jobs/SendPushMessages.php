@@ -26,21 +26,27 @@ class SendPushMessages implements ShouldQueue
 
     public function handle(): void
     {
-        $row = DB::transaction(function (): ?object {
+        // The row is deleted in the same transaction that inserts the
+        // delivery jobs (the database queue does not wait for the commit),
+        // so a crash keeps either the row or its messages.
+        DB::transaction(function (): void {
             $row = DB::table('push_outbox')->where('topic', $this->topic)->lockForUpdate()->first();
 
-            if ($row !== null) {
-                DB::table('push_outbox')->where('id', $row->id)->delete();
+            if ($row === null) {
+                return;
             }
 
-            return $row;
+            DB::table('push_outbox')->where('id', $row->id)->delete();
+
+            // Push switched off since the change: its messages are dropped.
+            if (PushConfig::enabled()) {
+                $this->queueMessages($row);
+            }
         });
+    }
 
-        // Push switched off since the change: its messages are dropped.
-        if ($row === null || ! PushConfig::enabled()) {
-            return;
-        }
-
+    private function queueMessages(object $row): void
+    {
         $contentDepth = $row->content_depth === null ? null : (int) $row->content_depth;
         $property = (bool) $row->property_update;
         $stored = json_decode((string) $row->skip, true);

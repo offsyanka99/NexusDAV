@@ -8,8 +8,10 @@ use App\Models\User;
 use App\Services\Dav\DiskSpace;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\FileTrash;
+use Carbon\CarbonImmutable;
 use FilesystemIterator;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use UnexpectedValueException;
 
@@ -27,6 +29,10 @@ use UnexpectedValueException;
  * says so, so a huge tree cannot hold a worker for ever, and a lock stops two
  * scans at once. It never follows a symbolic link and skips the uploads in
  * progress.
+ *
+ * A user's use is kept in the file_usage table (PR 122): the last whole
+ * count, every change FileStorage and FileTrash made since, and the Trash.
+ * FileQuota reserves room in it before a write.
  */
 class FileUsage
 {
@@ -51,11 +57,17 @@ class FileUsage
 
     private const STARTED = 'started';
 
+    /**
+     * A user's count in the worker: longer than one in a request, within
+     * the job's timeout.
+     */
+    public const JOB_BUDGET_SECONDS = 100.0;
+
+    private const TABLE = 'file_usage';
+
     private const USER_KEY = 'nexusdav.files.usage.user.';
 
-    private const SINCE_BYTES = '.since.bytes';
-
-    private const SINCE_FILES = '.since.files';
+    private const PARTIAL = '.partial';
 
     private const QUEUED_KEY = 'nexusdav.files.usage.queued';
 
@@ -127,9 +139,9 @@ class FileUsage
     }
 
     /**
-     * The cache key of one user's count: the id and when the account was
-     * made, so a new user who gets a deleted user's id (SQLite can reuse it)
-     * never sees that user's count.
+     * The cache key of one user's queued count: the id and when the account
+     * was made, so a new user who gets a deleted user's id (SQLite can reuse
+     * it) never sees that user's count.
      */
     public static function userKey(User $user): string
     {
@@ -137,60 +149,75 @@ class FileUsage
     }
 
     /**
-     * The last count of one user's files (the portal's Storage card). Null
-     * until one has run.
+     * The user's use for the Storage card and the Users table: the last
+     * whole count with every change since, and what the Trash holds. Before
+     * the first whole count, what an unfinished one found (`complete`
+     * false); null when none has run.
      *
-     * @return array{bytes: int, files: int, counted_at: int, complete: bool}|null
-     */
-    public function lastForUser(User $user): ?array
-    {
-        $value = Cache::get(self::userKey($user));
-
-        return is_array($value) && isset($value['bytes'], $value['files'], $value['counted_at'], $value['complete']) ? $value : null;
-    }
-
-    /**
-     * The last count with the changes recorded since (recordUserChange()),
-     * for the quota and the Storage card. Null until one count has run.
-     *
-     * @return array{bytes: int, files: int, counted_at: int, complete: bool}|null
+     * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
      */
     public function currentForUser(User $user): ?array
     {
-        $last = $this->lastForUser($user);
+        return $this->countedForUser($user) ?? $this->partialForUser($user);
+    }
 
-        if ($last === null) {
+    /**
+     * The user's row once a whole count has filled it; the quota is checked
+     * only against this.
+     *
+     * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
+     */
+    public function countedForUser(User $user): ?array
+    {
+        $row = DB::table(self::TABLE)->where('user_id', $user->getKey())->whereNotNull('counted_at')->first();
+
+        if ($row === null) {
             return null;
         }
 
-        $last['bytes'] = max(0, $last['bytes'] + (int) Cache::get(self::userKey($user).self::SINCE_BYTES, 0));
-        $last['files'] = max(0, $last['files'] + (int) Cache::get(self::userKey($user).self::SINCE_FILES, 0));
-
-        return $last;
+        return [
+            'bytes' => max(0, (int) $row->bytes),
+            'files' => max(0, (int) $row->files),
+            'trash_bytes' => max(0, (int) $row->trash_bytes),
+            'trash_files' => max(0, (int) $row->trash_files),
+            'counted_at' => CarbonImmutable::parse((string) $row->counted_at)->getTimestamp(),
+            'complete' => true,
+        ];
     }
 
     /**
-     * Adds a change of the user's files (negative for a delete) to the running
-     * total kept until the next count.
+     * Adds a change to the user's use (negative for a delete): the files of
+     * the home and those of the Trash. With $limit it is made only when the
+     * user has been counted and the home and the Trash stay within the
+     * limit, in one statement, so two writes cannot both take the last room;
+     * false when it was not made. Without a row the change is left to the
+     * first count.
      */
-    public function recordUserChange(User $user, int $bytes, int $files): void
+    public function changeUser(User $user, int $bytes, int $files, int $trashBytes = 0, int $trashFiles = 0, ?int $limit = null): bool
     {
-        foreach ([self::SINCE_BYTES => $bytes, self::SINCE_FILES => $files] as $suffix => $change) {
-            if ($change === 0) {
-                continue;
-            }
+        $query = DB::table(self::TABLE)->where('user_id', $user->getKey());
 
-            $key = self::userKey($user).$suffix;
-            Cache::add($key, 0);
-            Cache::increment($key, $change);
+        if ($limit !== null) {
+            $query->whereNotNull('counted_at')->whereRaw('bytes + trash_bytes + ? <= ?', [$bytes + $trashBytes, $limit]);
         }
+
+        return $query->incrementEach([
+            'bytes' => $bytes,
+            'files' => $files,
+            'trash_bytes' => $trashBytes,
+            'trash_files' => $trashFiles,
+            'pending_bytes' => $bytes,
+            'pending_files' => $files,
+        ], ['updated_at' => now()]) > 0;
     }
 
     /**
-     * Counts one user's files and keeps the result, within the budget; the
-     * last count when another count of theirs is running.
+     * Counts one user's files within the budget. A whole count replaces the
+     * row, plus the changes made while it ran; an unfinished one leaves the
+     * row as it was and is kept only to be shown. Returns the last use when
+     * another count of theirs is running.
      *
-     * @return array{bytes: int, files: int, counted_at: int, complete: bool}|null
+     * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
      */
     public function scanUser(User $user, float $budgetSeconds = self::USER_BUDGET_SECONDS, int $checkEvery = self::CHECK_EVERY): ?array
     {
@@ -202,17 +229,42 @@ class FileUsage
         }
 
         try {
-            // A change during the walk may be counted twice until the next count; never missed.
-            Cache::forget(self::userKey($user).self::SINCE_BYTES);
-            Cache::forget(self::userKey($user).self::SINCE_FILES);
+            DB::table(self::TABLE)->insertOrIgnore(['user_id' => $user->getKey(), 'updated_at' => now()]);
+            DB::table(self::TABLE)->where('user_id', $user->getKey())->update(['pending_bytes' => 0, 'pending_files' => 0]);
             $seen = 0;
             $tree = is_dir($home) && ! is_link($home)
                 ? $this->tree($home, microtime(true) + $budgetSeconds, max(1, $checkEvery), $seen)
                 : ['bytes' => 0, 'files' => 0, 'complete' => true];
-            $result = [...$tree, 'counted_at' => time()];
-            Cache::forever(self::userKey($user), $result);
+            $trash = (new FileTrash($this->storage))->size((string) $user->username);
 
-            return $result;
+            if (! $tree['complete']) {
+                $partial = [
+                    'bytes' => $tree['bytes'],
+                    'files' => $tree['files'],
+                    'trash_bytes' => $trash['bytes'],
+                    'trash_files' => $trash['files'],
+                    'counted_at' => time(),
+                    'complete' => false,
+                ];
+                Cache::forever(self::userKey($user).self::PARTIAL, $partial);
+
+                return $partial;
+            }
+
+            // A file written while the walk ran is in pending_*, and may be counted twice until the next count; never missed.
+            DB::table(self::TABLE)->where('user_id', $user->getKey())->update([
+                'bytes' => DB::raw('pending_bytes + '.(int) $tree['bytes']),
+                'files' => DB::raw('pending_files + '.(int) $tree['files']),
+                'trash_bytes' => $trash['bytes'],
+                'trash_files' => $trash['files'],
+                'pending_bytes' => 0,
+                'pending_files' => 0,
+                'counted_at' => now(),
+                'updated_at' => now(),
+            ]);
+            Cache::forget(self::userKey($user).self::PARTIAL);
+
+            return $this->countedForUser($user);
         } finally {
             $lock->release();
         }
@@ -223,19 +275,38 @@ class FileUsage
      * budget. With the worker, a count is queued (once at a time) and null
      * is returned; isCountingUser() says it is on its way.
      *
-     * @return array{bytes: int, files: int, counted_at: int, complete: bool}|null
+     * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
      */
     public function requestUserCount(User $user, float $fallbackBudget): ?array
     {
+        return $this->queueUserCount($user) ? null : $this->scanUser($user, $fallbackBudget);
+    }
+
+    /**
+     * Queues a count of the user (once at a time) when the worker runs;
+     * false when it does not.
+     */
+    public function queueUserCount(User $user): bool
+    {
         if (! $this->workerRuns()) {
-            return $this->scanUser($user, $fallbackBudget);
+            return false;
         }
 
         if (Cache::add(self::userKey($user).'.queued', now()->getTimestamp(), self::QUEUED_SECONDS)) {
             CountUserStorage::dispatch((int) $user->getKey(), self::userKey($user));
         }
 
-        return null;
+        return true;
+    }
+
+    /**
+     * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
+     */
+    private function partialForUser(User $user): ?array
+    {
+        $value = Cache::get(self::userKey($user).self::PARTIAL);
+
+        return is_array($value) && isset($value['bytes'], $value['files'], $value['trash_bytes'], $value['trash_files'], $value['counted_at'], $value['complete']) ? $value : null;
     }
 
     public function isCountingUser(User $user): bool
@@ -385,7 +456,7 @@ class FileUsage
      *
      * @return array{bytes: int, files: int, complete: bool}
      */
-    private function tree(string $folder, float $deadline, int $checkEvery, int &$seen): array
+    protected function tree(string $folder, float $deadline, int $checkEvery, int &$seen): array
     {
         $bytes = 0;
         $files = 0;

@@ -9,6 +9,7 @@ use App\Models\CalendarInstance;
 use App\Models\HolidayCalendar;
 use App\Models\User;
 use App\Services\Push\PushChanges;
+use App\Support\Principals;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -196,7 +197,7 @@ final class SharingService
      */
     public static function sharePath(bool $calendar, string $principalUri, string $uri): string
     {
-        $username = str_starts_with($principalUri, 'principals/') ? substr($principalUri, strlen('principals/')) : $principalUri;
+        $username = Principals::username($principalUri) ?? $principalUri;
 
         return ($calendar ? 'calendars/' : 'addressbooks/').$username.'/'.$uri;
     }
@@ -381,10 +382,7 @@ final class SharingService
             throw new InvalidArgumentException('Only the owner\'s calendar can be shared.');
         }
 
-        $principal = (string) $collection->getAttribute('principaluri');
-        $owner = str_starts_with($principal, 'principals/')
-            ? User::query()->where('username', substr($principal, strlen('principals/')))->first()
-            : null;
+        $owner = User::forPrincipal((string) $collection->getAttribute('principaluri'));
 
         if (! $owner instanceof User) {
             throw new InvalidArgumentException('That collection has no owner.');

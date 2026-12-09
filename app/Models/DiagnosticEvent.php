@@ -71,6 +71,13 @@ class DiagnosticEvent extends Model
     public const REASON_REMINDERS_MAIL_OFF = 'reminders: email off';
 
     /**
+     * "Forgot password?" and the set-password page over their limit (PR 120).
+     */
+    public const REASON_PASSWORD_LINK_LIMIT = 'password-link: too many';
+
+    public const REASON_PASSWORD_SET_LIMIT = 'password-set: too many';
+
+    /**
      * Summary row for one address once it passed diagnostics.max_rows_per_address in a window.
      */
     public const REASON_MANY_USERNAMES = 'many usernames';

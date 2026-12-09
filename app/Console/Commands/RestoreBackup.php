@@ -68,7 +68,7 @@ class RestoreBackup extends Command
                 $this->line('The current state was backed up first: '.$current['name']);
             } catch (Throwable $exception) {
                 $this->error('The current state could not be backed up, so nothing was changed. Use --no-backup to restore anyway.');
-                Log::warning('Backup before restore failed', ['exception' => $exception::class]);
+                Log::warning('Backup before restore failed', ['exception' => $exception]);
 
                 return self::FAILURE;
             }
@@ -87,7 +87,7 @@ class RestoreBackup extends Command
 
             return self::FAILURE;
         } catch (Throwable $exception) {
-            Log::error('Restore failed', ['exception' => $exception::class]);
+            Log::error('Restore failed', ['exception' => $exception]);
             $this->error('The restore failed and the database was left as it was: '.$exception::class);
 
             return self::FAILURE;

@@ -248,6 +248,7 @@ final class SettingsTransfer
             'week_start' => __('Week starts on'),
             'rate_limit_max_attempts' => __('Failures per username'),
             'rate_limit_per_address' => __('Failures per address'),
+            'rate_limit_per_account' => __('Failed sign-ins per account per hour'),
             'rate_limit_decay_seconds' => __('Window'),
             'session_lifetime' => __('Session lifetime'),
             'portal' => __('User portal'),

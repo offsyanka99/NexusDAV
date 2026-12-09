@@ -568,11 +568,11 @@ class Files extends PortalPage implements HasTable
     }
 
     /**
-     * The last count of the user's files with the changes since. Without a
-     * count, one is queued for the worker (null: "Counting…"), or made now
-     * within a short budget when no worker runs.
+     * The last count of the user's files with the changes since, and the
+     * Trash. Without a count, one is queued for the worker (null:
+     * "Counting…"), or made now within a short budget when no worker runs.
      *
-     * @return array{bytes: int, files: int, counted_at: int, complete: bool}|null
+     * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
      */
     public static function storage(User $user): ?array
     {
@@ -583,10 +583,11 @@ class Files extends PortalPage implements HasTable
     }
 
     /**
-     * How much of the user's quota the files take, for the bar; null without
-     * a quota. Any use shows at least 1%; past the quota it goes over 100.
+     * How much of the user's quota the files and the Trash take, for the
+     * bar; null without a quota. Any use shows at least 1%; past the quota
+     * it goes over 100.
      *
-     * @param  array{bytes: int, files: int, counted_at: int, complete: bool}  $storage
+     * @param  array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}  $storage
      * @return array{percent: int, text: string, color: string}|null
      */
     public static function quota(User $user, array $storage): ?array
@@ -597,8 +598,9 @@ class Files extends PortalPage implements HasTable
             return null;
         }
 
-        $ratio = $storage['bytes'] / $limit;
-        $percent = $storage['bytes'] > 0 && $ratio < 0.01 ? 1 : (int) floor($ratio * 100);
+        $used = $storage['bytes'] + $storage['trash_bytes'];
+        $ratio = $used / $limit;
+        $percent = $used > 0 && $ratio < 0.01 ? 1 : (int) floor($ratio * 100);
 
         return [
             'percent' => $percent,

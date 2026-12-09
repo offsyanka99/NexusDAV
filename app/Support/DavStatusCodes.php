@@ -96,8 +96,8 @@ final class DavStatusCodes
             [
                 'code' => 507,
                 'name' => __('Insufficient Storage'),
-                'meaning' => __('The disk or quota for the data volume is full, or the upload would leave less than Keep this much free space. The upload was not saved and left nothing behind.'),
-                'check' => __('Free space on the data volume, the Free space figure on the Dashboard, and Keep this much free space on the Settings page.'),
+                'meaning' => __('The disk or quota for the data volume is full, or the upload would leave less than Keep this much free space. The upload was not saved and left nothing behind. A calendar query that matches more than 10,000 items is refused the same way.'),
+                'check' => __('Free space on the data volume, the Free space figure on the Dashboard, and Keep this much free space on the Settings page. For a calendar query, the time range the client asks for.'),
             ],
         ];
     }

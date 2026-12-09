@@ -8,6 +8,13 @@ services:
   nexusdav:
     # Only Caddy talks to the app, so port 8080 is no longer published.
     ports: !reset []
+    networks:
+      - default
+      - edge
+    environment:
+      # Only Caddy shares the edge network with the app, so only its
+      # X-Forwarded-* headers are believed. Keep in line with the subnet below.
+      - TRUSTED_PROXIES=10.250.250.0/28
 
   caddy:
     image: caddy:2
@@ -21,8 +28,18 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - edge
     depends_on:
       - nexusdav
+
+networks:
+  # A fixed subnet so TRUSTED_PROXIES can name it. Pick another private
+  # subnet if this one is in use on the machine.
+  edge:
+    ipam:
+      config:
+        - subnet: 10.250.250.0/28
 
 volumes:
   caddy_data:

@@ -7,16 +7,15 @@ use App\Models\BirthdayCalendar;
 use App\Models\CalendarInstance;
 use App\Models\User;
 use App\Services\Dav\BinaryValue;
-use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\DavWriteLock;
+use App\Services\Dav\GeneratedCalendar;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\ContactFields;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\PortalCollections;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 use Sabre\VObject\Component\VCard;
@@ -108,7 +107,7 @@ final class BirthdayCalendarService
                 $counts['refreshed']++;
             } catch (Throwable $exception) {
                 $counts['failed']++;
-                Log::error('A birthday calendar could not be refreshed', ['calendar_id' => $birthday->calendar_id, 'error' => $exception::class]);
+                Log::error('A birthday calendar could not be refreshed', ['calendar_id' => $birthday->calendar_id, 'exception' => $exception::class]);
             }
         }
 
@@ -183,7 +182,7 @@ final class BirthdayCalendarService
 
     private function write(BirthdayCalendar $row, CalendarInstance $instance): BirthdayChanges
     {
-        $owner = User::query()->where('username', Str::after((string) $instance->principaluri, 'principals/'))->first();
+        $owner = User::forPrincipal((string) $instance->principaluri);
 
         if (! $owner instanceof User) {
             throw new InvalidArgumentException('That user no longer exists.');
@@ -194,32 +193,8 @@ final class BirthdayCalendarService
             return new BirthdayChanges(0, 0, 0);
         }
 
-        $calendarId = (int) $instance->calendarid;
-        $id = [$calendarId, (int) $instance->getKey()];
         [$wanted, $skipped] = $this->wanted($row, $owner);
-        $stored = [];
-
-        foreach (DB::table('calendarobjects')->where('calendarid', $calendarId)->get(['uri', 'calendardata']) as $object) {
-            $stored[(string) $object->uri] = BinaryValue::toString($object->calendardata);
-        }
-
-        $backend = new CalendarBackend(DB::connection()->getPdo());
-        $added = $changed = $removed = 0;
-
-        foreach ($wanted as $uri => $data) {
-            if (! array_key_exists($uri, $stored)) {
-                $backend->createCalendarObject($id, $uri, $data);
-                $added++;
-            } elseif ($stored[$uri] !== $data) {
-                $backend->updateCalendarObject($id, $uri, $data);
-                $changed++;
-            }
-        }
-
-        foreach (array_keys(array_diff_key($stored, $wanted)) as $uri) {
-            $backend->deleteCalendarObject($id, $uri);
-            $removed++;
-        }
+        [$added, $changed, $removed] = GeneratedCalendar::sync((int) $instance->calendarid, (int) $instance->getKey(), $wanted);
 
         $row->last_refreshed_at = now();
 

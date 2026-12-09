@@ -2,6 +2,7 @@
 
 namespace App\Filament\Portal;
 
+use App\Filament\Resources\Users\AppPasswordParts;
 use App\Models\AppPassword;
 use App\Models\User;
 use App\Portal\PortalPage;
@@ -10,17 +11,11 @@ use App\Services\Portal\CurrentPassword;
 use App\Services\Portal\PortalLog;
 use App\Support\PanelErrorTranslator;
 use Closure;
-use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\CheckboxList;
-use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\TextEntry;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\FontFamily;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -58,10 +53,7 @@ class AppPasswords extends PortalPage implements HasTable
             ->description(__('Calendar, contacts and files apps on your devices sign in with an app password, never with your main password. Create one per device, and revoke it when the device is lost or replaced.'))
             ->columns([
                 TextColumn::make('name')->label(__('Name')),
-                TextColumn::make('scopes')
-                    ->label(__('Scopes'))
-                    ->state(fn (AppPassword $record): array => array_map(AppPassword::labelFor(...), $record->grantedScopes()))
-                    ->badge(),
+                AppPasswordParts::scopesColumn(),
                 TextColumn::make('created_at')
                     ->label(__('Created'))
                     ->dateTime()
@@ -98,32 +90,13 @@ class AppPasswords extends PortalPage implements HasTable
                                     $fail(__('The current password is not correct.'));
                                 }
                             }),
-                        TextInput::make('name')
-                            ->label(__('Name'))
-                            ->required()
-                            ->maxLength(255)
-                            ->helperText(__('A label for this device, such as "Pixel 7".')),
-                        DateTimePicker::make('expires_at')
-                            ->label(__('Expires'))
-                            ->helperText(__('Optional.')),
-                        CheckboxList::make('scopes')
-                            ->label(__('Scopes'))
-                            ->options(AppPassword::choices())
-                            ->default(AppPassword::SCOPES)
-                            ->required()
-                            ->helperText(__('What a device with this password can open. It cannot be changed later.')),
+                        ...AppPasswordParts::fields(),
                     ])
                     ->action(function (array $data): void {
                         $user = $this->user();
-                        $expiresAt = $data['expires_at'] ?? null;
 
                         try {
-                            $issued = app(AppPasswordService::class)->issue(
-                                $user,
-                                (string) $data['name'],
-                                is_string($expiresAt) || $expiresAt instanceof DateTimeInterface ? $expiresAt : null,
-                                (array) ($data['scopes'] ?? []),
-                            );
+                            $issued = AppPasswordParts::issue($user, $data);
                         } catch (InvalidArgumentException $exception) {
                             $this->notifyError(__('Could not create the app password'), PanelErrorTranslator::translate($exception->getMessage()));
 
@@ -138,13 +111,7 @@ class AppPasswords extends PortalPage implements HasTable
                     }),
             ])
             ->recordActions([
-                Action::make('revoke')
-                    ->label(__('Revoke'))
-                    ->icon(Heroicon::OutlinedNoSymbol)
-                    ->color('danger')
-                    ->requiresConfirmation()
-                    ->modalDescription(__('Revoking keeps this password but it can no longer be used.'))
-                    ->visible(fn (AppPassword $record): bool => $record->revoked_at === null)
+                AppPasswordParts::revokeAction()
                     ->action(function (AppPassword $record): void {
                         $user = $this->user();
 
@@ -154,10 +121,7 @@ class AppPasswords extends PortalPage implements HasTable
 
                         PortalLog::info('Portal app password revoked', ['username' => $user->username, 'public_id' => $record->public_id]);
 
-                        Notification::make()
-                            ->success()
-                            ->title(__('App password revoked'))
-                            ->send();
+                        AppPasswordParts::revoked();
                     }),
             ]);
     }
@@ -171,12 +135,7 @@ class AppPasswords extends PortalPage implements HasTable
             ->modalHeading(__('App password created'))
             ->modalDescription(__('Copy this password now. It is shown once and is not stored.'))
             ->schema(fn (array $arguments): array => [
-                TextEntry::make('plain_text_token')
-                    ->label(__('Password'))
-                    ->state(is_string($arguments['token'] ?? null) ? $arguments['token'] : '')
-                    ->copyable()
-                    ->wrap()
-                    ->fontFamily(FontFamily::Mono),
+                AppPasswordParts::tokenEntry(is_string($arguments['token'] ?? null) ? $arguments['token'] : ''),
             ])
             ->modalSubmitAction(false)
             ->modalCancelActionLabel(__('Done'))

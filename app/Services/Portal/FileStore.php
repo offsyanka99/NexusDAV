@@ -150,7 +150,17 @@ final class FileStore
     {
         $target = $this->newEntry($user, $parent, $name);
 
-        $this->guard(fn () => $this->storage->makeDirectory($target['absolute']));
+        // A name taken since newEntry() checked it is not used (PR 123).
+        if (! $this->storage->makeNewDirectory($target['absolute'])) {
+            clearstatcache(true, $target['absolute']);
+
+            if ($this->storage->taken($target['absolute'])) {
+                throw new AlreadyExists(true);
+            }
+
+            $this->guard(fn () => $this->storage->makeDirectory($target['absolute']));
+        }
+
         app(PushChanges::class)->fileChanged($target['dav'], false);
 
         return $this->entry($user, $target['absolute'], $target['relative']);

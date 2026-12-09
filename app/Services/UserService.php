@@ -80,7 +80,7 @@ final class UserService
             }
 
             $user = User::withoutEvents(function () use ($username, $displayName, $email, $password, $isAdmin, $isActive, $quota): User {
-                return User::query()->create([
+                return User::query()->forceCreate([
                     'username' => $username,
                     'display_name' => $displayName,
                     'email' => $email,
@@ -176,7 +176,8 @@ final class UserService
                 }
 
                 $previousEmail = (string) $user->email;
-                $user->fill($attributes);
+                $privileged = array_intersect_key($attributes, array_flip(['is_admin', 'is_active', 'quota_bytes']));
+                $user->fill(array_diff_key($attributes, $privileged))->forceFill($privileged);
 
                 if ($user->is_admin && ! is_string($user->getAttributes()['password'] ?? null)) {
                     throw new InvalidArgumentException('An admin must have a password.');
@@ -251,7 +252,7 @@ final class UserService
     public function emailTaken(string $email, ?int $exceptUserId = null): bool
     {
         return User::query()
-            ->whereRaw('lower(email) = lower(?)', [trim($email)])
+            ->where('email', mb_strtolower(trim($email)))
             ->when($exceptUserId !== null, fn ($query) => $query->whereKeyNot($exceptUserId))
             ->exists();
     }

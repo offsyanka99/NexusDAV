@@ -61,8 +61,8 @@ final class ItemTrash
             $auth = $server->getPlugin('auth');
             $principal = $auth instanceof AuthPlugin ? $auth->getCurrentPrincipal() : null;
 
-            if (is_string($principal) && str_starts_with($principal, 'principals/')) {
-                $id = User::query()->where('username', substr($principal, strlen('principals/')))->value('id');
+            if (is_string($principal)) {
+                $id = User::forPrincipal($principal)?->getKey();
                 $this->actorId = $id === null ? null : (int) $id;
             }
         }, self::PRIORITY);
@@ -138,7 +138,7 @@ final class ItemTrash
      */
     private function keep(string $owner, string $kind, array $collection, string $uri, mixed $uid, mixed $title, mixed $body, mixed $etag): void
     {
-        $ownerId = User::query()->where('username', substr($owner, strlen('principals/')))->value('id');
+        $ownerId = User::forPrincipal($owner)?->getKey();
 
         if ($ownerId === null) {
             return;

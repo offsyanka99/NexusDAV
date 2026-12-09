@@ -10,16 +10,13 @@ use App\Services\Dav\CollectionService;
 use App\Services\Holidays\HolidayCatalog;
 use App\Services\UserService;
 use App\Support\PanelErrorTranslator;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\ColorPicker;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
-use Filament\Support\Enums\FontFamily;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -29,10 +26,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Number;
 use InvalidArgumentException;
 use Livewire\Attributes\On;
-use RuntimeException;
 
 class CalendarsRelationManager extends RelationManager
 {
+    use OwnedCollections;
+
     protected static string $relationship = 'calendarInstances';
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
@@ -52,12 +50,8 @@ class CalendarsRelationManager extends RelationManager
                 'objects as notes_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VJOURNAL'),
             ]))
             ->columns([
-                TextColumn::make('uri')
-                    ->label(__('URI'))
-                    ->wrap()
-                    ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),
-                TextColumn::make('displayname')
-                    ->label(__('Name'))
+                $this->wrappedColumn('uri', __('URI')),
+                $this->wrappedColumn('displayname', __('Name'))
                     ->description(function (CalendarInstance $record): ?string {
                         $holiday = $record->calendar?->holiday;
 
@@ -66,26 +60,14 @@ class CalendarsRelationManager extends RelationManager
                         }
 
                         return __('Holidays: :place', ['place' => app(HolidayCatalog::class)->label($holiday->region)]);
-                    })
-                    ->wrap()
-                    ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),
+                    }),
                 $this->countColumn('events_count', __('Events'), 'VEVENT'),
                 $this->countColumn('tasks_count', __('Tasks'), 'VTODO')
                     ->visible(fn (): bool => $this->componentAllowed('VTODO')),
                 $this->countColumn('notes_count', __('Notes'), 'VJOURNAL')
                     ->visible(fn (): bool => $this->componentAllowed('VJOURNAL')),
                 CollectionShareAction::column(),
-                TextColumn::make('dav_path')
-                    ->label(__('DAV path'))
-                    ->fontFamily(FontFamily::Mono)
-                    ->wrap()
-                    ->extraAttributes(['style' => 'overflow-wrap: anywhere;'])
-                    ->state(function (CalendarInstance $record): string {
-                        $owner = $this->getOwnerRecord();
-                        $username = $owner instanceof User ? $owner->username : '';
-
-                        return '/dav/calendars/'.$username.'/'.$record->uri.'/';
-                    }),
+                $this->davPathColumn('calendars'),
             ])
             ->headerActions([
                 Action::make('create')
@@ -204,63 +186,13 @@ class CalendarsRelationManager extends RelationManager
 
     private function uriField(bool $editing): TextInput
     {
-        $field = TextInput::make('uri')
-            ->label(__('URI'))
-            ->maxLength(200);
-
-        if ($editing) {
-            return $field
-                ->disabled()
-                ->dehydrated(false);
-        }
-
-        return $field
-            ->required()
-            ->trim()
-            ->regex(CollectionService::SLUG_PATTERN)
-            ->helperText(__('Lowercase letters, numbers, underscores, and hyphens. Unique for this user.'))
-            ->default(function (): string {
-                $owner = $this->getOwnerRecord();
-
-                return $owner instanceof User
-                    ? app(CollectionService::class)->suggestedCalendarUri($owner)
-                    : UserService::DEFAULT_CALENDAR_URI;
-            })
-            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                if (! is_string($value)) {
-                    $fail(__('The URI must be lowercase and URL-safe.'));
-
-                    return;
-                }
-
-                if (in_array($value, CalendarHome::RESERVED_NAMES, true)) {
-                    $fail(__('This name is reserved.'));
-
-                    return;
-                }
-
-                $owner = $this->getOwnerRecord();
-
-                if ($owner instanceof User && app(CollectionService::class)->calendarUriTaken($owner, $value)) {
-                    $fail(__('That URI is already used.'));
-                }
-            });
-    }
-
-    private function displayNameField(): TextInput
-    {
-        return TextInput::make('display_name')
-            ->label(__('Display name'))
-            ->required()
-            ->maxLength(255);
-    }
-
-    private function descriptionField(): Textarea
-    {
-        return Textarea::make('description')
-            ->label(__('Description'))
-            ->rows(3)
-            ->maxLength(2000);
+        return $this->collectionUriField(
+            $editing,
+            UserService::DEFAULT_CALENDAR_URI,
+            fn (User $owner): string => app(CollectionService::class)->suggestedCalendarUri($owner),
+            fn (User $owner, string $uri): bool => app(CollectionService::class)->calendarUriTaken($owner, $uri),
+            CalendarHome::RESERVED_NAMES,
+        );
     }
 
     private function colorField(): ColorPicker
@@ -329,16 +261,5 @@ class CalendarsRelationManager extends RelationManager
         }
 
         return UserService::DEFAULT_CALENDAR_COLOR;
-    }
-
-    private function owner(): User
-    {
-        $owner = $this->getOwnerRecord();
-
-        if (! $owner instanceof User) {
-            throw new RuntimeException('Calendars belong to a user.');
-        }
-
-        return $owner;
     }
 }

@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AssertsUserRowLock;
 use Tests\Support\PushHelpers;
 use Tests\TestCase;
 
@@ -26,7 +27,7 @@ use Tests\TestCase;
  */
 class PushRegistrationTest extends TestCase
 {
-    use PushHelpers, RefreshDatabase;
+    use AssertsUserRowLock, PushHelpers, RefreshDatabase;
 
     private User $ada;
 
@@ -361,13 +362,22 @@ class PushRegistrationTest extends TestCase
         $this->assertSame(1, PushSubscription::query()->where('user_id', $this->ada->getKey())->count());
     }
 
+    public function test_the_per_user_limit_is_counted_after_the_user_row_is_locked(): void
+    {
+        $this->assertUserRowLockedBeforeCheck('push_subscriptions', fn () => $this->register('/dav/calendars/ada/default/', 'ada', $this->adaToken)->assertCreated());
+    }
+
     public function test_the_client_keys_are_stored_encrypted(): void
     {
         [$publicKey, $authSecret] = $this->clientKeys();
         $row = $this->subscribe('/dav/calendars/ada/default/', 'ada', $this->adaToken, ['publicKey' => $publicKey, 'authSecret' => $authSecret]);
 
-        $raw = DB::table('push_subscriptions')->where('id', $row->id)->first(['public_key', 'auth_secret']);
+        $raw = DB::table('push_subscriptions')->where('id', $row->id)->first(['push_resource', 'public_key', 'auth_secret']);
         $this->assertNotNull($raw);
+        $this->assertStringStartsWith('https://', (string) $row->fresh()?->push_resource);
+        $this->assertStringNotContainsString('://', (string) $raw->push_resource);
+        $this->assertSame($row->fresh()?->push_resource, Crypt::decryptString((string) $raw->push_resource));
+        $this->assertArrayNotHasKey('push_resource', $row->toArray());
         $this->assertNotSame($publicKey, $raw->public_key);
         $this->assertStringNotContainsString($publicKey, (string) $raw->public_key);
         $this->assertStringNotContainsString($authSecret, (string) $raw->auth_secret);

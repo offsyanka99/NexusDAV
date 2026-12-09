@@ -316,6 +316,10 @@ class BackupTest extends TestCase
             'unknown table' => [$this->rewrite($source, manifest: fn (array $m): array => [...$m, 'tables' => [...$m['tables'], 'jobs' => ['columns' => ['id'], 'rows' => 0]]]), 'This is not a NexusDAV backup.'],
             'path outside' => [$this->rewrite($source, extra: ['files/../escape.txt' => 'x']), 'The archive has an entry that a backup does not have.'],
             'unexpected entry' => [$this->rewrite($source, extra: ['database/../../x.jsonl' => 'x']), 'The archive has an entry that a backup does not have.'],
+            'symbolic link' => [$this->withEntries($source, $this->entry('files/ada/link', '2')), 'The archive has an entry that a backup does not have.'],
+            'hard link' => [$this->withEntries($source, $this->entry('files/ada/link', '1')), 'The archive has an entry that a backup does not have.'],
+            'absolute name' => [$this->withEntries($source, $this->entry($this->base.'/escape.txt', '0', 'x')), 'The archive has an entry that a backup does not have.'],
+            'pax path outside' => [$this->withEntries($source, $this->entry('PaxHeader', 'x', $this->paxRecord('path', 'files/../../escape.txt')).$this->entry('files/ada/ok.txt', '0', 'x')), 'The archive has an entry that a backup does not have.'],
             'missing table' => [$this->rewrite($source, drop: 'database/users.jsonl'), 'The archive is incomplete.'],
             'bad row' => [$this->rewrite($source, replace: ['database/users.jsonl' => "[1]\n"]), 'The archive is damaged.'],
             'not gzip' => [$this->write('not an archive'), 'This is not a NexusDAV backup.'],
@@ -340,6 +344,43 @@ class BackupTest extends TestCase
             $this->assertSame([], glob($this->base.'/.nexusdav-restore-*'), $case);
             $this->assertFalse(app(ResetFlag::class)->active(), $case);
         }
+    }
+
+    public function test_a_restore_without_room_to_unpack_changes_nothing(): void
+    {
+        config(['nexusdav.backup.files' => true]);
+        $this->dav('PUT', '/dav/files/ada/a.txt', [], 'kept')->assertCreated();
+        $source = $this->backups.'/'.app(BackupWriter::class)->create(true)['name'];
+        $this->dav('PUT', '/dav/files/ada/a.txt', [], 'changed')->assertNoContent();
+        app(UserService::class)->create(['username' => 'carol', 'display_name' => 'Carol', 'email' => 'carol@example.com']);
+        $counts = $this->counts();
+        $restorer = app(BackupRestorer::class);
+        $asked = [];
+        // Room for the first entries, then 64 MB plus one byte short.
+        $restorer->freeSpace = function (string $folder) use (&$asked): float {
+            $asked[] = $folder;
+
+            return count($asked) < 3 ? 1e12 : 67108863.0;
+        };
+
+        try {
+            $restorer->restore($source);
+            $this->fail('The restore did not stop.');
+        } catch (BackupFailed $exception) {
+            $this->assertSame('Not enough free space to unpack the backup.', $exception->getMessage());
+            $this->assertFalse($exception->changed);
+        }
+
+        $this->assertCount(3, $asked);
+        $this->assertStringStartsWith($this->base.'/.nexusdav-restore-', $asked[0]);
+        $this->assertSame($counts, $this->counts());
+        $this->assertSame('changed', file_get_contents($this->root.'/ada/a.txt'));
+        $this->assertSame([], glob($this->base.'/.nexusdav-restore-*'));
+        $this->assertFalse(app(ResetFlag::class)->active());
+
+        $restorer->freeSpace = fn (string $folder): float => 1e12;
+        $restorer->restore($source);
+        $this->assertSame('kept', file_get_contents($this->root.'/ada/a.txt'));
     }
 
     public function test_the_backups_page_backs_up_lists_and_deletes(): void
@@ -453,6 +494,32 @@ class BackupTest extends TestCase
         $writer->close();
 
         return $target;
+    }
+
+    /**
+     * Copies an archive with raw tar entries added before its end blocks.
+     */
+    private function withEntries(string $source, string $entries): string
+    {
+        $tar = (string) gzdecode((string) file_get_contents($source));
+
+        return $this->write((string) gzencode(substr($tar, 0, -1024).$entries.str_repeat("\0", 1024)));
+    }
+
+    /**
+     * One tar entry of any type, with its data padded to whole blocks.
+     */
+    private function entry(string $name, string $type, string $contents = ''): string
+    {
+        $header = (new \ReflectionMethod(TarWriter::class, 'block'))->invoke(null, $name, strlen($contents), 0o644, time(), $type);
+        $padding = (512 - strlen($contents) % 512) % 512;
+
+        return $header.$contents.str_repeat("\0", $padding);
+    }
+
+    private function paxRecord(string $key, string $value): string
+    {
+        return (new \ReflectionMethod(TarWriter::class, 'paxRecord'))->invoke(null, $key, $value);
     }
 
     private function write(string $contents): string

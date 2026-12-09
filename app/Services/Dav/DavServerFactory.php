@@ -4,10 +4,15 @@ namespace App\Services\Dav;
 
 use App\Models\AppPassword;
 use App\Services\Dav\Push\PushPlugin;
+use App\Services\Push\PushChanges;
 use Closure;
+use DateTimeImmutable;
+use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Sabre\CalDAV\Plugin as CalDavPlugin;
+use Sabre\CalDAV\Xml\Request\CalendarMultiGetReport;
+use Sabre\CalDAV\Xml\Request\CalendarQueryReport;
 use Sabre\DAV\Auth\Plugin as AuthPlugin;
 use Sabre\DAV\Exception as DavException;
 use Sabre\DAV\Exception\Conflict;
@@ -43,6 +48,11 @@ final class DavServerFactory
         'files' => AppPassword::SCOPE_FILES,
     ];
 
+    /**
+     * The longest time range a calendar report may expand (PR 124).
+     */
+    public const MAX_EXPAND_YEARS = 10;
+
     public function __construct(private DavAuthBackend $auth) {}
 
     public function make(): Server
@@ -62,9 +72,23 @@ final class DavServerFactory
         }
 
         $files = app(FileStorage::class);
+        /** @var Server|null $server */
+        $server = null;
 
         if ($this->enabled('files')) {
-            $nodes[] = new FilesRoot($principals, $files, 'principals');
+            // By reference: the server is made after its nodes. A COPY
+            // writes its files through createFile() as a PUT does.
+            $createOnly = function () use (&$server): bool {
+                if (! $server instanceof Server) {
+                    return false;
+                }
+
+                $request = $server->httpRequest;
+
+                return trim((string) $request->getHeader('If-None-Match')) === '*'
+                    || (strtoupper($request->getMethod()) === 'COPY' && strtoupper(trim((string) $request->getHeader('Overwrite'))) === 'F');
+            };
+            $nodes[] = new FilesRoot($principals, $files, 'principals', $createOnly);
         }
 
         $server = new Server($nodes);
@@ -97,6 +121,10 @@ final class DavServerFactory
 
         if ($this->enabled('caldav')) {
             $server->addPlugin(new CalDavPlugin);
+            // Before the CalDAV plugin (priority 100) answers the report.
+            $server->on('report', function (string $reportName, mixed $report): void {
+                self::limitExpand($report);
+            }, 90);
         }
 
         if ($this->enabled('carddav')) {
@@ -164,8 +192,41 @@ final class DavServerFactory
                 Log::error('DAV request failed', ['exception' => $exception]);
             }
         });
+        $server->on('exception', function () use ($server): void {
+            $this->removePartialCopy($server);
+        });
 
         return $server;
+    }
+
+    /**
+     * A folder COPY that fails part way, at a full quota say, would leave
+     * the files copied so far. The folder this request made goes, outright:
+     * it holds nothing that is not still at the source. A folder another
+     * request made in the meantime stays.
+     */
+    private function removePartialCopy(Server $server): void
+    {
+        $request = $server->httpRequest;
+        $destination = $request->getHeader('Destination');
+
+        if (strtoupper($request->getMethod()) !== 'COPY' || ! self::underFiles($request->getPath()) || ! is_string($destination) || $destination === '') {
+            return;
+        }
+
+        try {
+            $target = $server->calculateUri($destination);
+            $node = $server->tree->getNodeForPath($target);
+
+            if ($node instanceof FileDirectory && $node->deleteIfMade()) {
+                $server->tree->markDirty($target);
+                app(PushChanges::class)->fileChanged($target, true);
+            }
+        } catch (DavException) {
+            return;
+        } catch (Throwable $exception) {
+            Log::error('A partial COPY could not be removed', ['exception' => $exception]);
+        }
     }
 
     private function clientShareRequest(RequestInterface $request): bool
@@ -357,6 +418,26 @@ final class DavServerFactory
     }
 
     /**
+     * A calendar-query or calendar-multiget that expands recurrences over
+     * more than MAX_EXPAND_YEARS is refused (PR 124): each occurrence is a
+     * component in the answer.
+     */
+    private static function limitExpand(mixed $report): void
+    {
+        if (! $report instanceof CalendarQueryReport && ! $report instanceof CalendarMultiGetReport) {
+            return;
+        }
+
+        $start = $report->expand['start'] ?? null;
+        $end = $report->expand['end'] ?? null;
+
+        if ($start instanceof DateTimeInterface && $end instanceof DateTimeInterface
+            && DateTimeImmutable::createFromInterface($start)->modify('+'.self::MAX_EXPAND_YEARS.' years') < $end) {
+            throw new Forbidden('An expanded time range cannot be longer than '.self::MAX_EXPAND_YEARS.' years.');
+        }
+    }
+
+    /**
      * A file COPY or MOVE changes the disk before the dead properties follow
      * in their own transaction, and the disk is not rolled back with it. If
      * the properties fail, the file change is undone, so the bytes and their
@@ -377,7 +458,7 @@ final class DavServerFactory
             try {
                 $undo();
             } catch (Throwable $undoFailure) {
-                Log::error('A file COPY or MOVE could not be undone after its properties failed', ['error' => $undoFailure::class]);
+                Log::error('A file COPY or MOVE could not be undone after its properties failed', ['exception' => $undoFailure]);
             }
 
             throw $exception;

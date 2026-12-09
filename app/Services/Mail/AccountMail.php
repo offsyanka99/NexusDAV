@@ -7,7 +7,7 @@ use Filament\Facades\Filament;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use SensitiveParameter;
 
 /**
@@ -52,7 +52,7 @@ class AccountMail
             ['email' => (string) $user->email],
             function (CanResetPassword $user, #[SensitiveParameter] string $token) use ($panel, $newAccount, &$sent): void {
                 if ($user instanceof User) {
-                    $sent = $this->passwordLink($user, Filament::getPanel($panel)->getResetPasswordUrl($token, $user), $newAccount);
+                    $sent = $this->passwordLink($user, self::resetUrl($panel, $token, $user), $newAccount);
                 }
             },
         );
@@ -62,6 +62,25 @@ class AccountMail
         }
 
         return $sent;
+    }
+
+    /**
+     * The signed link on APP_URL, never on the host or scheme of the request:
+     * a forged Host or X-Forwarded-Host would otherwise send the token there.
+     */
+    private static function resetUrl(string $panel, #[SensitiveParameter] string $token, User $user): string
+    {
+        $root = rtrim((string) config('app.url'), '/');
+        $scheme = parse_url($root, PHP_URL_SCHEME);
+        URL::useOrigin($root);
+        URL::forceScheme(is_string($scheme) ? $scheme : null);
+
+        try {
+            return Filament::getPanel($panel)->getResetPasswordUrl($token, $user);
+        } finally {
+            URL::useOrigin(null);
+            URL::forceScheme(null);
+        }
     }
 
     /**
@@ -147,20 +166,17 @@ class AccountMail
             return false;
         }
 
-        $key = 'nexusdav-account-mail:'.$user->getKey();
+        $key = (string) $user->getKey();
 
-        if (RateLimiter::tooManyAttempts($key, self::PER_HOUR)) {
-            RateLimiter::hit($key, 3600);
+        if (! MailLimits::allow('account', $key, self::PER_HOUR)) {
             Log::notice('Mail not sent: hourly limit of account mail', [
                 'type' => $type,
                 'username' => $user->username,
-                'over' => RateLimiter::attempts($key) - self::PER_HOUR,
+                'over' => MailLimits::over('account', $key, self::PER_HOUR),
             ]);
 
             return false;
         }
-
-        RateLimiter::hit($key, 3600);
 
         return $this->mail->queue($this->templates->apply(new MailMessage($type, $user->email, $subject, $text), $template, $user->resolvedLocale(), $values));
     }

@@ -10,8 +10,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * A WebDAV-Push registration (docs/design/webdav-push.md). The client's
- * key and auth secret are encrypted with APP_KEY.
+ * A WebDAV-Push registration (docs/design/webdav-push.md). The push
+ * service address and the client's key and auth secret are encrypted with
+ * APP_KEY.
  *
  * @property int $id
  * @property string $registration
@@ -51,7 +52,7 @@ use Illuminate\Support\Carbon;
     'last_failure_at',
     'last_failure',
 ])]
-#[Hidden(['public_key', 'auth_secret'])]
+#[Hidden(['push_resource', 'public_key', 'auth_secret'])]
 class PushSubscription extends Model
 {
     /**
@@ -90,6 +91,7 @@ class PushSubscription extends Model
     protected function casts(): array
     {
         return [
+            'push_resource' => 'encrypted',
             'public_key' => 'encrypted',
             'auth_secret' => 'encrypted',
             'properties' => 'array',

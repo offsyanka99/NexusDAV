@@ -16,6 +16,7 @@ use App\Services\SettingsService;
 use App\Services\UserService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -352,6 +353,25 @@ class AccountMailTest extends TestCase
         app(AccountMail::class)->passwordLink($ada, 'https://dav.example.com/link');
 
         $this->assertSame('Сброс пароля NexusDAV', $this->sole(AccountMail::PASSWORD_LINK)->message->subject);
+    }
+
+    public function test_a_password_link_uses_app_url_not_the_request_host(): void
+    {
+        config(['app.url' => 'https://dav.example.com']);
+        $ada = $this->makeUser('ada');
+        url()->setRequest(Request::create('http://evil.example.net/password-reset/request', 'POST', server: [
+            'HTTP_X_FORWARDED_HOST' => 'evil.example.net',
+        ]));
+
+        $this->assertTrue(app(AccountMail::class)->sendPasswordLink($ada, 'portal'));
+
+        [$url] = $this->link($this->sole(AccountMail::PASSWORD_LINK));
+        $this->assertStringStartsWith('https://dav.example.com/', $url);
+        $this->assertStringNotContainsString('evil.example.net', $url);
+        $this->assertSame('http://evil.example.net', url('/'), 'The forced root is reset after the link.');
+
+        $this->get($url)->assertOk();
+        $this->get(str_replace('https://dav.example.com', 'http://evil.example.net', $url))->assertForbidden();
     }
 
     /**

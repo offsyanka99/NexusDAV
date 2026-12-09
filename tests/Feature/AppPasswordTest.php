@@ -8,11 +8,12 @@ use App\Services\UserService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Tests\Support\AssertsUserRowLock;
 use Tests\TestCase;
 
 class AppPasswordTest extends TestCase
 {
-    use RefreshDatabase;
+    use AssertsUserRowLock, RefreshDatabase;
 
     public function test_app_password_lookup_hash_revoke_expiry_and_last_used_interval(): void
     {
@@ -177,5 +178,12 @@ class AppPasswordTest extends TestCase
         DB::table('app_passwords')->where('public_id', 'pid1')->update(['expires_at' => now()->subMinute()]);
         $service->issue($ada, 'another');
         $this->assertSame(AppPasswordService::MAX_PER_USER + 2, AppPassword::query()->where('user_id', $ada->getKey())->count());
+    }
+
+    public function test_the_limit_is_counted_after_the_user_row_is_locked(): void
+    {
+        $ada = app(UserService::class)->create(['username' => 'ada', 'display_name' => 'Ada', 'email' => 'ada@example.com']);
+
+        $this->assertUserRowLockedBeforeCheck('app_passwords', fn () => app(AppPasswordService::class)->issue($ada, 'phone'));
     }
 }

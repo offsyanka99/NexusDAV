@@ -1,6 +1,7 @@
 <?php
 
 use App\Logging\ContainerLineFormatter;
+use App\Logging\RedactDetails;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -64,6 +65,7 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'tap' => [RedactDetails::class],
         ],
 
         'daily' => [
@@ -72,6 +74,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'max_files' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'tap' => [RedactDetails::class],
         ],
 
         'monthly' => [
@@ -80,6 +83,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'max_files' => 3,
             'replace_placeholders' => true,
+            'tap' => [RedactDetails::class],
         ],
 
         'slack' => [
@@ -89,6 +93,7 @@ return [
             'emoji' => env('LOG_SLACK_EMOJI', ':boom:'),
             'level' => env('LOG_LEVEL', 'critical'),
             'replace_placeholders' => true,
+            'tap' => [RedactDetails::class],
         ],
 
         'papertrail' => [
@@ -101,6 +106,7 @@ return [
                 'connectionString' => 'tls://'.env('PAPERTRAIL_URL').':'.env('PAPERTRAIL_PORT'),
             ],
             'processors' => [PsrLogMessageProcessor::class],
+            'tap' => [RedactDetails::class],
         ],
 
         'stderr' => [
@@ -113,6 +119,7 @@ return [
             // A level word at the start of each line, so log viewers can read it.
             'formatter' => env('LOG_STDERR_FORMATTER', ContainerLineFormatter::class),
             'processors' => [PsrLogMessageProcessor::class],
+            'tap' => [RedactDetails::class],
         ],
 
         'syslog' => [
@@ -120,12 +127,14 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'facility' => env('LOG_SYSLOG_FACILITY', LOG_USER),
             'replace_placeholders' => true,
+            'tap' => [RedactDetails::class],
         ],
 
         'errorlog' => [
             'driver' => 'errorlog',
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'tap' => [RedactDetails::class],
         ],
 
         'null' => [

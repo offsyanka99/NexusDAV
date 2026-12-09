@@ -2,6 +2,7 @@
 
 namespace App\Services\Portal\Import;
 
+use App\Services\Portal\Exceptions\InvalidItem;
 use Generator;
 
 /**
@@ -42,6 +43,10 @@ final class VCardSplitter
             }
 
             $card .= $line['raw'];
+
+            if (strlen($card) > ContentLines::MAX_ITEM_BYTES) {
+                throw new InvalidItem(ContentLines::ITEM_TOO_LARGE);
+            }
 
             if ($depth === 1 && $line['name'] === 'FN' && $label === null) {
                 $text = trim(strtr($line['value'], ['\\n' => ' ', '\\,' => ',', '\\;' => ';', '\\\\' => '\\']));

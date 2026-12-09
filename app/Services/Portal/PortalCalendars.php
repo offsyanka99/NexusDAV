@@ -10,6 +10,7 @@ use App\Services\Birthdays\BirthdayCalendarService;
 use App\Services\Birthdays\BirthdayChanges;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\CollectionService;
+use App\Services\Dav\DavWriteLock;
 use App\Services\Holidays\HolidayCalendarService;
 use App\Services\Holidays\HolidayChanges;
 use App\Services\Portal\Exceptions\InvalidItem;
@@ -76,7 +77,10 @@ final class PortalCalendars
             throw new InvalidItem('Color must be #RRGGBB.');
         }
 
-        DB::transaction(fn () => app(CalendarBackend::class)->updateCollection($ref->id, (int) $instance->getKey(), $name, $instance->description, $color));
+        DB::transaction(function () use ($ref, $instance, $name, $color): void {
+            DavWriteLock::lockCalendar($ref->id);
+            app(CalendarBackend::class)->updateCollection($ref->id, (int) $instance->getKey(), $name, $instance->description, $color);
+        });
     }
 
     public function delete(User $user, int $calendarId): void

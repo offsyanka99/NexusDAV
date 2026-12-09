@@ -9,7 +9,6 @@ use App\Services\DiagnosticEventWriter;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
 use Sabre\VObject\Component;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\ParseException;
@@ -193,18 +192,15 @@ class Invitations
      */
     private function queue(User $user, string $organizer, array $messages): void
     {
-        $key = 'nexusdav-invitation-mail:'.$user->getKey();
         $over = 0;
 
         foreach ($messages as $message) {
-            if (RateLimiter::tooManyAttempts($key, self::PER_HOUR)) {
-                RateLimiter::hit($key, 3600);
+            if (! MailLimits::allow('invitation', (string) $user->getKey(), self::PER_HOUR)) {
                 $over++;
 
                 continue;
             }
 
-            RateLimiter::hit($key, 3600);
             $cancel = $message['kind'] === self::CANCEL;
             [$subject, $text, $values] = $this->text($user, $organizer, $message['kind'], self::master($message['calendar']));
 
@@ -338,7 +334,7 @@ class Invitations
 
         $local = DB::table('principals')
             ->whereNotNull('email')
-            ->whereIn(DB::raw('lower(email)'), array_keys($found))
+            ->whereIn('email', array_keys($found))
             ->pluck('email')
             ->map(static fn (mixed $email): string => mb_strtolower((string) $email))
             ->all();
@@ -352,7 +348,7 @@ class Invitations
      */
     private function organizer(string $address, int $calendarId): ?User
     {
-        $user = User::query()->where(DB::raw('lower(email)'), $address)->where('is_active', true)->first();
+        $user = User::query()->where('email', $address)->where('is_active', true)->first();
 
         if (! $user instanceof User) {
             return null;

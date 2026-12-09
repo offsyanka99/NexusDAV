@@ -8,14 +8,11 @@ use App\Models\User;
 use App\Services\Dav\CollectionService;
 use App\Services\UserService;
 use App\Support\PanelErrorTranslator;
-use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
-use Filament\Support\Enums\FontFamily;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -23,10 +20,11 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 use Livewire\Attributes\On;
-use RuntimeException;
 
 class AddressBooksRelationManager extends RelationManager
 {
+    use OwnedCollections;
+
     protected static string $relationship = 'addressBooks';
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
@@ -41,29 +39,13 @@ class AddressBooksRelationManager extends RelationManager
     {
         return $table
             ->columns([
-                TextColumn::make('uri')
-                    ->label(__('URI'))
-                    ->wrap()
-                    ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),
-                TextColumn::make('displayname')
-                    ->label(__('Name'))
-                    ->wrap()
-                    ->extraAttributes(['style' => 'word-break: normal; overflow-wrap: anywhere;']),
+                $this->wrappedColumn('uri', __('URI')),
+                $this->wrappedColumn('displayname', __('Name')),
                 TextColumn::make('cards_count')
                     ->label(__('Contacts'))
                     ->counts('cards'),
                 CollectionShareAction::column(),
-                TextColumn::make('dav_path')
-                    ->label(__('DAV path'))
-                    ->fontFamily(FontFamily::Mono)
-                    ->wrap()
-                    ->extraAttributes(['style' => 'overflow-wrap: anywhere;'])
-                    ->state(function (AddressBook $record): string {
-                        $owner = $this->getOwnerRecord();
-                        $username = $owner instanceof User ? $owner->username : '';
-
-                        return '/dav/addressbooks/'.$username.'/'.$record->uri.'/';
-                    }),
+                $this->davPathColumn('addressbooks'),
             ])
             ->headerActions([
                 Action::make('create')
@@ -160,67 +142,11 @@ class AddressBooksRelationManager extends RelationManager
 
     private function uriField(bool $editing): TextInput
     {
-        $field = TextInput::make('uri')
-            ->label(__('URI'))
-            ->maxLength(200);
-
-        if ($editing) {
-            return $field
-                ->disabled()
-                ->dehydrated(false);
-        }
-
-        return $field
-            ->required()
-            ->trim()
-            ->regex(CollectionService::SLUG_PATTERN)
-            ->helperText(__('Lowercase letters, numbers, underscores, and hyphens. Unique for this user.'))
-            ->default(function (): string {
-                $owner = $this->getOwnerRecord();
-
-                return $owner instanceof User
-                    ? app(CollectionService::class)->suggestedAddressBookUri($owner)
-                    : UserService::DEFAULT_ADDRESS_BOOK_URI;
-            })
-            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                if (! is_string($value)) {
-                    $fail(__('The URI must be lowercase and URL-safe.'));
-
-                    return;
-                }
-
-                $owner = $this->getOwnerRecord();
-
-                if ($owner instanceof User && app(CollectionService::class)->addressBookUriTaken($owner, $value)) {
-                    $fail(__('That URI is already used.'));
-                }
-            });
-    }
-
-    private function displayNameField(): TextInput
-    {
-        return TextInput::make('display_name')
-            ->label(__('Display name'))
-            ->required()
-            ->maxLength(255);
-    }
-
-    private function descriptionField(): Textarea
-    {
-        return Textarea::make('description')
-            ->label(__('Description'))
-            ->rows(3)
-            ->maxLength(2000);
-    }
-
-    private function owner(): User
-    {
-        $owner = $this->getOwnerRecord();
-
-        if (! $owner instanceof User) {
-            throw new RuntimeException('Address books belong to a user.');
-        }
-
-        return $owner;
+        return $this->collectionUriField(
+            $editing,
+            UserService::DEFAULT_ADDRESS_BOOK_URI,
+            fn (User $owner): string => app(CollectionService::class)->suggestedAddressBookUri($owner),
+            fn (User $owner, string $uri): bool => app(CollectionService::class)->addressBookUriTaken($owner, $uri),
+        );
     }
 }
