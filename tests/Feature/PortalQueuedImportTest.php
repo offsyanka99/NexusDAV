@@ -376,10 +376,12 @@ class PortalQueuedImportTest extends TestCase
 
     public function test_a_line_too_long_fails_the_queued_import_with_its_reason(): void
     {
-        config(['nexusdav.import.queued_from' => 1]);
         Queue::fake();
-        $this->importOnThePage($this->calendarFile("BEGIN:VEVENT\r\nUID:long\r\nDESCRIPTION:".str_repeat('a', ContentLines::MAX_LINE_BYTES)."\r\nEND:VEVENT\r\n"));
-        $run = PortalImport::query()->firstOrFail();
+        // Queued directly: the page's upload limit follows PHP's upload_max_filesize (2M on CI).
+        $source = $this->root.'/long.ics';
+        file_put_contents($source, $this->calendarFile("BEGIN:VEVENT\r\nUID:long\r\nDESCRIPTION:".str_repeat('a', ContentLines::MAX_LINE_BYTES)."\r\nEND:VEVENT\r\n"));
+        $ref = app(PortalCollections::class)->find($this->ada, CollectionRef::CALENDAR, $this->calendarId($this->ada));
+        $run = app(ImportJobs::class)->queue($this->ada, $ref, $source, (int) filesize($source), false);
 
         app(ImportJobs::class)->execute($run);
 
