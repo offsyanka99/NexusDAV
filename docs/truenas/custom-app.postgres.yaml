@@ -29,7 +29,7 @@
 
 services:
   nexusdav:
-    image: ghcr.io/offsyanka99/nexusdav:2.3.0
+    image: ghcr.io/offsyanka99/nexusdav:2.4.0
     restart: unless-stopped
     # Ceilings, not reserved amounts. One FrankenPHP process: OPcache is
     # 128 MB and a request may use up to 128 MB. Raise these if the app is
@@ -43,6 +43,10 @@ services:
       - "8080:8080" # CHANGE ME if port 8080 is already used by another app
     volumes:
       - /mnt/tank/apps/nexusdav/data:/data # CHANGE ME: your dataset path
+      # Files on a dataset or NFS share of their own: uncomment this line and
+      # NEXUSDAV_FILES_PATH below, here and in the worker (docs/guide.md,
+      # Keeping files on a volume of their own).
+      # - /mnt/tank/usersdata/files:/files
     environment:
       APP_URL: https://dav.example.com # CHANGE ME: the address clients will use
       ADMIN_EMAIL: admin@example.com # CHANGE ME
@@ -57,6 +61,7 @@ services:
       # becomes the owner of the dataset above. 0 (root) is refused.
       PUID: "568"
       PGID: "568"
+      # NEXUSDAV_FILES_PATH: /files
       # Delete the line to use the default (debug). Use info or higher once
       # the server is running normally.
       # LOG_LEVEL: info
@@ -84,7 +89,7 @@ services:
   # the leading "# " from every line of this block. It runs the same image
   # in worker mode with the same dataset: no port, no migrations.
   # nexusdav-worker:
-  #   image: ghcr.io/offsyanka99/nexusdav:2.3.0 # the same version as nexusdav above
+  #   image: ghcr.io/offsyanka99/nexusdav:2.4.0 # the same version as nexusdav above
   #   command: ["worker"]
   #   restart: unless-stopped
   #   deploy:
@@ -94,6 +99,7 @@ services:
   #         memory: 256M
   #   volumes:
   #     - /mnt/tank/apps/nexusdav/data:/data # CHANGE ME: the same dataset path as nexusdav
+  #     # - /mnt/tank/usersdata/files:/files # the same as nexusdav
   #   environment:
   #     DB_CONNECTION: pgsql
   #     DB_HOST: postgres
@@ -103,6 +109,7 @@ services:
   #     DB_PASSWORD: change-me-too # CHANGE ME: the same as DB_PASSWORD above
   #     PUID: "568" # the same as nexusdav
   #     PGID: "568"
+  #     # NEXUSDAV_FILES_PATH: /files # the same as nexusdav
   #   depends_on:
   #     nexusdav:
   #       condition: service_healthy
