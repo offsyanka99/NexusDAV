@@ -5,6 +5,7 @@ namespace App\Filament\Portal;
 use App\Models\User;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
+use App\Services\FilesVolume;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\FileStore;
 use App\Services\Portal\PortalLog;
@@ -13,6 +14,7 @@ use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
@@ -36,6 +38,22 @@ class FilesTrash extends PortalPage implements HasTable
     protected static ?string $slug = 'files/trash';
 
     protected string $view = 'filament.portal.files.trash';
+
+    /**
+     * The files volume is not mounted (M34): the page says so instead.
+     */
+    public bool $unavailable = false;
+
+    public function mount(): void
+    {
+        $this->unavailable = ! app(FilesVolume::class)->available();
+    }
+
+    #[Unexposed]
+    public function getView(): string
+    {
+        return $this->unavailable ? 'filament.portal.files.unavailable' : parent::getView();
+    }
 
     public function getTitle(): string
     {
@@ -127,6 +145,10 @@ class FilesTrash extends PortalPage implements HasTable
      */
     protected function getViewData(): array
     {
+        if ($this->unavailable) {
+            return [];
+        }
+
         $size = app(FileStore::class)->trashSize($this->user());
 
         return [

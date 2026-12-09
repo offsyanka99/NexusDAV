@@ -21,6 +21,13 @@ abstract class TestCase extends BaseTestCase
         $backups = sys_get_temp_dir().'/nexusdav-test-backups-'.bin2hex(random_bytes(6));
         config(['nexusdav.backup.path' => $backups]);
         $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($backups));
+
+        // The files volume id (FilesVolume) and the reset flag go here, not
+        // next to a test's file storage folder, which may be the system temp folder.
+        $data = sys_get_temp_dir().'/nexusdav-test-data-'.bin2hex(random_bytes(6));
+        $files = $data.'/files';
+        config(['nexusdav.data_path' => $data, 'nexusdav.files.path' => $files]);
+        $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($data));
     }
 
     protected function tearDown(): void

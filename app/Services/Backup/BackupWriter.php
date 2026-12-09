@@ -4,6 +4,7 @@ namespace App\Services\Backup;
 
 use App\Services\Dav\BinaryValue;
 use App\Services\Dav\FileStorage;
+use App\Services\FilesVolume;
 use FilesystemIterator;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
@@ -50,10 +51,16 @@ final class BackupWriter
     /**
      * @return array{name: string, bytes: int, rows: int, files: int, skipped: int}
      *
-     * @throws BackupFailed when the volume has too little free space
+     * @throws BackupFailed when the volume has too little free space, or the
+     *                      files are asked for and their volume is not available
      */
     public function create(bool $withFiles): array
     {
+        // A backup without the files would push older ones with them out of Backups to keep.
+        if ($withFiles && ! app(FilesVolume::class)->available()) {
+            throw new BackupFailed(BackupFailed::FILES_UNAVAILABLE);
+        }
+
         $directory = $this->backups->ensureDirectory();
         $this->checkSpace($directory);
 
@@ -219,20 +226,20 @@ final class BackupWriter
     }
 
     /**
-     * Every folder and regular file under the storage root, except the
-     * uploads in progress and the backups folder. Symbolic links are not
-     * followed and not saved; a file removed during the walk is skipped.
+     * Every folder and regular file in the homes and the trash, except the
+     * backups folder. Symbolic links are not followed and not saved; a file
+     * removed during the walk is skipped.
      *
      * @return array{0: int, 1: int} files added, files skipped
      */
     private function addFiles(TarWriter $writer, string $backups): array
     {
         $root = $this->storage->root();
-        $excluded = [$root.'/'.FileStorage::UPLOADS, $backups];
         $iterator = new RecursiveIteratorIterator(
             new RecursiveCallbackFilterIterator(
                 new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-                fn (SplFileInfo $file): bool => ! $file->isLink() && ! in_array($file->getPathname(), $excluded, true) && ($file->isDir() || $file->isFile()),
+                fn (SplFileInfo $file): bool => ! $file->isLink() && $file->getPathname() !== $backups && ($file->isDir() || $file->isFile())
+                    && ($file->getPath() !== $root || FileStorage::isRootEntry($file->getFilename())),
             ),
             RecursiveIteratorIterator::SELF_FIRST,
             RecursiveIteratorIterator::CATCH_GET_CHILD,

@@ -3,6 +3,7 @@
 namespace App\Services\Backup;
 
 use App\Services\Dav\FileStorage;
+use App\Services\FilesVolume;
 use App\Services\Push\PushKeys;
 use App\Services\ResetFlag;
 use App\Services\ResetGate;
@@ -22,7 +23,7 @@ use Throwable;
  * Puts a backup archive (BackupWriter) back, replacing every row and, when
  * the archive has them, every file.
  *
- * Order: the archive is checked and unpacked next to the file storage, so a
+ * Order: the archive is checked and unpacked in the file storage folder, so a
  * damaged one changes nothing. Then the server closes (ResetFlag: DAV and
  * the panel answer 503, the worker waits) and, in one transaction, the
  * tables are dropped, created again by the migrations the archive was made
@@ -53,6 +54,13 @@ final class BackupRestorer
 
     /** The manifest does not count files, so this caps the entries. */
     private const MAX_ENTRIES = 10000000;
+
+    /**
+     * The prefix of the staging folder and of the previous files in the
+     * storage root, so moving them never leaves the volume. Left behind by a
+     * killed restore, they are removed by TemporaryFiles.
+     */
+    public const STAGING = '.restore-';
 
     /**
      * Lets a test report the free space of the staging folder. Null in
@@ -103,11 +111,19 @@ final class BackupRestorer
      */
     public function restore(string $path): array
     {
-        $staging = dirname($this->storage->root()).'/.nexusdav-restore-'.bin2hex(random_bytes(6));
+        if (! app(FilesVolume::class)->available()) {
+            throw new BackupFailed(BackupFailed::FILES_UNAVAILABLE);
+        }
 
-        if (! is_dir(dirname($staging)) && ! @mkdir(dirname($staging), 0775, true) && ! is_dir(dirname($staging))) {
+        $root = $this->storage->root();
+
+        try {
+            $this->storage->makeDirectory($root, true);
+        } catch (Throwable) {
             throw new BackupFailed('Could not create a folder for the restore.');
         }
+
+        $staging = $root.'/'.self::STAGING.bin2hex(random_bytes(6));
 
         if (! @mkdir($staging, 0700)) {
             throw new BackupFailed('Could not create a folder for the restore.');
@@ -116,7 +132,7 @@ final class BackupRestorer
         try {
             $manifest = $this->unpack($path, $staging);
 
-            if ($manifest['files'] && is_link($this->storage->root())) {
+            if ($manifest['files'] && is_link($root)) {
                 throw new BackupFailed('The file storage folder is a symbolic link, so the files of the backup are not put in its place.');
             }
 
@@ -640,37 +656,60 @@ final class BackupRestorer
     }
 
     /**
-     * Puts the unpacked files in place of the current ones, which are then
-     * deleted.
+     * Puts the unpacked homes and trash in place of the current ones, which
+     * are then deleted. Each entry of the root is moved on its own: the root
+     * can be a mount point, which cannot be renamed, and what else it holds
+     * (.zfs, lost+found) is left alone.
      */
     private function replaceFiles(string $unpacked): void
     {
         $root = $this->storage->root();
-        clearstatcache(true, $root);
-        $previous = null;
+        $prefix = $root.'/'.self::STAGING.bin2hex(random_bytes(6)).'-';
+        $previous = [];
 
-        if (is_link($root) || file_exists($root)) {
-            $previous = dirname($root).'/.files-before-restore-'.bin2hex(random_bytes(6));
+        foreach ($this->storage->rootEntries(true) as $name) {
+            if (! @rename($root.'/'.$name, $prefix.$name)) {
+                $this->moveBack($previous);
 
-            if (! @rename($root, $previous)) {
                 throw new BackupFailed('The database was restored, but the current files could not be moved out of the way, so they are kept.', true);
             }
+
+            $previous[] = [$root.'/'.$name, $prefix.$name];
         }
 
-        if (! @rename($unpacked, $root)) {
-            if ($previous !== null) {
-                @rename($previous, $root);
+        $placed = [];
+
+        foreach (is_dir($unpacked) ? (scandir($unpacked) ?: []) : [] as $name) {
+            if (! FileStorage::isRootEntry($name)) {
+                continue;
             }
 
-            throw new BackupFailed('The database was restored, but the files of the backup could not be put in place; the current files are kept.', true);
+            if (! @rename($unpacked.'/'.$name, $root.'/'.$name)) {
+                $this->moveBack($placed);
+                $this->moveBack($previous);
+
+                throw new BackupFailed('The database was restored, but the files of the backup could not be put in place; the current files are kept.', true);
+            }
+
+            $placed[] = [$unpacked.'/'.$name, $root.'/'.$name];
         }
 
-        if ($previous !== null) {
+        foreach ($previous as [, $path]) {
             try {
-                $this->storage->deleteTree($previous);
+                $this->storage->deleteTree($path);
             } catch (Throwable $exception) {
                 Log::error('Restore could not delete the previous files', ['exception' => $exception]);
             }
+        }
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string}>  $moved  the old and the new path of each entry
+     */
+    private function moveBack(array $moved): void
+    {
+        foreach (array_reverse($moved) as [$original, $path]) {
+            @rename($path, $original);
         }
     }
 }

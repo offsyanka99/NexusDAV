@@ -48,6 +48,62 @@ as_nexusdav() {
 
 mkdir -p /data
 
+# The file storage: /data/files on the data volume, or a volume of its own
+# (NEXUSDAV_FILES_PATH). Both roles check it, so neither writes user files
+# into the container when the volume is missing.
+FILES_PATH=$(printf '%s' "${NEXUSDAV_FILES_PATH:-/data/files}" | sed 's:/*$::')
+BACKUP_PATH=$(printf '%s' "${NEXUSDAV_BACKUP_PATH:-/data/backups}" | sed 's:/*$::')
+
+refuse_files() {
+    echo "NEXUSDAV_FILES_PATH: $1" >&2
+    exit 1
+}
+
+case "$FILES_PATH" in
+    /*) ;;
+    *) refuse_files "use an absolute path such as /files, not / and not a relative path." ;;
+esac
+
+case "$FILES_PATH/" in
+    *//*|*/./*|*/../*) refuse_files "use a path without empty parts, . or .." ;;
+esac
+
+case "$FILES_PATH" in
+    /data|/data/database|/data/database/*|/data/files/*)
+        refuse_files "use /data/files or a folder outside /data." ;;
+    /app|/app/*|/bin|/bin/*|/boot|/boot/*|/dev|/dev/*|/etc|/etc/*|/home|/home/*|/lib|/lib/*|/lib64|/lib64/*|/proc|/proc/*|/root|/root/*|/run|/run/*|/sbin|/sbin/*|/sys|/sys/*|/tmp|/tmp/*|/usr|/usr/*|/var|/var/*)
+        refuse_files "$FILES_PATH is a system folder of the container; use a folder of its own, such as /files." ;;
+esac
+
+case "$FILES_PATH/" in
+    "$BACKUP_PATH"/*) refuse_files "must not be the backup folder (NEXUSDAV_BACKUP_PATH) or inside it." ;;
+esac
+
+case "$BACKUP_PATH/" in
+    "$FILES_PATH"/*) refuse_files "must not hold the backup folder (NEXUSDAV_BACKUP_PATH)." ;;
+esac
+
+case "$FILES_PATH" in
+    /data/*) ;;
+    *)
+        if ! mountpoint -q "$FILES_PATH"; then
+            refuse_files "$FILES_PATH is not a mounted volume. Mount a host folder there (for example /mnt/tank/nexusdav-files:$FILES_PATH); otherwise the files would be kept inside the container and lost with it."
+        fi
+
+        if [ -d /data/files ] && [ -n "$(ls -A /data/files | grep -vx '\.uploads' || true)" ]; then
+            refuse_files "/data/files still holds files. Move them to $FILES_PATH first (docs/guide.md, Keeping files on a volume of their own), then remove /data/files."
+        fi
+        ;;
+esac
+
+# Writable for the app user. Not checked for /data/files before the app
+# container first creates it.
+check_files_writable() {
+    if [ -d "$FILES_PATH" ] && ! as_nexusdav sh -c 'test -w "$1" && test -x "$1"' sh "$FILES_PATH"; then
+        refuse_files "$FILES_PATH is not writable by PUID $PUID and PGID $PGID. Give that user the folder on the host."
+    fi
+}
+
 if [ "$ROLE" = "worker" ]; then
     # The app container owns /data and creates the key; the worker starts
     # after it is healthy (compose.yaml) and only reads the key.
@@ -59,6 +115,8 @@ if [ "$ROLE" = "worker" ]; then
     APP_KEY=$(cat /data/app.key)
     export APP_KEY
 
+    check_files_writable
+
     if [ -z "${LOG_LEVEL:-}" ]; then
         unset LOG_LEVEL
     fi
@@ -69,6 +127,10 @@ if [ "$ROLE" = "worker" ]; then
 
     # Cached once per start, like the app container.
     as_nexusdav php artisan optimize
+
+    # The files volume holds this server's files (the app container checks
+    # it in nexusdav:prepare).
+    as_nexusdav php artisan nexusdav:files-check
 
     # queue:work stops by itself after an hour (or above 128 MB) to release
     # memory, and this loop starts it again without restarting the
@@ -111,10 +173,14 @@ if [ -d /data/database ]; then
 fi
 
 # The same for file homes, which can be large: only when the owner changed.
-# -h changes a symbolic link itself, never what it points to.
-if [ -d /data/files ] && [ "$(stat -c '%u:%g' /data/files)" != "$PUID:$PGID" ]; then
-    chown -R -h nexusdav:nexusdav /data/files
+# -h changes a symbolic link itself, never what it points to. A share that
+# refuses it (NFS with root squash) keeps its owner; the check below tells.
+if [ -d "$FILES_PATH" ] && [ "$(stat -c '%u:%g' "$FILES_PATH")" != "$PUID:$PGID" ]; then
+    chown -R -h nexusdav:nexusdav "$FILES_PATH" 2>/dev/null \
+        || echo "Warning: the owner of $FILES_PATH could not be changed to $PUID:$PGID everywhere. Set it on the host." >&2
 fi
+
+check_files_writable
 
 if [ -d /data/backups ] && [ "$(stat -c '%u:%g' /data/backups)" != "$PUID:$PGID" ]; then
     chown -R -h nexusdav:nexusdav /data/backups

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Portal;
 
 use App\Models\User;
 use App\Services\Dav\ChunkOffset;
+use App\Services\Dav\FilesUnavailable;
 use App\Services\Dav\StorageCounting;
 use App\Services\Portal\ChunkedUploads;
 use App\Services\Portal\Exceptions\AlreadyExists;
@@ -104,13 +105,19 @@ final class FileUploadController
             $exception instanceof LockedItem => 423,
             $exception->getPrevious() instanceof InsufficientStorage => 507,
             $exception->getMessage() === FileStore::tooLarge()->getMessage() => 413,
+            $exception->getMessage() === FileStore::UNAVAILABLE => 503,
             default => 422,
+        };
+        $retry = match (true) {
+            $exception->getPrevious() instanceof StorageCounting => StorageCounting::RETRY_SECONDS,
+            $status === 503 => FilesUnavailable::RETRY_SECONDS,
+            default => null,
         };
 
         return response()->json([
             'code' => $exception instanceof AlreadyExists ? 'exists' : null,
             'message' => trim($notification->getTitle().' '.($notification->getBody() ?? '')),
-        ], $status, $exception->getPrevious() instanceof StorageCounting ? ['Retry-After' => (string) StorageCounting::RETRY_SECONDS] : []);
+        ], $status, $retry === null ? [] : ['Retry-After' => (string) $retry]);
     }
 
     private function uploads(): ChunkedUploads

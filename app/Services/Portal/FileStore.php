@@ -9,6 +9,7 @@ use App\Services\Dav\FileTrash;
 use App\Services\Dav\PropertyStorageBackend;
 use App\Services\Dav\TrashedItem;
 use App\Services\FileQuota;
+use App\Services\FilesVolume;
 use App\Services\Portal\Exceptions\AlreadyExists;
 use App\Services\Portal\Exceptions\InvalidItem;
 use App\Services\Portal\Exceptions\LockedItem;
@@ -46,6 +47,8 @@ final class FileStore
      * Files and folders one folder download holds (PR 103).
      */
     public const ARCHIVE_LIMIT = 10000;
+
+    public const UNAVAILABLE = 'The file storage is not available. Ask your administrator.';
 
     public function __construct(private FileStorage $storage) {}
 
@@ -838,6 +841,10 @@ final class FileStore
     {
         if (! filter_var(config('nexusdav.features.files', false), FILTER_VALIDATE_BOOLEAN)) {
             throw new NotFound;
+        }
+
+        if (! app(FilesVolume::class)->available()) {
+            throw new InvalidItem(self::UNAVAILABLE);
         }
 
         $home = $this->guard(fn (): string => $this->storage->ensureHome((string) $user->username));

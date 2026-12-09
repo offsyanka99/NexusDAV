@@ -960,8 +960,8 @@
     "Whether another device or program still has the file open. A lock ends when it times out.": "Не держит ли другое устройство или программа файл открытым. Блокировка снимается по истечении времени.",
     "The server failed unexpectedly. This is a bug or a broken installation, not a mistake of the client.": "Сервер неожиданно дал сбой. Это ошибка в программе или неисправная установка, а не ошибка клиента.",
     "Search the container log for the Request ID, and report the problem with that line.": "Найдите ID запроса в журнале контейнера и сообщите о проблеме с этой строкой.",
-    "The database stayed busy after the server tried again. The answer carries Retry-After, and the client sends the item again later. It happens mostly on SQLite with many uploads at once.": "База данных осталась занятой после повторных попыток сервера. Ответ содержит Retry-After, клиент отправит элемент позже. Чаще всего это бывает на SQLite при множестве одновременных загрузок.",
-    "PostgreSQL handles many parallel writes better. Check how often it happens.": "PostgreSQL лучше справляется с множеством параллельных записей. Проверьте, как часто это случается.",
+    "The database stayed busy after the server tried again, or the file storage is not available (Files only: its volume is not mounted). The answer carries Retry-After, and the client tries again later. A busy database happens mostly on SQLite with many uploads at once.": "База данных осталась занятой после повторных попыток сервера, или файловое хранилище недоступно (только Файлы: его том не подключён). Ответ содержит Retry-After, клиент повторит запрос позже. Занятая база данных чаще всего бывает на SQLite при множестве одновременных загрузок.",
+    "For Files, whether the files volume is mounted: the Files storage card on the Dashboard says so. Otherwise, PostgreSQL handles many parallel writes better. Check how often it happens.": "Для Файлов — подключён ли том с файлами: это видно на карточке «Объём файлов» на главной. В остальных случаях PostgreSQL лучше справляется с множеством параллельных записей. Проверьте, как часто это случается.",
     "The disk or quota for the data volume is full, or the upload would leave less than Keep this much free space. The upload was not saved and left nothing behind. A calendar query that matches more than 10,000 items is refused the same way.": "Диск или квота тома данных заполнены, либо после загрузки свободного места осталось бы меньше значения «Оставлять свободного места». Загрузка не сохранена и ничего не оставила. Запрос к календарю, под который подходит больше 10 000 элементов, отклоняется с тем же кодом.",
     "Free space on the data volume, the Free space figure on the Dashboard, and Keep this much free space on the Settings page. For a calendar query, the time range the client asks for.": "Свободное место на томе данных, показатель «Свободное место» на панели мониторинга и параметр «Оставлять свободного места» на странице настроек. Для запроса к календарю — диапазон времени, который запрашивает клиент.",
     "Files storage": "Объём файлов",
@@ -1475,5 +1475,13 @@
     "This period has too many events to show. Choose a shorter view.": "В этом периоде слишком много событий, чтобы их показать. Выберите вид покороче.",
     "Only the first :count contacts were compared.": "Сравнены только первые :count контактов.",
     "The SMTP password is sent unencrypted.": "Пароль SMTP передаётся без шифрования.",
-    "The password is sent unencrypted over http://.": "Пароль передаётся по http:// без шифрования."
+    "The password is sent unencrypted over http://.": "Пароль передаётся по http:// без шифрования.",
+    "The file storage is not available. Ask your administrator.": "Файловое хранилище недоступно. Обратитесь к администратору.",
+    "The file storage is not available": "Файловое хранилище недоступно",
+    "The server cannot reach the files right now. Ask your administrator.": "Сервер сейчас не может получить доступ к файлам. Обратитесь к администратору.",
+    "Skipped: the file storage is not available.": "Пропущено: файловое хранилище недоступно.",
+    ":count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.": "Удалено из корзины элементов: :count; файлы пропущены: файловое хранилище недоступно.|Удалено из корзины элементов: :count; файлы пропущены: файловое хранилище недоступно.|Удалено из корзины элементов: :count; файлы пропущены: файловое хранилище недоступно.",
+    "No backup: the file storage is not available.": "Резервная копия не создана: файловое хранилище недоступно.",
+    "The file storage is not available. Nothing was deleted.": "Файловое хранилище недоступно. Ничего не удалено.",
+    "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.": "Файловое хранилище недоступно: его том не подключён или содержит файлы другого сервера. Пока оно не вернётся, Файлы отвечают 503."
 }

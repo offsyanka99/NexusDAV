@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users;
 
+use App\Exceptions\FilesUnavailableException;
 use App\Exceptions\LastActiveAdminException;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
@@ -398,6 +399,13 @@ class UserResource extends Resource
                         ->danger()
                         ->title(__('Cannot delete the last active admin'))
                         ->body(PanelErrorTranslator::translate($exception->getMessage()))
+                        ->send();
+
+                    return false;
+                } catch (FilesUnavailableException) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('The file storage is not available. Nothing was deleted.'))
                         ->send();
 
                     return false;

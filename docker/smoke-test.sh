@@ -8,6 +8,7 @@ PORT=${SMOKE_PORT:-18080}
 NAME=nexusdav-smoke-$$
 WORKER=nexusdav-smoke-worker-$$
 VOLUME=nexusdav-smoke-data-$$
+FILES_VOLUME=nexusdav-smoke-files-$$
 BASE="http://127.0.0.1:$PORT"
 MIN_PHP=8.4.27
 
@@ -19,7 +20,7 @@ fail() {
 }
 
 body=$(mktemp)
-trap 'docker rm -f "$WORKER" "$NAME" >/dev/null 2>&1 || true; docker volume rm "$VOLUME" >/dev/null 2>&1 || true; rm -f "$body"' EXIT
+trap 'docker rm -f "$WORKER" "$NAME" >/dev/null 2>&1 || true; docker volume rm "$VOLUME" "$FILES_VOLUME" >/dev/null 2>&1 || true; rm -f "$body"' EXIT
 
 # CVE-2026-109618 and CVE-2026-109619 are fixed from PHP 8.4.27.
 php_version=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo PHP_VERSION;')
@@ -32,8 +33,8 @@ settings=$(docker run --rm --entrypoint php "$IMAGE" -r 'echo ini_get("expose_ph
 ok "expose_php off, OPcache on, validate_timestamps off, allow_url_fopen off"
 
 if docker run --rm --entrypoint sh "$IMAGE" -c 'command -v composer' >/dev/null 2>&1; then fail "composer is in the image"; fi
-docker run --rm --entrypoint sh "$IMAGE" -c 'command -v curl && command -v sqlite3' >/dev/null 2>&1 || fail "curl or sqlite3 is missing"
-ok "no composer in the image; curl and sqlite3 are there"
+docker run --rm --entrypoint sh "$IMAGE" -c 'command -v curl && command -v sqlite3 && command -v mountpoint' >/dev/null 2>&1 || fail "curl, sqlite3 or mountpoint is missing"
+ok "no composer in the image; curl, sqlite3 and mountpoint are there"
 
 # pcntl: the worker stops gracefully. gmp: the Web Push library would print a
 # notice on every use without it.
@@ -48,6 +49,27 @@ set -e
 [ "$root_status" -eq 1 ] || fail "PUID=0 should stop the container with status 1, got $root_status"
 printf '%s\n' "$root_log" | grep -qF 'PUID must not be 0' || fail "PUID=0 stopped without the message: $root_log"
 ok "PUID=0 is refused"
+
+# refused NAME MESSAGE DOCKER_RUN_ARGS...: the container stops at start with the message.
+refused() {
+    what=$1
+    message=$2
+    shift 2
+    set +e
+    log=$(docker run --rm "$@" 2>&1)
+    status=$?
+    set -e
+    [ "$status" -eq 1 ] || fail "$what should stop the container with status 1, got $status"
+    printf '%s\n' "$log" | grep -qF "$message" || fail "$what stopped without the message: $log"
+    ok "$what is refused"
+}
+
+refused "NEXUSDAV_FILES_PATH=/" 'use an absolute path' -e NEXUSDAV_FILES_PATH=/ "$IMAGE"
+refused "NEXUSDAV_FILES_PATH=/etc" 'is a system folder' -e NEXUSDAV_FILES_PATH=/etc "$IMAGE"
+refused "NEXUSDAV_FILES_PATH without a volume" 'is not a mounted volume' -e NEXUSDAV_FILES_PATH=/files "$IMAGE"
+refused "NEXUSDAV_FILES_PATH without a volume (worker)" 'is not a mounted volume' -e NEXUSDAV_FILES_PATH=/files "$IMAGE" worker
+refused "a backup folder inside the files" 'must not hold the backup folder' \
+    -v "$FILES_VOLUME:/files" -e NEXUSDAV_FILES_PATH=/files -e NEXUSDAV_BACKUP_PATH=/files/backups "$IMAGE"
 
 docker run -d --name "$NAME" -p "127.0.0.1:$PORT:8080" -v "$VOLUME:/data" \
     -e APP_URL="$BASE" \
@@ -184,6 +206,11 @@ if docker exec "$NAME" sh -c 'ls /app/storage/logs/*.log >/dev/null 2>&1'; then
     fail "a log file was written under storage/logs"
 fi
 ok "nothing is written under storage/logs"
+
+docker exec "$NAME" mkdir -p /data/files/smoke
+refused "moving the files to a volume while /data/files still holds homes" '/data/files still holds files' \
+    -v "$VOLUME:/data" -v "$FILES_VOLUME:/files" -e NEXUSDAV_FILES_PATH=/files "$IMAGE" worker
+docker exec "$NAME" rmdir /data/files/smoke
 
 # Worker mode: the same image and /data, started after the app.
 docker run -d --name "$WORKER" -v "$VOLUME:/data" \

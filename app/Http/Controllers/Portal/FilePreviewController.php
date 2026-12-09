@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Models\User;
+use App\Services\Dav\FilesUnavailable;
+use App\Services\FilesVolume;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\FilePreview;
 use App\Services\Portal\FileStore;
@@ -30,6 +32,7 @@ final class FilePreviewController
         abort_unless($user instanceof User, 403);
         $path = $request->query('path');
         abort_unless(is_string($path) && $path !== '', 404);
+        abort_unless(app(FilesVolume::class)->available(), 503, '', ['Retry-After' => (string) FilesUnavailable::RETRY_SECONDS]);
 
         try {
             $entry = $files->entryAt($user, $path);

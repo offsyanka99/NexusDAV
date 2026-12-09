@@ -7,6 +7,7 @@ use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\DavUsage;
 use App\Services\FileQuota;
+use App\Services\FilesVolume;
 use App\Services\FileUsage;
 use App\Services\Portal\ChunkedUploads;
 use App\Services\Portal\Exceptions\InvalidItem;
@@ -25,6 +26,7 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
@@ -93,6 +95,11 @@ class Files extends PortalPage implements HasTable
     public ?string $selected = null;
 
     /**
+     * The files volume is not mounted (M34): the page says so instead.
+     */
+    public bool $unavailable = false;
+
+    /**
      * The checked entries' paths (PR 102), from the browser.
      *
      * @var array<mixed>
@@ -121,13 +128,25 @@ class Files extends PortalPage implements HasTable
         return Width::Full;
     }
 
-    protected function searchLabel(): string
+    protected function searchLabel(): ?string
     {
-        return __('Search files');
+        return $this->unavailable ? null : __('Search files');
+    }
+
+    #[Unexposed]
+    public function getView(): string
+    {
+        return $this->unavailable ? 'filament.portal.files.unavailable' : parent::getView();
     }
 
     public function mount(): void
     {
+        if (! app(FilesVolume::class)->available()) {
+            $this->unavailable = true;
+
+            return;
+        }
+
         try {
             if (! app(FileStore::class)->entryAt($this->user(), $this->folder)->folder) {
                 $this->folder = '';
@@ -697,6 +716,10 @@ class Files extends PortalPage implements HasTable
      */
     protected function getViewData(): array
     {
+        if ($this->unavailable) {
+            return [];
+        }
+
         $checkedEntries = count($this->checkedPaths()) > 1 ? $this->checkedEntries() : [];
         $entry = $checkedEntries === [] ? $this->selectedEntry() : null;
 

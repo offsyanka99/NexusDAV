@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Exceptions\FilesUnavailableException;
 use App\Exceptions\ResetBusyException;
 use App\Models\User;
 use App\Services\FactoryReset;
@@ -366,6 +367,13 @@ class Configuration extends SettingsPage
             Notification::make()
                 ->danger()
                 ->title(__('Other requests are still running. Nothing was reset. Try again in a minute.'))
+                ->send();
+
+            return;
+        } catch (FilesUnavailableException) {
+            Notification::make()
+                ->danger()
+                ->title(__('The file storage is not available. Nothing was deleted.'))
                 ->send();
 
             return;

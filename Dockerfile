@@ -34,7 +34,8 @@ RUN --mount=type=bind,from=composer:2,source=/usr/bin/composer,target=/usr/bin/c
     && php -r 'if (version_compare(PHP_VERSION, $argv[1], "<")) { fwrite(STDERR, "PHP ".PHP_VERSION." is older than ".$argv[1].". Rebuild with --pull.\n"); exit(1); }' "$MIN_PHP_VERSION" \
     && php -r '$required = ["ctype","curl","date","dom","fileinfo","filter","hash","iconv","intl","json","libxml","mbstring","openssl","pcntl","pcre","pdo","pdo_pgsql","pdo_sqlite","session","simplexml","tokenizer","xml","zip","zlib"]; foreach ($required as $ext) { if (!extension_loaded($ext)) { fwrite(STDERR, "Missing PHP extension: {$ext}\n"); exit(1); } } if (!defined("PASSWORD_ARGON2ID")) { fwrite(STDERR, "Argon2id is not available\n"); exit(1); }' \
     && command -v curl \
-    && command -v sqlite3
+    && command -v sqlite3 \
+    && command -v mountpoint
 
 EXPOSE 8080
 
@@ -42,6 +43,7 @@ EXPOSE 8080
 # Laravel's default channel writes storage/logs/laravel.log inside the container.
 ENV LOG_CHANNEL=stderr \
     NEXUSDAV_VERSION=${NEXUSDAV_VERSION} \
+    NEXUSDAV_DATA_PATH=/data \
     NEXUSDAV_FILES_PATH=/data/files \
     NEXUSDAV_BACKUP_PATH=/data/backups
 

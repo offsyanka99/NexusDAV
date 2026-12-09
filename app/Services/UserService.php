@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\FilesUnavailableException;
 use App\Exceptions\LastActiveAdminException;
 use App\Models\Principal;
 use App\Models\User;
@@ -195,8 +196,15 @@ final class UserService
         });
     }
 
+    /**
+     * @throws FilesUnavailableException while the files volume is not mounted
+     */
     public function delete(User $user): void
     {
+        if (! app(FilesVolume::class)->available()) {
+            throw new FilesUnavailableException;
+        }
+
         $this->withAdminLock(function () use ($user): void {
             $this->transaction(function () use ($user): void {
                 if ($user->delete() === false) {

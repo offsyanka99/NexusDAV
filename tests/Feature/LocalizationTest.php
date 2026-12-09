@@ -569,9 +569,11 @@ class LocalizationTest extends TestCase
             $leaks['calendar: '.$action] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction($action, $arguments)->getMountedActionModalHtml());
         }
 
-        config(['nexusdav.files.path' => storage_path('framework/testing/pseudo-files')]);
+        // A data folder of its own: the one in use has the id of the files volume the test started with.
+        config(['nexusdav.files.path' => storage_path('framework/testing/pseudo-files'), 'nexusdav.data_path' => storage_path('framework/testing/pseudo-data')]);
         app(SettingsService::class)->save(['files' => true]);
         $this->beforeApplicationDestroyed(static fn () => File::deleteDirectory(storage_path('framework/testing/pseudo-files')));
+        $this->beforeApplicationDestroyed(static fn () => File::deleteDirectory(storage_path('framework/testing/pseudo-data')));
         app(FileStorage::class)->ensureHome('root');
         File::put(storage_path('framework/testing/pseudo-files/root/pixel.txt'), 'x');
         // The file's name, size and the type its name suggests are data, not panel text.

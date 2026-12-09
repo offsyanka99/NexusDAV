@@ -2,17 +2,14 @@
 
 namespace App\Services;
 
+use App\Exceptions\FilesUnavailableException;
 use App\Models\User;
 use App\Services\Dav\FileStorage;
 use App\Services\Push\PushKeys;
-use FilesystemIterator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use RuntimeException;
-use SplFileInfo;
 use Throwable;
 
 /**
@@ -56,6 +53,12 @@ final class FactoryReset
     public const KEPT_TABLES = ['migrations', 'worker_heartbeats'];
 
     /**
+     * The prefix of the entries moved out of service in the storage root.
+     * Left behind by a killed reset, they are removed by TemporaryFiles.
+     */
+    public const QUARANTINE = '.reset-';
+
+    /**
      * Tables whose rows DAV clients write. Locking them waits for a write
      * that started before the flag.
      */
@@ -77,6 +80,11 @@ final class FactoryReset
     {
         if (! $admin->exists || ! $admin->is_admin || ! $admin->is_active) {
             throw new InvalidArgumentException('Only an active admin can reset the server.');
+        }
+
+        // Its files would stay behind, or another server's would be deleted.
+        if (! app(FilesVolume::class)->available()) {
+            throw new FilesUnavailableException;
         }
 
         $counts = $this->counts($admin);
@@ -188,71 +196,76 @@ final class FactoryReset
     }
 
     /**
-     * Renames the storage root, so no file is served from here on, also not
-     * to the admin, whose username stays. Null when there are no files.
+     * Renames NexusDAV's entries of the storage root (the homes, the trash
+     * and the uploads) to QUARANTINE<id>-<name> beside them, so no file is
+     * served from here on, also not to the admin, whose username stays. The
+     * root stays: it can be a mount point, which cannot be renamed. An entry
+     * keeps its parent folder, so a read-only folder can be moved too.
+     *
+     * @return list<array{0: string, 1: string}> the old and the new path of each entry
      */
-    private function moveFilesAway(): ?string
+    private function moveFilesAway(): array
     {
         $root = $this->storage->root();
-        clearstatcache(true, $root);
+        $prefix = $root.'/'.self::QUARANTINE.bin2hex(random_bytes(6)).'-';
+        $moved = [];
 
-        if (! is_link($root) && ! file_exists($root)) {
-            return null;
+        foreach ($this->storage->rootEntries(true) as $name) {
+            if (! @rename($root.'/'.$name, $prefix.$name)) {
+                $this->putFilesBack($moved);
+
+                throw new RuntimeException('Could not move the files out of the way.');
+            }
+
+            $moved[] = [$root.'/'.$name, $prefix.$name];
         }
 
-        $quarantine = dirname($root).'/.files-reset-'.bin2hex(random_bytes(6));
-
-        if (! @rename($root, $quarantine)) {
-            throw new RuntimeException('Could not move the files out of the way.');
-        }
-
-        return $quarantine;
+        return $moved;
     }
 
-    private function putFilesBack(?string $quarantine): void
+    /**
+     * @param  list<array{0: string, 1: string}>  $moved
+     */
+    private function putFilesBack(array $moved): void
     {
-        if ($quarantine === null) {
-            return;
+        $failed = 0;
+
+        foreach (array_reverse($moved) as [$original, $path]) {
+            clearstatcache(true, $original);
+
+            if (is_link($original) || file_exists($original) || ! @rename($path, $original)) {
+                $failed++;
+            }
         }
 
-        $root = $this->storage->root();
-        clearstatcache(true, $root);
-
-        if (! file_exists($root) && @rename($quarantine, $root)) {
-            return;
+        if ($failed > 0) {
+            Log::error('Factory reset failed, and its files could not be put back', ['entries' => $failed]);
         }
-
-        Log::error('Factory reset failed, and its files could not be put back', ['path' => $quarantine]);
     }
 
     /**
      * Deletes the moved files and returns their size. An error is logged:
      * the files are already out of service.
+     *
+     * @param  list<array{0: string, 1: string}>  $moved
      */
-    private function deleteMovedFiles(?string $quarantine): int
+    private function deleteMovedFiles(array $moved): int
     {
-        if ($quarantine === null) {
-            return 0;
+        $bytes = 0;
+        $failed = null;
+
+        foreach ($moved as [, $path]) {
+            try {
+                $bytes += $this->storage->measure($path)['bytes'];
+                $this->flag->refresh();
+                $this->storage->deleteTree($path);
+            } catch (Throwable $exception) {
+                $failed = $exception;
+            }
         }
 
-        $bytes = 0;
-
-        try {
-            if (is_dir($quarantine) && ! is_link($quarantine)) {
-                $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($quarantine, FilesystemIterator::SKIP_DOTS));
-
-                foreach ($files as $file) {
-                    /** @var SplFileInfo $file */
-                    if ($file->isFile() && ! $file->isLink()) {
-                        $bytes += (int) $file->getSize();
-                    }
-                }
-            }
-
-            $this->flag->refresh();
-            $this->storage->deleteTree($quarantine);
-        } catch (Throwable $exception) {
-            Log::error('Factory reset could not delete all files', ['path' => $quarantine, 'exception' => $exception]);
+        if ($failed !== null) {
+            Log::error('Factory reset could not delete all files', ['exception' => $failed]);
         }
 
         return $bytes;

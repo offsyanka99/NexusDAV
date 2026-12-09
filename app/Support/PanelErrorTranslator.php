@@ -88,6 +88,7 @@ final class PanelErrorTranslator
             'The photo is not a valid image.' => __('The photo is not a valid image.'),
             'The photo is larger than 25 megapixels. Choose a smaller image.' => __('The photo is larger than 25 megapixels. Choose a smaller image.'),
             'The file home cannot be changed this way.' => __('The file home cannot be changed this way.'),
+            'The file storage is not available. Ask your administrator.' => __('The file storage is not available. Ask your administrator.'),
             'This name is not allowed.' => __('This name is not allowed.'),
             'This name cannot be used.' => __('This name cannot be used.'),
             'The name is not valid UTF-8.' => __('The name is not valid UTF-8.'),

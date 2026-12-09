@@ -10,7 +10,7 @@ This document describes how the main components fit together for Version 1. It i
 | **Filament** | Admin UI (Dashboard, Users, Settings, Configuration, Diagnostics) at `/admin`, and from Version 2 the user portal at `/`: two panels (`AdminPanelProvider`, `PortalPanelProvider`) with what they share in `PanelSetup` |
 | **sabre/dav** | DAV protocol server (WebDAV, CalDAV, CardDAV) |
 | **sabre/dav PDO backend** | Storage for calendars, address books, objects and cards |
-| **File home** | Files under `/dav/files/<username>/`: sabre's `FSExt` nodes on the data volume (`/data/files`), through `FileStorage` |
+| **File home** | Files under `/dav/files/<username>/`: sabre's `FSExt` nodes on the data volume (`/data/files`) or a volume of their own (`NEXUSDAV_FILES_PATH`), through `FileStorage` |
 | **PostgreSQL / SQLite** | Database |
 | **Queue worker** (optional) | The same image in worker mode (`nexusdav-worker`, Compose profile `worker`): `php artisan queue:work` on the database queue, with a heartbeat in `worker_heartbeats`. Sends the WebDAV-Push messages |
 | **WebDAV-Push** | `PushPlugin` (discovery, registration, `/dav/push/<id>`) in the sabre server; `PushChanges` records changes after commit into `push_outbox`; the worker's `SendPushMessages` and `DeliverPushMessage` jobs send them through the SSRF guard with `minishlink/web-push` |
@@ -262,7 +262,7 @@ config/
 |---------|-------|
 | User accounts, app passwords, principals | Laravel |
 | Calendar / address book objects | sabre/dav PDO backend |
-| Files | `FileStorage` and the `FSExt` nodes, on the data volume at `/data/files` (`NEXUSDAV_FILES_PATH`); only locks and properties are in the database. Deleted items wait in `/data/files/.meta/<username>/trash/` (PR 86) |
+| Files | `FileStorage` and the `FSExt` nodes, on the data volume at `/data/files` or a volume of their own (`NEXUSDAV_FILES_PATH`); only locks and properties are in the database. Deleted items wait in `<files>/.meta/<username>/trash/` (PR 86). `FilesVolume` compares the root's `.nexusdav-files` with `files-volume.id` in the data folder (`NEXUSDAV_DATA_PATH`); while they differ, `/dav/files/` answers 503 and nothing acts on the files (PR 141). The reset flag and gate are in the data folder too |
 | Feature flags (enable/disable CalDAV, etc.) | `settings` table, applied to config at boot by `SettingsService`; the environment wins. `DavServerFactory` reads them |
 | Health check | `/health` and the Dashboard share `App\Support\DatabaseHealth`; disk and queue are in `ServerHealth`, and the Dashboard's Email entry is `HealthEntries::email()`. `/health` ignores SMTP |
 | Prometheus metrics | `GET /metrics` (`MetricsController`, outside the web middleware: no session, no cookie) renders `PrometheusMetrics` from `ServerHealth`, `ServerCounts` (its one-minute cache) and `Backups::all()`. Each source that fails leaves out its own series; with the database down the answer is 200 with `nexusdav_database_up 0`. The throttle lives in the database cache, so its failure is ignored. No SMTP connection |

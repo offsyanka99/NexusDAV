@@ -3,6 +3,7 @@
 namespace App\Services\Scheduling\Tasks;
 
 use App\Models\User;
+use App\Services\FilesVolume;
 use App\Services\FileUsage;
 use App\Services\Scheduling\ScheduledTask;
 use App\Services\Scheduling\TaskOutcome;
@@ -39,6 +40,10 @@ class CountFileStorageTask extends ScheduledTask
 
     public function run(): TaskOutcome
     {
+        if (! app(FilesVolume::class)->available()) {
+            return TaskOutcome::warning('Skipped: the file storage is not available.');
+        }
+
         $usage = app(FileUsage::class);
         $deadline = microtime(true) + self::BUDGET_SECONDS;
         $total = $usage->scan();

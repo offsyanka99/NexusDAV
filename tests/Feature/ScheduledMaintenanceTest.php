@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\ScheduledTaskRun;
 use App\Services\Dav\FileStorage;
+use App\Services\FilesVolume;
 use App\Services\Scheduling\ScheduledTaskRunner;
 use App\Services\Scheduling\ScheduledTasks;
 use App\Services\Scheduling\Tasks\CleanExpiredRecordsTask;
@@ -86,6 +87,24 @@ class ScheduledMaintenanceTest extends TestCase
         $this->assertSame(['keep.txt'], array_values(array_diff(scandir($uploads) ?: [], ['.', '..'])));
         $this->assertFileExists($outside.'/secret.txt');
         $this->assertFileExists($storage->root().'/ada/upload-mine.txt');
+    }
+
+    public function test_what_a_killed_reset_or_restore_left_in_the_storage_root_is_removed_after_a_day(): void
+    {
+        $storage = new FileStorage;
+        $root = $storage->root();
+        $storage->ensureHome('ada');
+        mkdir($root.'/.reset-0123456789ab-bob');
+        file_put_contents($root.'/.reset-0123456789ab-bob/a.txt', 'old');
+        mkdir($root.'/.restore-0123456789ab');
+        mkdir($root.'/.zfs');
+        mkdir($root.'/lost+found');
+
+        $cleaner = app(TemporaryFiles::class);
+        $this->assertSame(['files' => 0, 'folders' => 0, 'failed' => 0], $cleaner->clean(time() + TemporaryFiles::MAX_AGE_SECONDS - 60));
+
+        $this->assertSame(['files' => 0, 'folders' => 2, 'failed' => 0], $cleaner->clean(time() + TemporaryFiles::MAX_AGE_SECONDS + 60));
+        $this->assertSame([FilesVolume::MARKER, '.zfs', 'ada', 'lost+found'], array_values(array_diff(scandir($root) ?: [], ['.', '..'])));
     }
 
     public function test_the_clean_up_task_reports_counts_only(): void
