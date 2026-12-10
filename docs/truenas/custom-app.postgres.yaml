@@ -29,7 +29,7 @@
 
 services:
   nexusdav:
-    image: ghcr.io/offsyanka99/nexusdav:2.4.3
+    image: ghcr.io/offsyanka99/nexusdav:2.4.4
     restart: unless-stopped
     # Ceilings, not reserved amounts. One FrankenPHP process: OPcache is
     # 128 MB and a request may use up to 128 MB. Raise these if the app is
@@ -89,7 +89,7 @@ services:
   # the leading "# " from every line of this block. It runs the same image
   # in worker mode with the same dataset: no port, no migrations.
   # nexusdav-worker:
-  #   image: ghcr.io/offsyanka99/nexusdav:2.4.3 # the same version as nexusdav above
+  #   image: ghcr.io/offsyanka99/nexusdav:2.4.4 # the same version as nexusdav above
   #   command: ["worker"]
   #   restart: unless-stopped
   #   deploy:
