@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Filament\Portal\Tasks;
+use App\Models\ItemIndex;
 use App\Models\User;
 use App\Portal\Cards\OverdueTasksCard;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\SharingService;
+use App\Services\Portal\PortalTasks;
 use App\Services\SettingsService;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
@@ -226,6 +228,27 @@ class PortalTasksTest extends TestCase
 
         $this->assertSame(40, DB::table('item_index')->where('uri', 'half.ics')->value('percent_complete'));
         $this->assertNull(DB::table('item_index')->where('uri', 'none.ics')->value('percent_complete'));
+    }
+
+    public function test_a_view_reads_at_most_max_items_tasks_keeping_open_ones_with_the_earliest_due(): void
+    {
+        $calendar = $this->calendarId($this->ada, 'todo');
+        $row = static fn (string $uri, string $title, ?string $due): array => ['calendar_id' => $calendar, 'uri' => $uri, 'kind' => ItemIndex::TASK, 'title' => $title, 'search_text' => mb_strtolower($title), 'due_at' => $due, 'etag' => 'e', 'indexer_version' => 1];
+
+        foreach (array_chunk(range(1, PortalTasks::MAX_ITEMS - 1), 100) as $chunk) {
+            DB::table('item_index')->insert(array_map(static fn (int $i): array => $row("t$i.ics", 'Filler', '2026-12-01 00:00:00'), $chunk));
+        }
+
+        DB::table('item_index')->insert([$row('late.ics', 'Overdue one', '2026-11-01 00:00:00'), $row('none.ics', 'Undated one', null)]);
+
+        $rows = app(PortalTasks::class)->rows($this->ada);
+        $this->assertCount(PortalTasks::MAX_ITEMS, $rows);
+        $this->assertSame('Overdue one', $rows[0]['title']);
+        $this->assertNotContains('Undated one', array_column($rows, 'title'));
+        $this->assertSame(['Overdue one'], array_column(app(PortalTasks::class)->overdue($this->ada, 5), 'title'));
+
+        Livewire::test(Tasks::class)->assertSee('Only the first 5,000 tasks are shown.');
+        Livewire::test(Tasks::class)->searchTable('Undated')->assertSee('Undated one')->assertDontSee('Only the first');
     }
 
     private function todo(string $uid, string $summary, string $extra = ''): string

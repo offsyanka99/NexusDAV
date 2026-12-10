@@ -1477,6 +1477,8 @@
     "Your storage is being counted. Try again in a minute.": "Хранилище подсчитывается. Повторите через минуту.",
     "This period has too many events to show. Choose a shorter view.": "В этом периоде слишком много событий, чтобы их показать. Выберите вид покороче.",
     "Only the first :count contacts were compared.": "Сравнены только первые :count контактов.",
+    "Only the first :count notes are shown.": "Показаны только первые :count заметок.",
+    "Only the first :count tasks are shown.": "Показаны только первые :count задач.",
     "The SMTP password is sent unencrypted.": "Пароль SMTP передаётся без шифрования.",
     "The password is sent unencrypted over http://.": "Пароль передаётся по http:// без шифрования.",
     "The file storage is not available. Ask your administrator.": "Файловое хранилище недоступно. Обратитесь к администратору.",

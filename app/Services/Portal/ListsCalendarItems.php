@@ -13,6 +13,11 @@ use Illuminate\Database\Eloquent\Builder;
 trait ListsCalendarItems
 {
     /**
+     * The most items one view reads (L-17); the rest is not listed.
+     */
+    public const MAX_ITEMS = 5000;
+
+    /**
      * The user's own calendars first, then by name.
      *
      * @return list<CollectionRef>

@@ -6,6 +6,7 @@ use App\Models\ItemIndex;
 use App\Models\User;
 use App\Portal\PortalTime;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The user's tasks for the Tasks app (PR 56), from item_index: the tasks of
@@ -43,6 +44,7 @@ final class PortalTasks
     /**
      * The tasks in tree order: open before completed, then by due date (none
      * last), then by title; each task's subtasks follow it, one level deeper.
+     * At most MAX_ITEMS: open before completed, then the earliest due.
      *
      * @return list<array{id: int, calendar: CollectionRef, uri: string, uid: ?string, title: string, due: ?CarbonImmutable, dueHasTime: bool, overdue: bool, status: string, done: bool, percent: ?int, recurring: bool, depth: int, parentUid: ?string}>
      */
@@ -54,12 +56,12 @@ final class PortalTasks
             return [];
         }
 
-        $query = self::items($lists, ItemIndex::TASK, $search);
-
-        if (! $showCompleted) {
-            $query->whereNull('completed_at')->where(fn ($query) => $query->whereNull('status')->orWhereNotIn('status', ['COMPLETED', 'CANCELLED']));
-        }
-
+        $query = $this->query($lists, $showCompleted, $search)
+            ->orderByRaw("CASE WHEN completed_at IS NOT NULL OR UPPER(status) = 'COMPLETED' THEN 1 ELSE 0 END")
+            ->orderByRaw('due_at IS NULL')
+            ->orderBy('due_at')
+            ->orderBy('id')
+            ->limit(self::MAX_ITEMS);
         $timezone = PortalTime::timezone($user);
         $now = CarbonImmutable::now($timezone);
         $rows = [];
@@ -69,6 +71,16 @@ final class PortalTasks
         }
 
         return $this->tree($rows);
+    }
+
+    /**
+     * Whether rows() leaves tasks out.
+     */
+    public function capped(User $user, ?int $listId = null, bool $showCompleted = false, ?string $search = null): bool
+    {
+        $lists = self::chosen($this->lists($user), $listId);
+
+        return $lists !== [] && $this->query($lists, $showCompleted, $search)->skip(self::MAX_ITEMS)->take(1)->exists();
     }
 
     /**
@@ -131,6 +143,21 @@ final class PortalTasks
             ->where('uid', $parent)
             ->where('uri', '!=', $uri)
             ->exists();
+    }
+
+    /**
+     * @param  array<int, CollectionRef>  $lists
+     * @return Builder<ItemIndex>
+     */
+    private function query(array $lists, bool $showCompleted, ?string $search): Builder
+    {
+        $query = self::items($lists, ItemIndex::TASK, $search);
+
+        if (! $showCompleted) {
+            $query->whereNull('completed_at')->where(fn ($query) => $query->whereNull('status')->orWhereNotIn('status', ['COMPLETED', 'CANCELLED']));
+        }
+
+        return $query;
     }
 
     /**

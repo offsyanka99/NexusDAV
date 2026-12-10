@@ -34,7 +34,7 @@ final class PortalNotes
 
     /**
      * The notes, newest date first; notes without a date after them, by
-     * title.
+     * title. At most MAX_ITEMS, the newest.
      *
      * @return list<array{id: int, calendar: CollectionRef, uri: string, title: string, date: ?CarbonImmutable, recurring: bool}>
      */
@@ -46,9 +46,13 @@ final class PortalNotes
             return [];
         }
 
-        $query = self::items($lists, ItemIndex::NOTE, $search);
         $timezone = PortalTime::timezone($user);
         $rows = [];
+        $query = self::items($lists, ItemIndex::NOTE, $search)
+            ->orderByRaw('starts_at IS NULL')
+            ->orderByDesc('starts_at')
+            ->orderByDesc('id')
+            ->limit(self::MAX_ITEMS);
 
         foreach ($query->get(self::COLUMNS) as $index) {
             $date = null;
@@ -74,5 +78,15 @@ final class PortalNotes
             <=> [$b['date'] === null, -($b['date']?->getTimestamp() ?? 0), mb_strtolower($b['title'])]);
 
         return $rows;
+    }
+
+    /**
+     * Whether rows() leaves notes out.
+     */
+    public function capped(User $user, ?int $listId = null, ?string $search = null): bool
+    {
+        $lists = self::chosen($this->lists($user), $listId);
+
+        return $lists !== [] && self::items($lists, ItemIndex::NOTE, $search)->skip(self::MAX_ITEMS)->take(1)->exists();
     }
 }

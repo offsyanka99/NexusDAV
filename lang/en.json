@@ -1477,6 +1477,8 @@
     "Your storage is being counted. Try again in a minute.": "Your storage is being counted. Try again in a minute.",
     "This period has too many events to show. Choose a shorter view.": "This period has too many events to show. Choose a shorter view.",
     "Only the first :count contacts were compared.": "Only the first :count contacts were compared.",
+    "Only the first :count notes are shown.": "Only the first :count notes are shown.",
+    "Only the first :count tasks are shown.": "Only the first :count tasks are shown.",
     "The SMTP password is sent unencrypted.": "The SMTP password is sent unencrypted.",
     "The password is sent unencrypted over http://.": "The password is sent unencrypted over http://.",
     "The file storage is not available. Ask your administrator.": "The file storage is not available. Ask your administrator.",

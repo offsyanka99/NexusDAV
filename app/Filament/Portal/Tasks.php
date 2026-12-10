@@ -42,6 +42,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Number;
 use Throwable;
 
 /**
@@ -59,6 +60,11 @@ class Tasks extends PortalPage implements HasTable
     use ListsItems;
 
     protected static ?string $slug = 'tasks';
+
+    /**
+     * Whether the table leaves tasks out; set while its records load.
+     */
+    private bool $capped = false;
 
     public function getTitle(): string
     {
@@ -81,6 +87,7 @@ class Tasks extends PortalPage implements HasTable
             ->records(fn (?array $filters, ?string $search, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->records($filters ?? [], $search, (int) $page, (int) $recordsPerPage))
             ->paginated([25, 50, 100])
             ->defaultPaginationPageOption(25)
+            ->description(fn (): ?string => $this->capped ? __('Only the first :count tasks are shown.', ['count' => Number::format(PortalTasks::MAX_ITEMS)]) : null)
             ->emptyStateHeading(fn (): string => $this->lists() === [] ? __('No task lists') : __('No tasks'))
             ->emptyStateDescription(fn (): ?string => $this->lists() === [] ? __('Create a calendar that holds tasks in Calendar, or let a task app create one.') : null)
             ->columns([
@@ -343,15 +350,12 @@ class Tasks extends PortalPage implements HasTable
      */
     private function records(array $filters, ?string $search, int $page, int $perPage): LengthAwarePaginator
     {
-        $list = $filters['list']['value'] ?? null;
-        $rows = app(PortalTasks::class)->rows(
-            $this->user(),
-            is_numeric($list) ? (int) $list : null,
-            (bool) ($filters['completed']['isActive'] ?? false),
-            $search,
-        );
+        $list = is_numeric($filters['list']['value'] ?? null) ? (int) $filters['list']['value'] : null;
+        $completed = (bool) ($filters['completed']['isActive'] ?? false);
+        $tasks = app(PortalTasks::class);
+        $this->capped = $tasks->capped($this->user(), $list, $completed, $search);
 
-        return $this->page($rows, $page, $perPage);
+        return $this->page($tasks->rows($this->user(), $list, $completed, $search), $page, $perPage);
     }
 
     /**

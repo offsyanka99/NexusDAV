@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Filament\Portal\Notes;
+use App\Models\ItemIndex;
 use App\Models\User;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\SharingService;
+use App\Services\Portal\PortalNotes;
 use App\Services\SettingsService;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
@@ -144,6 +146,26 @@ class PortalNotesTest extends TestCase
         $this->get('/notes')->assertOk();
         app(SettingsService::class)->save(['notes' => false]);
         $this->get('/notes')->assertNotFound();
+    }
+
+    public function test_a_view_reads_at_most_max_items_notes_keeping_the_newest(): void
+    {
+        $calendar = $this->calendarId($this->ada, 'journal');
+        $row = static fn (string $uri, string $title, ?string $date): array => ['calendar_id' => $calendar, 'uri' => $uri, 'kind' => ItemIndex::NOTE, 'title' => $title, 'search_text' => mb_strtolower($title), 'starts_at' => $date, 'etag' => 'e', 'indexer_version' => 1];
+
+        foreach (array_chunk(range(1, PortalNotes::MAX_ITEMS - 1), 100) as $chunk) {
+            DB::table('item_index')->insert(array_map(static fn (int $i): array => $row("n$i.ics", 'Filler', '2026-10-01 00:00:00'), $chunk));
+        }
+
+        DB::table('item_index')->insert([$row('new.ics', 'Newest one', '2026-11-03 00:00:00'), $row('none.ics', 'Undated one', null)]);
+
+        $rows = app(PortalNotes::class)->rows($this->ada);
+        $this->assertCount(PortalNotes::MAX_ITEMS, $rows);
+        $this->assertSame('Newest one', $rows[0]['title']);
+        $this->assertNotContains('Undated one', array_column($rows, 'title'));
+
+        Livewire::test(Notes::class)->assertSee('Only the first 5,000 notes are shown.');
+        Livewire::test(Notes::class)->searchTable('Undated')->assertSee('Undated one')->assertDontSee('Only the first');
     }
 
     private function journal(string $uid, string $summary, string $extra = '', bool $berlin = false): string

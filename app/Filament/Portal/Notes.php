@@ -42,6 +42,7 @@ use Filament\Tables\Table;
 use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Number;
 use Throwable;
 
 /**
@@ -59,6 +60,11 @@ class Notes extends PortalPage implements HasTable
     use ListsItems;
 
     protected static ?string $slug = 'notes';
+
+    /**
+     * Whether the table leaves notes out; set while its records load.
+     */
+    private bool $capped = false;
 
     public function getTitle(): string
     {
@@ -86,6 +92,7 @@ class Notes extends PortalPage implements HasTable
             ->records(fn (?array $filters, ?string $search, int|string $page, int|string $recordsPerPage): LengthAwarePaginator => $this->records($filters ?? [], $search, (int) $page, (int) $recordsPerPage))
             ->paginated([25, 50, 100])
             ->defaultPaginationPageOption(25)
+            ->description(fn (): ?string => $this->capped ? __('Only the first :count notes are shown.', ['count' => Number::format(PortalNotes::MAX_ITEMS)]) : null)
             ->emptyStateHeading(fn (): string => $this->lists() === [] ? __('No notebooks') : __('No notes'))
             ->emptyStateDescription(fn (): ?string => $this->lists() === [] ? __('Create a calendar that holds notes in Calendar, or let a notes app create one.') : null)
             ->recordAction(fn (array $record): string => $this->editable($record) ? 'editNote' : 'viewNote')
@@ -265,9 +272,11 @@ class Notes extends PortalPage implements HasTable
      */
     private function records(array $filters, ?string $search, int $page, int $perPage): LengthAwarePaginator
     {
-        $list = $filters['list']['value'] ?? null;
+        $list = is_numeric($filters['list']['value'] ?? null) ? (int) $filters['list']['value'] : null;
+        $notes = app(PortalNotes::class);
+        $this->capped = $notes->capped($this->user(), $list, $search);
 
-        return $this->page(app(PortalNotes::class)->rows($this->user(), is_numeric($list) ? (int) $list : null, $search), $page, $perPage);
+        return $this->page($notes->rows($this->user(), $list, $search), $page, $perPage);
     }
 
     /**
