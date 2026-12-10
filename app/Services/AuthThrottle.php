@@ -32,6 +32,11 @@ final class AuthThrottle
 
     public const SOURCE_PASSWORD_SET = 'password-set';
 
+    /**
+     * The admin's password before a factory reset (L-5).
+     */
+    public const SOURCE_FACTORY_RESET = 'factory-reset';
+
     public function tooMany(string $source, string $username): bool
     {
         return RateLimiter::tooManyAttempts($this->key($source, $username), $this->maxAttempts());

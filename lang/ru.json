@@ -1474,6 +1474,7 @@
     "Admin panel and user portal, from any address. DAV is not affected.": "Панель администратора и портал пользователя, с любых адресов. DAV не затрагивается.",
     "Too many password link requests": "Слишком много запросов ссылки для пароля",
     "Too many tries to set a password": "Слишком много попыток задать пароль",
+    "Too many wrong passwords for a factory reset": "Слишком много неверных паролей для сброса к настройкам по умолчанию",
     "Your storage is being counted. Try again in a minute.": "Хранилище подсчитывается. Повторите через минуту.",
     "This period has too many events to show. Choose a shorter view.": "В этом периоде слишком много событий, чтобы их показать. Выберите вид покороче.",
     "Only the first :count contacts were compared.": "Сравнены только первые :count контактов.",

@@ -1474,6 +1474,7 @@
     "Admin panel and user portal, from any address. DAV is not affected.": "Admin panel and user portal, from any address. DAV is not affected.",
     "Too many password link requests": "Too many password link requests",
     "Too many tries to set a password": "Too many tries to set a password",
+    "Too many wrong passwords for a factory reset": "Too many wrong passwords for a factory reset",
     "Your storage is being counted. Try again in a minute.": "Your storage is being counted. Try again in a minute.",
     "This period has too many events to show. Choose a shorter view.": "This period has too many events to show. Choose a shorter view.",
     "Only the first :count contacts were compared.": "Only the first :count contacts were compared.",

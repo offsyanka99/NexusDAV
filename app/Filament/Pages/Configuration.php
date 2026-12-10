@@ -5,6 +5,8 @@ namespace App\Filament\Pages;
 use App\Exceptions\FilesUnavailableException;
 use App\Exceptions\ResetBusyException;
 use App\Models\User;
+use App\Services\AuthThrottle;
+use App\Services\DiagnosticEventWriter;
 use App\Services\FactoryReset;
 use App\Services\FileUsage;
 use App\Services\Mail\MailTemplates;
@@ -47,8 +49,6 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class Configuration extends SettingsPage
 {
-    public const RESET_ATTEMPTS = 5;
-
     /**
      * The settings of the uploaded file, between the upload and Apply.
      *
@@ -299,7 +299,7 @@ class Configuration extends SettingsPage
                     ->autocomplete('current-password')
                     ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                         if (! $this->resetPasswordAccepted(is_string($value) ? $value : '')) {
-                            $fail(RateLimiter::tooManyAttempts($this->resetLimiterKey(), self::RESET_ATTEMPTS)
+                            $fail($this->resetTooMany()
                                 ? __('Too many wrong passwords. Try again in a minute.')
                                 : __('The password is not correct.'));
                         }
@@ -395,32 +395,43 @@ class Configuration extends SettingsPage
         return is_string($host) && $host !== '' ? strtolower($host) : 'localhost';
     }
 
-    private function resetLimiterKey(): string
+    private function resetTooMany(): bool
     {
         $user = Filament::auth()->user();
+        $throttle = app(AuthThrottle::class);
 
-        return 'factory-reset:'.($user instanceof User ? $user->getKey() : 'none');
+        return ! $user instanceof User
+            || $throttle->tooManyFromAddress()
+            || $throttle->tooMany(AuthThrottle::SOURCE_FACTORY_RESET, $user->username);
     }
 
     /**
-     * Five wrong passwords per minute per admin, each logged as a warning.
+     * Wrong passwords count in AuthThrottle like a sign-in (L-5), each
+     * logged as a warning; a refusal over the limit goes to Diagnostics.
      */
     private function resetPasswordAccepted(string $password): bool
     {
         $user = Filament::auth()->user();
-        $key = $this->resetLimiterKey();
+        $throttle = app(AuthThrottle::class);
 
-        if (! $user instanceof User || RateLimiter::tooManyAttempts($key, self::RESET_ATTEMPTS)) {
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        if ($this->resetTooMany()) {
+            app(DiagnosticEventWriter::class)->recordFactoryResetLimit($user->username, (string) parse_url(static::getUrl(), PHP_URL_PATH));
+
             return false;
         }
 
         if ($password !== '' && Hash::check($password, (string) $user->password)) {
-            RateLimiter::clear($key);
+            RateLimiter::clear($throttle->key(AuthThrottle::SOURCE_FACTORY_RESET, $user->username));
 
             return true;
         }
 
-        RateLimiter::hit($key, 60);
+        $throttle->hit(AuthThrottle::SOURCE_FACTORY_RESET, $user->username);
+        $throttle->hitAddress();
         Log::warning('Factory reset refused: wrong password', ['admin' => $user->username]);
 
         return false;

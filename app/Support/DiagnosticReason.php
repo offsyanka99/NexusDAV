@@ -52,6 +52,7 @@ final class DiagnosticReason
             'reminders: email off' => __('Reminders not sent: email is off'),
             'password-link: too many' => __('Too many password link requests'),
             'password-set: too many' => __('Too many tries to set a password'),
+            'factory-reset: too many' => __('Too many wrong passwords for a factory reset'),
             default => $reason,
         };
     }

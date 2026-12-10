@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\Configuration;
+use App\Models\DiagnosticEvent;
 use App\Models\User;
+use App\Services\AuthThrottle;
 use App\Services\UserService;
+use App\Support\DiagnosticReason;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -94,6 +97,11 @@ class DangerZoneTest extends TestCase
             ->assertMountedActionModalSee('Too many wrong passwords. Try again in a minute.');
 
         $this->assertSame(3, DB::table('users')->count());
+        // L-5: the limit is AuthThrottle's, and a refusal over it is on Diagnostics.
+        $this->assertTrue(app(AuthThrottle::class)->tooMany(AuthThrottle::SOURCE_FACTORY_RESET, 'root'));
+        $row = DiagnosticEvent::query()->where('reason', DiagnosticEvent::REASON_FACTORY_RESET_LIMIT)->firstOrFail();
+        $this->assertSame([DiagnosticEvent::SOURCE_ADMIN, 'root', '/admin/configuration', 429], [$row->source, $row->username, $row->path, $row->status]);
+        $this->assertSame('Too many wrong passwords for a factory reset', DiagnosticReason::label($row->reason));
 
         $this->travel(61)->seconds();
         $page->setActionData(['host' => 'dav.example.org', 'password' => self::PASSWORD])

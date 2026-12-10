@@ -78,6 +78,11 @@ class DiagnosticEvent extends Model
     public const REASON_PASSWORD_SET_LIMIT = 'password-set: too many';
 
     /**
+     * The factory-reset password confirmation over its limit (L-5).
+     */
+    public const REASON_FACTORY_RESET_LIMIT = 'factory-reset: too many';
+
+    /**
      * Summary row for one address once it passed diagnostics.max_rows_per_address in a window.
      */
     public const REASON_MANY_USERNAMES = 'many usernames';

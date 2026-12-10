@@ -90,6 +90,24 @@ final class DiagnosticEventWriter
         );
     }
 
+    /**
+     * The factory-reset password confirmation at $path refused a try over
+     * the limit (L-5).
+     */
+    public function recordFactoryResetLimit(string $username, string $path): void
+    {
+        $this->recordAuthFailure(
+            DiagnosticEvent::SOURCE_ADMIN,
+            $this->throttle->clientIp(),
+            $username,
+            null,
+            request()->getMethod(),
+            $path,
+            429,
+            DiagnosticEvent::REASON_FACTORY_RESET_LIMIT,
+        );
+    }
+
     public function recordAuthFailure(
         string $source,
         string $ip,
