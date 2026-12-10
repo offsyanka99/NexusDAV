@@ -65,7 +65,10 @@ test.describe('the portal', () => {
         const heading = page.getByRole('heading', {name: 'Import into "Calendar"'});
         const dialog = page.getByRole('dialog').filter({has: heading});
         await expect(heading).toBeVisible();
-        await expect(dialog.locator('input[type="file"]')).toBeVisible();
+        // FilePond keeps its <input type="file"> visually hidden; check the drop area instead.
+        await expect(dialog.getByRole('group', {name: 'File (required)'})).toBeVisible();
+        await expect(dialog.getByText('Drag & Drop your files or Browse')).toBeVisible();
+        await expect(dialog.locator('input[type="file"]')).toBeAttached();
         await expect(dialog.getByText('Skip: keep the ones in the collection')).toBeVisible();
         await expect(dialog.getByText('Replace them with the ones in the file')).toBeVisible();
 
