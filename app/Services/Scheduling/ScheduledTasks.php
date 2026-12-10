@@ -24,6 +24,7 @@ final class ScheduledTasks
         Tasks\PrunePushSubscriptionsTask::class,
         Tasks\PruneSyncHistoryTask::class,
         Tasks\CleanExpiredRecordsTask::class,
+        Tasks\PruneFailedJobsTask::class,
         Tasks\CountFileStorageTask::class,
         Tasks\EmptyTrashTask::class,
         Tasks\BackupTask::class,

@@ -153,6 +153,19 @@ class ScheduledMaintenanceTest extends TestCase
         $this->assertSame(['new'], DB::table('push_outbox')->pluck('topic')->all());
     }
 
+    public function test_failed_jobs_older_than_thirty_days_are_removed(): void
+    {
+        DB::table('failed_jobs')->insert([
+            ['uuid' => 'old', 'connection' => 'database', 'queue' => 'default', 'payload' => '{}', 'exception' => 'E', 'failed_at' => now()->subDays(31)],
+            ['uuid' => 'new', 'connection' => 'database', 'queue' => 'default', 'payload' => '{}', 'exception' => 'E', 'failed_at' => now()->subDays(29)],
+        ]);
+
+        $run = app(ScheduledTaskRunner::class)->runNow(ScheduledTasks::all()['prune-failed-jobs'], ScheduledTaskRun::TRIGGER_MANUAL);
+
+        $this->assertSame(['ok', '1 failed job removed.'], [$run->status, $run->summaryText()]);
+        $this->assertSame(['new'], DB::table('failed_jobs')->pluck('uuid')->all());
+    }
+
     public function test_diagnostics_and_push_subscriptions_are_pruned_by_their_tasks(): void
     {
         config(['nexusdav.diagnostics.retention_days' => 30]);

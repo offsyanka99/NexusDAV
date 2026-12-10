@@ -165,6 +165,7 @@ Server maintenance runs on a schedule (Version 2): **Scheduled tasks** in the ad
   | Remove expired push subscriptions (`prune-push-subscriptions`) | Daily at 02:15 | Deletes WebDAV-Push subscriptions that expired, or were removed more than an hour ago. |
   | Remove old sync history (`prune-sync-history`) | Daily at 02:30 | Deletes calendar and address book changes older than **Keep sync history for**, in batches. |
   | Remove expired records (`clean-expired-records`) | Daily at 02:45 | Deletes DAV locks whose timeout passed and push messages that were never sent (older than a day). Expired and revoked app passwords stay, shown as such. |
+  | Remove old failed jobs (`prune-failed-jobs`) | Daily at 02:50 | Deletes failed background jobs older than 30 days. Newer ones stay on Diagnostics to retry or delete. |
   | Empty the trash (`empty-trash`) | Daily at 04:30 | Removes the files, folders, events, tasks, notes and contacts that have been in a user's Trash for longer than **Keep deleted items for**. |
   | Back up the server (`backup`) | Daily at 03:00 | Writes an archive of the database, and of the files when **Include files in backups** is on, to the backups folder, and deletes the oldest beyond **Backups to keep** ([Automatic backups](#automatic-backups)). Time limit 14 minutes. |
   | Count file storage (`count-file-storage`) | Weekly, Sunday at 03:30 | Counts the space every user's files take, for the Dashboard and the users' Storage cards (5 minutes at most; users left keep their last count). |
