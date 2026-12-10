@@ -26,6 +26,7 @@ use App\Services\Scheduling\Tasks\EmptyTrashTask;
 use App\Services\SettingsService;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -242,6 +243,31 @@ class ItemTrashTest extends TestCase
 
         $this->assertRefused(InvalidItem::class, fn () => app(TrashedItems::class)->restore($this->ada, $this->trashed(ItemIndex::TASK)[0]['id']));
         $this->assertCount(1, $this->trashed(ItemIndex::TASK));
+    }
+
+    public function test_a_trashed_row_belongs_to_exactly_one_collection_on_both_databases(): void
+    {
+        $calendar = $this->calendarId($this->ada);
+        $book = $this->addressBookId($this->ada);
+        $row = ['user_id' => $this->ada->id, 'kind' => 'event', 'uri' => 'x.ics', 'body' => 'x', 'deleted_at' => now()];
+
+        foreach ([['calendar_id' => null, 'addressbook_id' => null], ['calendar_id' => $calendar, 'addressbook_id' => $book]] as $ids) {
+            try {
+                DB::transaction(fn () => DB::table('deleted_objects')->insert([...$row, ...$ids]));
+                $this->fail('A row with '.json_encode($ids).' was stored.');
+            } catch (QueryException) {
+                $this->assertSame(0, DB::table('deleted_objects')->count());
+            }
+        }
+
+        DB::table('deleted_objects')->insert([...$row, 'calendar_id' => $calendar, 'addressbook_id' => null]);
+
+        try {
+            DB::transaction(fn () => DB::table('deleted_objects')->update(['addressbook_id' => $book]));
+            $this->fail('A row was changed to two collections.');
+        } catch (QueryException) {
+            $this->assertNull(DB::table('deleted_objects')->value('addressbook_id'));
+        }
     }
 
     /**

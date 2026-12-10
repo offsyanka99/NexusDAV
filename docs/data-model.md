@@ -308,7 +308,7 @@ The trash of events, tasks, notes and contacts (PR 87 of the Version 2.x.x plan)
 | etag | string(64) | nullable, the ETag at deletion |
 | deleted_at | timestamp | |
 
-Indexed on (`user_id`, `kind`, `deleted_at`) and on `deleted_at`. Exactly one of `calendar_id` and `addressbook_id` is set.
+Indexed on (`user_id`, `kind`, `deleted_at`) and on `deleted_at`. Exactly one of `calendar_id` and `addressbook_id` is set (a CHECK on PostgreSQL, triggers on SQLite).
 
 ### calendar_links
 
