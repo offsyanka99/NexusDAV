@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToGeneratedCalendar;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
@@ -17,6 +17,8 @@ use Illuminate\Support\Carbon;
  */
 class BirthdayCalendar extends Model
 {
+    use BelongsToGeneratedCalendar;
+
     protected $fillable = ['calendar_id', 'addressbook_ids', 'last_refreshed_at'];
 
     protected function casts(): array
@@ -26,21 +28,5 @@ class BirthdayCalendar extends Model
             'addressbook_ids' => 'array',
             'last_refreshed_at' => 'datetime',
         ];
-    }
-
-    /**
-     * @return BelongsTo<Calendar, $this>
-     */
-    public function calendar(): BelongsTo
-    {
-        return $this->belongsTo(Calendar::class, 'calendar_id');
-    }
-
-    public function ownerInstance(): ?CalendarInstance
-    {
-        return CalendarInstance::query()
-            ->where('calendarid', $this->calendar_id)
-            ->where('access', CalendarInstance::OWNER)
-            ->first();
     }
 }

@@ -9,8 +9,6 @@ use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CollectionRef;
-use App\Services\Portal\Exceptions\InvalidItem;
-use App\Services\Portal\ItemEditor;
 use App\Services\Portal\NoteFields;
 use App\Services\Portal\NoteMarkdown;
 use App\Services\Portal\PortalLog;
@@ -18,6 +16,7 @@ use App\Services\Portal\PortalNotes;
 use App\Services\Portal\RecurringSeries;
 use App\Services\Portal\RepeatRule;
 use App\Services\Portal\SeriesEdit;
+use App\Services\Portal\StoredItem;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -43,7 +42,6 @@ use Filament\Tables\Table;
 use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
-use Sabre\VObject\Component as VComponent;
 use Throwable;
 
 /**
@@ -191,25 +189,7 @@ class Notes extends PortalPage implements HasTable
             ->visible(fn (array $record): bool => $this->editable($record))
             ->modalHeading(__('Edit note'))
             ->modalSubmitActionLabel(__('Save'))
-            ->fillForm(function (array $record): array {
-                try {
-                    $item = $this->item($record);
-                    $series = $this->series($item);
-                } catch (Throwable $exception) {
-                    $this->notifyFailure($exception);
-
-                    return [];
-                }
-
-                $key = $this->defaultKey($series);
-
-                return [
-                    ...$this->itemValues($series, $key),
-                    ...RepeatForm::values($series, $key, PortalTime::timezone($this->user())),
-                    'list' => $item->collection->id,
-                    'etag' => $item->etag,
-                ];
-            })
+            ->fillForm(fn (array $record): array => $this->seriesFormValues($record))
             ->schema(fn (array $record): array => [
                 ...$this->noteSchema(true),
                 $this->occurrenceField($record),
@@ -217,46 +197,17 @@ class Notes extends PortalPage implements HasTable
                 ...RepeatForm::fields(),
                 Hidden::make('etag'),
             ])
-            ->action(function (array $data, array $record): void {
-                $user = $this->user();
-                $timezone = PortalTime::timezone($user);
-                $moved = false;
-
-                try {
-                    $item = $this->item($record);
-                    $series = $this->series($item);
-                    $change = SeriesEdit::edit(
-                        $series,
-                        (string) ($data['scope'] ?? RecurringSeries::ALL),
-                        $this->chosenKey($series, $data),
-                        fn (ItemEditor $editor) => NoteFields::apply($editor, $data, $timezone),
-                        fn (VComponent $note, ?array $shown): bool => RepeatRule::apply($note, $data, $timezone, $shown),
-                    );
-                    $store = app(CalendarItemStore::class);
-                    $target = is_numeric($data['list'] ?? null) ? (int) $data['list'] : $item->collection->id;
-                    $etag = (string) ($data['etag'] ?? '');
-
-                    if ($target !== $item->collection->id && ! $change['whole']) {
-                        throw new InvalidItem('Only the whole series moves to another calendar.');
-                    }
-
-                    if ($change['next'] !== null) {
-                        $store->split($user, $item->collection->id, $item->uri, $etag, $change['data'], $change['next']);
-                    } elseif ($target === $item->collection->id) {
-                        $store->update($user, $item->collection->id, $item->uri, $change['data'], $etag);
-                    } else {
-                        $store->move($user, $item->collection->id, $target, [['uri' => $item->uri, 'etag' => $etag, 'data' => $change['data']]]);
-                        $moved = true;
-                    }
-                } catch (Throwable $exception) {
-                    $this->refusal($exception);
-
-                    throw new Halt;
-                }
-
-                PortalLog::info($moved ? 'Portal note moved' : 'Portal note changed', ['username' => $user->username]);
-                $this->savedNotification($moved ? __('Note moved') : __('Note saved'), $change['dropped']);
-            });
+            ->action(fn (array $data, array $record) => $this->saveSeriesEdit(
+                $record,
+                $data,
+                NoteFields::apply(...),
+                function (StoredItem $item, int $target, string $etag, string $data): void {
+                    app(CalendarItemStore::class)->move($this->user(), $item->collection->id, $target, [['uri' => $item->uri, 'etag' => $etag, 'data' => $data]]);
+                },
+                __('Note saved'),
+                __('Note moved'),
+                'note',
+            ));
     }
 
     public function deleteNoteAction(): Action
