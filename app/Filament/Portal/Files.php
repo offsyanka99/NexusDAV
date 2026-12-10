@@ -526,6 +526,7 @@ class Files extends PortalPage implements HasTable
             'url' => $preview === null ? null : route('filament.portal.files.preview', ['path' => $preview['entry']->path]),
             'text' => $text,
             'pdfModule' => $preview !== null && $preview['kind'] === FilePreview::PDF ? Vite::asset('resources/js/portal/pdf.js') : null,
+            'officeModule' => $preview !== null && in_array($preview['kind'], [FilePreview::DOCUMENT, FilePreview::SHEET], true) ? Vite::asset('resources/js/portal/office.js') : null,
         ]);
     }
 

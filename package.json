@@ -18,6 +18,8 @@
         "@laravel/multiplex": "^0.4.1"
     },
     "dependencies": {
-        "pdfjs-dist": "^6.5.438"
+        "docx-preview": "^0.4.1",
+        "pdfjs-dist": "^6.5.438",
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
     }
 }

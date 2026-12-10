@@ -1,8 +1,9 @@
-import {expect, Page, test} from '@playwright/test';
+import {expect, Page, Request, test} from '@playwright/test';
 import {EMAIL, PASSWORD, USERNAME, signIn} from './fixture';
+import {REMOTE, documentFile, workbookFile} from './samples';
 
 // The portal browser smoke (PR 85): sign-in, the calendar menu and the import
-// dialog, a small upload and the Dashboard. Every control is looked up by its
+// dialog, a small upload, View of office files (PR 93) and the Dashboard. Every control is looked up by its
 // accessible name; no fixed delay and no screenshot comparison. One run
 // covers the flows in order, so the calendar and Files pages are loaded once.
 // Run it against the CI "browser" job's server (the prepared admin fixture).
@@ -84,6 +85,54 @@ test.describe('the portal', () => {
 
         await expect(page.getByText(name).first()).toBeVisible();
         await expect(page.getByText('Uploaded')).toBeVisible();
+    });
+
+    test('View shows a Word document and a workbook and loads nothing remote', async () => {
+        const remote: string[] = [];
+        const record = (request: Request): void => {
+            if (request.url().startsWith(REMOTE)) {
+                remote.push(request.url());
+            }
+        };
+        page.on('request', record);
+
+        const stamp = Date.now();
+        const document = `report-${stamp}.docx`;
+        const workbook = `sales-${stamp}.xlsx`;
+        await page.goto('/files');
+        await page.getByLabel('Upload', {exact: true}).setInputFiles([
+            {name: document, mimeType: 'application/octet-stream', buffer: documentFile()},
+            {name: workbook, mimeType: 'application/octet-stream', buffer: workbookFile()},
+        ]);
+        await expect(page.getByRole('cell', {name: workbook, exact: true})).toBeVisible();
+
+        await page.getByRole('cell', {name: document, exact: true}).dblclick();
+        const report = page.frameLocator(`iframe[title="${document}"]`);
+        await expect(report.getByText('Quarterly report for the smoke')).toBeVisible();
+        await expect(report.getByText('<script>window.top.smokeRan = 1</script>')).toBeVisible();
+        await expect(report.getByText('A remote link')).toBeVisible();
+        await expect(report.locator('img[src^="data:image/png"]')).toHaveCount(1);
+        await expect(report.getByText('Chunk text')).toHaveCount(0);
+        await page.getByRole('dialog', {name: document}).getByRole('button', {name: 'Close', exact: true}).last().click();
+
+        await page.getByRole('cell', {name: workbook, exact: true}).dblclick();
+        const sheets = page.getByRole('tablist', {name: 'Sheets'});
+        const sheet = page.frameLocator(`iframe[title="${workbook}"]`);
+        await expect(sheets.getByRole('tab', {name: 'Summary'})).toHaveAttribute('aria-selected', 'true');
+        await expect(sheet.getByText('North')).toBeVisible();
+        await expect(sheet.getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+        await expect(page.getByText('Only the first 1,000 rows')).toBeHidden();
+
+        await sheets.getByRole('tab', {name: 'Long'}).click();
+        // The header row and 999 numbers make the first 1,000 rows.
+        await expect(sheet.getByText('999', {exact: true})).toBeVisible();
+        await expect(sheet.getByText('1000', {exact: true})).toHaveCount(0);
+        await expect(page.getByText('Only the first 1,000 rows and 100 columns of this sheet are shown.')).toBeVisible();
+        await page.getByRole('dialog', {name: workbook}).getByRole('button', {name: 'Close', exact: true}).last().click();
+
+        page.off('request', record);
+        expect(remote).toEqual([]);
+        expect(await page.evaluate(() => (window as any).smokeRan)).toBeUndefined();
     });
 
     test('the dashboard shows the welcome and the cards', async () => {

@@ -12,6 +12,7 @@
     @include('filament.portal.files.uploader')
     @include('filament.portal.files.drag')
     @include('filament.portal.files.pdf-viewer')
+    @include('filament.portal.files.office-viewer')
     <div class="flex flex-col gap-6 lg:flex-row" x-data="nexusdavFileDrag()" x-on:pointerdown="pointerDown($event)" x-on:click.capture="click($event)" x-on:dblclick="const cell = $event.target.closest('[data-file-path]'); if (cell) { window.getSelection()?.removeAllRanges(); $wire.openEntry(cell.dataset.filePath) }">
         {{-- Sidebar --}}
         <aside class="w-full shrink-0 space-y-6 lg:w-64" aria-label="{{ __('Folders') }}">

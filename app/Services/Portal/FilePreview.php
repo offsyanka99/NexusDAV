@@ -4,13 +4,15 @@ namespace App\Services\Portal;
 
 use App\Models\User;
 use App\Services\Portal\Exceptions\NotFound;
+use ZipArchive;
 
 /**
- * Which files the Files app can show (PR 104 and 105, and text files). The
- * name's extension says what kind a file should be, and the leading bytes
+ * Which files the Files app can show (PR 104, 105 and 93, and text files).
+ * The name's extension says what kind a file should be, and the content
  * must confirm it, so a renamed file of another kind is not shown. Images,
- * PDF and video are served by FilePreviewController from the stored bytes;
- * text is read here and shown escaped. Nothing here writes the file.
+ * PDF, video and office documents are served by FilePreviewController from
+ * the stored bytes (office documents are rendered in the browser); text is
+ * read here and shown escaped. Nothing here writes the file.
  */
 final class FilePreview
 {
@@ -22,15 +24,28 @@ final class FilePreview
 
     public const TEXT = 'text';
 
+    public const DOCUMENT = 'document';
+
+    public const SHEET = 'sheet';
+
     /**
-     * Images and PDF larger than this are not shown. Video is streamed and
-     * has no limit.
+     * Images, PDF and office documents larger than this are not shown.
+     * Video is streamed and has no limit.
      */
     public const MAX_BYTES = 20 * 1048576;
 
     public const TEXT_MAX_BYTES = 1048576;
 
+    /**
+     * A sheet shows at most this many rows and columns.
+     */
+    public const SHEET_MAX_ROWS = 1000;
+
+    public const SHEET_MAX_COLUMNS = 100;
+
     private const HEAD_BYTES = 8192;
+
+    private const CONTENT_TYPES_MAX_BYTES = 65536;
 
     private const EXTENSIONS = [
         'jpg' => self::IMAGE,
@@ -42,6 +57,25 @@ final class FilePreview
         'mp4' => self::VIDEO,
         'm4v' => self::VIDEO,
         'webm' => self::VIDEO,
+        'docx' => self::DOCUMENT,
+        'docm' => self::DOCUMENT,
+        'xlsx' => self::SHEET,
+        'xlsm' => self::SHEET,
+        'ods' => self::SHEET,
+    ];
+
+    /**
+     * The main part's type in [Content_Types].xml, and the type served.
+     */
+    private const OFFICE_TYPES = [
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml' => [self::DOCUMENT, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+        'application/vnd.ms-word.document.macroEnabled.main+xml' => [self::DOCUMENT, 'application/vnd.ms-word.document.macroEnabled.12'],
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml' => [self::SHEET, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+        'application/vnd.ms-excel.sheet.macroEnabled.main+xml' => [self::SHEET, 'application/vnd.ms-excel.sheet.macroEnabled.12'],
+    ];
+
+    private const ODF_TYPES = [
+        'application/vnd.oasis.opendocument.spreadsheet' => self::SHEET,
     ];
 
     private const TEXT_EXTENSIONS = [
@@ -79,8 +113,13 @@ final class FilePreview
 
         try {
             $head = (string) fread($stream, self::HEAD_BYTES);
+            $path = stream_get_meta_data($stream)['uri'] ?? '';
         } finally {
             fclose($stream);
+        }
+
+        if ($expected === self::DOCUMENT || $expected === self::SHEET) {
+            return str_starts_with($head, "PK\x03\x04") ? self::package($path, $expected) : null;
         }
 
         return self::sniff($head, $expected);
@@ -150,6 +189,45 @@ final class FilePreview
         };
 
         return $kind === $expected ? ['kind' => $kind, 'type' => $type] : null;
+    }
+
+    /**
+     * An Office Open XML package whose main part is a Word document or a
+     * workbook, or an OpenDocument spreadsheet. Only the type entry is read:
+     * [Content_Types].xml, which LibreOffice does not write first, or ODF's
+     * mimetype.
+     *
+     * @return array{kind: string, type: string}|null
+     */
+    private static function package(string $path, string $expected): ?array
+    {
+        $zip = new ZipArchive;
+
+        if ($path === '' || $zip->open($path, ZipArchive::RDONLY) !== true) {
+            return null;
+        }
+
+        try {
+            $mimetype = $zip->getFromName('mimetype', 128);
+
+            if (is_string($mimetype)) {
+                $kind = self::ODF_TYPES[trim($mimetype)] ?? null;
+
+                return $kind === $expected ? ['kind' => $kind, 'type' => trim($mimetype)] : null;
+            }
+
+            $types = (string) $zip->getFromName('[Content_Types].xml', self::CONTENT_TYPES_MAX_BYTES);
+        } finally {
+            $zip->close();
+        }
+
+        foreach (self::OFFICE_TYPES as $main => [$kind, $type]) {
+            if ($kind === $expected && preg_match('/ContentType\s*=\s*(["\'])'.preg_quote($main, '/').'\1/i', $types) === 1) {
+                return ['kind' => $kind, 'type' => $type];
+            }
+        }
+
+        return null;
     }
 
     /**

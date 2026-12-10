@@ -274,6 +274,19 @@ Setup: Files on (Settings), and `ada`'s WebDAV client (for example a file manage
 | FV10 | Select a photo, then a text file, then a folder | The photo shows a thumbnail that opens **View**; each shows **View** or **Open**, **Download** and **⋯** on one row; **⋯** has **Move to…**, **Copy to…**, **Rename** and **Delete** (red) |
 | FV11 | Double-click a photo, a text file, an AVI and a folder | The photo and the text open in **View**; the AVI is only selected; the folder opens |
 
+## Files: View of office documents (PR 93)
+
+| ID | Do | Pass |
+|---|---|---|
+| FO1 | **View** a `.docx` from Word and one from LibreOffice (Chromium, Firefox, Safari) | Pages with text, tables and pictures; the layout is close to the original |
+| FO2 | **View** a `.docx` with a picture linked from a website, with the browser's network log open | The picture does not show; no request leaves for that site |
+| FO3 | **View** a `.docm` and an `.xlsm` with macros | The text and the cells show; no macro runs |
+| FO4 | **View** an `.xlsx` with three sheets, then an `.ods` with one sheet | Tabs above the frame for the `.xlsx`; each tab shows its sheet; no tabs for the `.ods` |
+| FO5 | **View** a sheet with 5,000 rows | The first 1,000 rows; the line "Only the first 1,000 rows and 100 columns of this sheet are shown." |
+| FO6 | Select a `.pptx`, an `.odt`, a `.doc` and an executable renamed to `.docx` | **Download** only |
+| FO7 | An `.xlsx` over 20 MB | **View** is disabled with "This file is too large to show here."; **Download** works |
+| FO8 | **View** a `.docx` in dark mode, then **Download** it | White pages that read well; the download matches the original |
+
 ## Files: upload list
 
 | ID | Do | Pass |

@@ -13,12 +13,13 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The bytes of an image, a PDF or a video for View in Files (PR 104 and
- * 105), streamed inline with the type its leading bytes show. The path is
- * in the query string, which logs leave out, and is looked up again for
- * the signed-in user. Any other file, a folder, an image or PDF over
- * FilePreview::MAX_BYTES and another user's path are 404, so the route
- * never serves a page. One byte range is answered with 206.
+ * The bytes of an image, a PDF, a video or an office document for View in
+ * Files (PR 104, 105 and 93), streamed inline with the type its content
+ * shows. The path is in the query string, which logs leave out, and is
+ * looked up again for the signed-in user. Any other file, a folder, an
+ * image, PDF or office document over FilePreview::MAX_BYTES and another
+ * user's path are 404, so the route never serves a page. One byte range is
+ * answered with 206.
  */
 final class FilePreviewController
 {
