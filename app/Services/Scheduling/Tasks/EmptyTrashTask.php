@@ -5,6 +5,7 @@ namespace App\Services\Scheduling\Tasks;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\FileTrash;
 use App\Services\Dav\ItemTrash;
+use App\Services\FilesVolume;
 use App\Services\Scheduling\ScheduledTask;
 use App\Services\Scheduling\TaskOutcome;
 
@@ -38,6 +39,11 @@ class EmptyTrashTask extends ScheduledTask
     public function run(): TaskOutcome
     {
         $days = (int) config('nexusdav.trash.days');
+
+        if (! app(FilesVolume::class)->available()) {
+            return TaskOutcome::warning(':count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.', ['count' => ItemTrash::purge($days)]);
+        }
+
         $removed = (new FileTrash(app(FileStorage::class)))->purge($days);
         $parameters = ['count' => $removed['removed'] + ItemTrash::purge($days), 'failed' => $removed['failed']];
 

@@ -306,13 +306,4 @@ class Account extends PortalPage
             240 => __('4 hours'),
         ];
     }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-
-        abort_unless($user instanceof User, 403);
-
-        return $user;
-    }
 }

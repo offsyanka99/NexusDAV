@@ -3,16 +3,18 @@
 namespace App\Filament\Portal;
 
 use App\Models\User;
+use App\Portal\Files\FileDisplay;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
+use App\Services\FilesVolume;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\FileStore;
 use App\Services\Portal\PortalLog;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
@@ -37,6 +39,22 @@ class FilesTrash extends PortalPage implements HasTable
 
     protected string $view = 'filament.portal.files.trash';
 
+    /**
+     * The files volume is not mounted (M34): the page says so instead.
+     */
+    public bool $unavailable = false;
+
+    public function mount(): void
+    {
+        $this->unavailable = ! app(FilesVolume::class)->available();
+    }
+
+    #[Unexposed]
+    public function getView(): string
+    {
+        return $this->unavailable ? 'filament.portal.files.unavailable' : parent::getView();
+    }
+
     public function getTitle(): string
     {
         return __('Trash');
@@ -58,7 +76,7 @@ class FilesTrash extends PortalPage implements HasTable
             ->columns([
                 TextColumn::make('name')
                     ->label(__('Name'))
-                    ->icon(fn (array $record): string => Files::icon($record['folder'], $record['type']))
+                    ->icon(fn (array $record): string => FileDisplay::icon($record['folder'], $record['type']))
                     ->iconColor(fn (array $record): string => $record['folder'] ? 'primary' : 'gray')
                     ->description(fn (array $record): string => $record['location'])
                     ->wrap(),
@@ -127,12 +145,16 @@ class FilesTrash extends PortalPage implements HasTable
      */
     protected function getViewData(): array
     {
+        if ($this->unavailable) {
+            return [];
+        }
+
         $size = app(FileStore::class)->trashSize($this->user());
 
         return [
             'filesUrl' => Files::getUrl(),
             'days' => (int) config('nexusdav.trash.days'),
-            'summary' => $size['items'] === 0 ? null : Files::trashText($size),
+            'summary' => $size['items'] === 0 ? null : FileDisplay::trashText($size),
         ];
     }
 
@@ -149,7 +171,7 @@ class FilesTrash extends PortalPage implements HasTable
                 'id' => $item->id,
                 'name' => $item->name(),
                 'folder' => $item->folder,
-                'type' => $item->folder ? null : Files::type($item->name()),
+                'type' => $item->folder ? null : FileDisplay::type($item->name()),
                 'location' => (string) __('Files').($parent === '' ? '' : ' / '.str_replace('/', ' / ', $parent)),
                 'deleted' => $item->deletedAt,
                 'size' => $item->bytes,
@@ -157,13 +179,5 @@ class FilesTrash extends PortalPage implements HasTable
         }
 
         return $rows;
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

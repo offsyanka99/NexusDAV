@@ -8,7 +8,6 @@ use App\Services\Portal\PortalLog;
 use App\Services\Portal\TrashedItems;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
@@ -137,13 +136,5 @@ abstract class ItemTrashPage extends PortalPage implements HasTable
         }
 
         return $rows;
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

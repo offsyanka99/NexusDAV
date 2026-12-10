@@ -95,9 +95,15 @@ class FileUsage
      * was counted so far and `complete` is false.
      *
      * @return array{bytes: int, files: int, users: int, counted_at: int, seconds: float, complete: bool, trash_bytes?: int, trash_files?: int}|null
+     *
+     * @throws RuntimeException when the files volume is not available
      */
     public function scan(float $budgetSeconds = self::BUDGET_SECONDS, int $checkEvery = self::CHECK_EVERY): ?array
     {
+        if (! app(FilesVolume::class)->available()) {
+            throw new RuntimeException('The file storage is not available.');
+        }
+
         $lock = Cache::lock(self::LOCK_KEY, (int) ceil($budgetSeconds) + 60);
 
         if (! $lock->get()) {
@@ -215,12 +221,17 @@ class FileUsage
      * Counts one user's files within the budget. A whole count replaces the
      * row, plus the changes made while it ran; an unfinished one leaves the
      * row as it was and is kept only to be shown. Returns the last use when
-     * another count of theirs is running.
+     * another count of theirs is running, or the files volume is not
+     * available.
      *
      * @return array{bytes: int, files: int, trash_bytes: int, trash_files: int, counted_at: int, complete: bool}|null
      */
     public function scanUser(User $user, float $budgetSeconds = self::USER_BUDGET_SECONDS, int $checkEvery = self::CHECK_EVERY): ?array
     {
+        if (! app(FilesVolume::class)->available()) {
+            return $this->currentForUser($user);
+        }
+
         $home = $this->storage->homePath((string) $user->username);
         $lock = Cache::lock(self::userKey($user).'.scan', (int) ceil($budgetSeconds) + 60);
 
@@ -416,7 +427,7 @@ class FileUsage
 
         foreach (new FilesystemIterator($root, FilesystemIterator::SKIP_DOTS) as $home) {
             /** @var \SplFileInfo $home */
-            if (in_array($home->getFilename(), [FileStorage::UPLOADS, FileStorage::META], true) || $home->isLink() || ! $home->isDir()) {
+            if ($home->getFilename() === FileStorage::META || ! FileStorage::isRootEntry($home->getFilename()) || $home->isLink() || ! $home->isDir()) {
                 continue;
             }
 

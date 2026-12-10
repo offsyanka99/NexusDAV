@@ -57,6 +57,10 @@ class BackupTask extends ScheduledTask
                 return TaskOutcome::warning('No backup: the volume has too little free space.');
             }
 
+            if ($exception->getMessage() === BackupFailed::FILES_UNAVAILABLE) {
+                return TaskOutcome::warning('No backup: the file storage is not available.');
+            }
+
             throw $exception;
         }
 

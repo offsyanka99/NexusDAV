@@ -6,12 +6,9 @@ use App\Models\User;
 use App\Portal\PortalPage;
 use App\Services\Portal\ContactDuplicates;
 use App\Services\Portal\ContactMerge;
-use App\Services\Portal\Exceptions\ChangedElsewhere;
 use App\Services\Portal\MergeMember;
-use App\Services\Portal\PortalErrors;
 use App\Services\Portal\PortalLog;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
@@ -258,27 +255,5 @@ class ContactsDuplicates extends PortalPage implements HasTable
         $key = (string) ($record['__key'] ?? implode('-', $record['ids']));
 
         return $this->members[$key] ??= app(ContactMerge::class)->members($this->user(), array_map('intval', $record['ids']));
-    }
-
-    private function refusal(Throwable $exception): void
-    {
-        if (! $exception instanceof ChangedElsewhere) {
-            $this->notifyFailure($exception);
-
-            return;
-        }
-
-        PortalErrors::notification($exception)
-            ->actions([Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl())])
-            ->persistent()
-            ->send();
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

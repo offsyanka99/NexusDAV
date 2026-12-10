@@ -179,6 +179,7 @@ Ordinary WebDAV at `/dav/files/<username>/` (0.4.0). It is off until an admin sw
 - A symbolic link, a device, a socket or a pipe on the disk is never listed or opened, and a write onto one is refused (**403**).
 - The `ACL` method is refused, and there are no sync tokens and no `REPORT` on the file home.
 - A write to a file home is not run again after a busy database; it answers **503** with `Retry-After`.
+- While the files volume is not available (not mounted, or it holds the files of another server: its `.nexusdav-files` does not match `files-volume.id` in the data folder), every request under `/dav/files/<user>/` answers **503** with `Retry-After: 60`. Calendars and address books are not affected.
 - Uploads in progress are in `/data/files/.uploads/`, outside every home. A leftover older than a day is removed by the next upload.
 
 ## WebDAV-Push

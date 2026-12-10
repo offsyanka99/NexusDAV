@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\FilesVolume;
 use App\Services\FileUsage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -25,7 +26,9 @@ class CountFileStorage implements ShouldQueue
         $usage->startedScan();
 
         try {
-            $usage->scan();
+            if (app(FilesVolume::class)->available()) {
+                $usage->scan();
+            }
         } finally {
             $usage->forgetQueuedScan();
         }

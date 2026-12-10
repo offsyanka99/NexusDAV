@@ -142,7 +142,7 @@ final class RepeatRule
         $series = self::series($master, $timezone);
 
         if (RecurringSeries::time($master, 'DTSTART') === null && $due !== null) {
-            $master->add('DTSTART', ...$series->valueFor($series->naive($due), $series->style($due)));
+            $master->add('DTSTART', ...$series->time->valueFor($series->time->naive($due), $series->time->style($due)));
         }
 
         $start = RecurringSeries::time($master, 'DTSTART');
@@ -396,12 +396,12 @@ final class RepeatRule
         }
 
         $series = self::series($master, $timezone);
-        $style = $series->style($start);
-        $time = $series->naive($start)->format('H:i:s');
+        $style = $series->time->style($start);
+        $time = $series->time->naive($start)->format('H:i:s');
         $master->remove('EXDATE');
 
         foreach (array_keys($wanted) as $date) {
-            $master->add('EXDATE', ...$series->valueFor(new DateTimeImmutable($date.' '.$time, new DateTimeZone('UTC')), $style));
+            $master->add('EXDATE', ...$series->time->valueFor(new DateTimeImmutable($date.' '.$time, new DateTimeZone('UTC')), $style));
         }
     }
 

@@ -66,6 +66,10 @@ class PrepareApplication extends Command
             return self::FAILURE;
         }
 
+        if ($this->call('nexusdav:files-check') !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
         // The portal's item index follows every DAV write; this catches up after
         // an upgrade (a new indexer version) or a direct change. A failure is
         // reported and does not stop the start: the hooks keep it current.

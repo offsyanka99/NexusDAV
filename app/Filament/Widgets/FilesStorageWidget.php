@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Services\FilesVolume;
 use App\Services\FileUsage;
 use App\Services\ServerHealth;
 use App\Services\SettingsService;
@@ -85,7 +86,7 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
             TextEntry::make('storage_free')
                 ->label(__('Free space'))
                 ->state(function (): string {
-                    $volume = app(FileUsage::class)->volume();
+                    $volume = $this->unavailable() ? null : app(FileUsage::class)->volume();
 
                     return $volume === null ? '—' : __(':free of :total', [
                         'free' => Number::fileSize($volume['free'], 1),
@@ -101,6 +102,14 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
                     'size' => Number::fileSize((int) ($last['trash_bytes'] ?? 0), 0, 2),
                     'count' => Number::format((int) ($last['trash_files'] ?? 0)),
                 ])),
+            TextEntry::make('storage_unavailable')
+                ->hiddenLabel()
+                ->columnSpanFull()
+                ->color('danger')
+                ->icon(Heroicon::ExclamationTriangle)
+                ->iconColor('danger')
+                ->state(__('The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.'))
+                ->visible(fn (): bool => $this->unavailable()),
             TextEntry::make('storage_low')
                 ->hiddenLabel()
                 ->columnSpanFull()
@@ -218,6 +227,11 @@ class FilesStorageWidget extends SchemaWidget implements HasActions
     private function spaceIsLow(): bool
     {
         return app(ServerHealth::class)->disk()['state'] === ServerHealth::LOW;
+    }
+
+    private function unavailable(): bool
+    {
+        return ! app(FilesVolume::class)->available();
     }
 
     private function time(int $timestamp): string

@@ -5,13 +5,8 @@ namespace App\Portal\Calendar;
 use App\Models\User;
 use App\Services\Portal\CalendarItemReader;
 use App\Services\Portal\CollectionRef;
-use App\Services\Portal\Exceptions\ChangedElsewhere;
-use App\Services\Portal\PortalErrors;
 use App\Services\Portal\StoredItem;
-use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Throwable;
 
 /**
  * The list parts of the Tasks and Notes pages: one page of rows, the
@@ -70,27 +65,5 @@ trait ListsItems
     private function item(array $record): StoredItem
     {
         return app(CalendarItemReader::class)->get($this->user(), (int) $record['calendar']->id, (string) $record['uri']);
-    }
-
-    private function refusal(Throwable $exception): void
-    {
-        if (! $exception instanceof ChangedElsewhere) {
-            $this->notifyFailure($exception);
-
-            return;
-        }
-
-        PortalErrors::notification($exception)
-            ->actions([Action::make('reload')->label(__('Reload'))->button()->url(static::getUrl())])
-            ->persistent()
-            ->send();
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Backup\BackupRestorer;
 use App\Services\Dav\FileStorage;
 use App\Services\Portal\Import\ImportJobs;
 use FilesystemIterator;
@@ -13,10 +14,11 @@ use Throwable;
  * in the system temporary directory (an import that stopped half way), and
  * in the file storage's uploads folder the `upload-*` files (uploads and
  * chunked uploads with their `.json`) and `deleted-*` files and folders (a
- * deleted entry or a user's home whose removal stopped), and an import
- * file left under `.meta` a day after its import closed. Only entries with
- * these prefixes, at least a day old, are removed. A link is removed as a
- * link, never followed.
+ * deleted entry or a user's home whose removal stopped), in the file
+ * storage root the `.reset-*` and `.restore-*` entries of a factory reset
+ * or a restore that was killed, and an import file left under `.meta` a
+ * day after its import closed. Only entries with these prefixes, at least a
+ * day old, are removed. A link is removed as a link, never followed.
  */
 class TemporaryFiles
 {
@@ -39,6 +41,12 @@ class TemporaryFiles
 
         if ($uploads !== null) {
             $this->sweep($uploads, ['upload-' => 'file', 'deleted-' => 'any'], $cutoff, $counts);
+        }
+
+        $root = $this->root();
+
+        if ($root !== null) {
+            $this->sweep($root, [FactoryReset::QUARANTINE => 'any', BackupRestorer::STAGING => 'any'], $cutoff, $counts);
         }
 
         $imports = app(ImportJobs::class)->cleanLeftovers($now);
@@ -123,12 +131,26 @@ class TemporaryFiles
 
     private function uploadsDirectory(): ?string
     {
-        try {
-            $path = $this->storage->root().'/'.FileStorage::UPLOADS;
-        } catch (Throwable) {
+        $root = $this->root();
+
+        if ($root === null) {
             return null;
         }
 
+        $path = $root.'/'.FileStorage::UPLOADS;
+
         return is_dir($path) && ! is_link($path) ? $path : null;
+    }
+
+    /**
+     * Null while the files volume is not this server's (FilesVolume).
+     */
+    private function root(): ?string
+    {
+        try {
+            return app(FilesVolume::class)->available() ? $this->storage->root() : null;
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

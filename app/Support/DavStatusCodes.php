@@ -90,8 +90,8 @@ final class DavStatusCodes
             [
                 'code' => 503,
                 'name' => __('Service Unavailable'),
-                'meaning' => __('The database stayed busy after the server tried again. The answer carries Retry-After, and the client sends the item again later. It happens mostly on SQLite with many uploads at once.'),
-                'check' => __('PostgreSQL handles many parallel writes better. Check how often it happens.'),
+                'meaning' => __('The database stayed busy after the server tried again, or the file storage is not available (Files only: its volume is not mounted). The answer carries Retry-After, and the client tries again later. A busy database happens mostly on SQLite with many uploads at once.'),
+                'check' => __('For Files, whether the files volume is mounted: the Files storage card on the Dashboard says so. Otherwise, PostgreSQL handles many parallel writes better. Check how often it happens.'),
             ],
             [
                 'code' => 507,

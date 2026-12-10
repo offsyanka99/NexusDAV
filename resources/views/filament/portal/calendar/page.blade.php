@@ -2,6 +2,7 @@
 @php
     use App\Filament\Portal\Calendar;
     use App\Portal\Calendar\CalendarGrid;
+    use App\Portal\Calendar\EventColors;
     use App\Portal\PortalTime;
     use Illuminate\Support\Js;
 
@@ -94,7 +95,7 @@
                         @endif
                         <ul class="space-y-1">
                             @forelse ($list as $calendar)
-                                @php($color = Calendar::color($calendar->color))
+                                @php($color = EventColors::color($calendar->color))
                                 <li class="flex items-center gap-2 text-sm" wire:key="calendar-{{ $calendar->id }}">
                                     <input type="checkbox" id="calendar-{{ $calendar->id }}" wire:click="toggleCalendar({{ $calendar->id }})" @checked(! in_array($calendar->id, $hidden, true))
                                         class="h-4 w-4 rounded border-gray-300 dark:border-white/20" style="accent-color: {{ $color }}" />
@@ -215,7 +216,7 @@
                                     ]) aria-label="{{ $cell['date']->isoFormat('LL') }}">{{ $cell['date']->day }}</button>
                                     <ul class="space-y-0.5">
                                         @foreach (array_slice($cell['items'], 0, CalendarGrid::MONTH_CELL_LIMIT) as $occurrence)
-                                            @php($color = Calendar::paint($occurrence))
+                                            @php($color = EventColors::paint($occurrence))
                                             <li>
                                                 <button type="button" wire:click="mountAction('viewEvent', {{ Js::from(Calendar::detailsArguments($occurrence)) }})"
                                                     @if ($movable($occurrence)) data-move="{{ json_encode(Calendar::moveArguments($occurrence)) }}" aria-describedby="calendar-move-day-hint" @endif
@@ -278,7 +279,7 @@
                                         <button type="button" wire:click="mountAction('viewEvent', {{ Js::from(Calendar::detailsArguments($occurrence)) }})"
                                             @if ($movable($occurrence)) data-move="{{ json_encode(Calendar::moveArguments($occurrence)) }}" aria-describedby="calendar-move-day-hint" @endif
                                             @class(['block w-full truncate rounded px-1 text-start text-xs text-white focus-visible:outline-2 focus-visible:outline-primary-500', 'relative cursor-move touch-none' => $movable($occurrence)])
-                                            style="background-color: {{ Calendar::paint($occurrence) }}">{{ $eventLabel($occurrence) }}</button>
+                                            style="background-color: {{ EventColors::paint($occurrence) }}">{{ $eventLabel($occurrence) }}</button>
                                     </li>
                                 @endforeach
                             </ul>
@@ -308,7 +309,7 @@
                                         <button type="button" wire:click="mountAction('viewEvent', {{ Js::from(Calendar::detailsArguments($occurrence)) }})"
                                             @if ($canMove) data-move="{{ json_encode(Calendar::moveArguments($occurrence)) }}" aria-describedby="calendar-move-hint" @endif
                                             @class(['absolute overflow-hidden rounded border border-white/60 px-1 text-start text-xs leading-tight text-white focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary-500 dark:border-gray-900/60', 'cursor-move touch-none' => $canMove])
-                                            style="top: {{ $placed['top'] }}%; height: {{ $placed['height'] }}%; left: {{ $placed['left'] }}%; width: {{ $placed['width'] }}%; background-color: {{ Calendar::paint($occurrence) }}"
+                                            style="top: {{ $placed['top'] }}%; height: {{ $placed['height'] }}%; left: {{ $placed['left'] }}%; width: {{ $placed['width'] }}%; background-color: {{ EventColors::paint($occurrence) }}"
                                             title="{{ $eventLabel($occurrence) }}, {{ PortalTime::time($occurrence->start) }} – {{ PortalTime::time($occurrence->end) }}">
                                             @if ($occurrence->start->diffInMinutes($occurrence->end) < 45)
                                                 <span class="block truncate"><span class="font-medium">{{ $eventLabel($occurrence) }}</span> <span class="opacity-90">{{ PortalTime::time($occurrence->start) }}</span></span>

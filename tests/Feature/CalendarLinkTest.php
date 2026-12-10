@@ -58,7 +58,7 @@ class CalendarLinkTest extends TestCase
         $own = app(PortalCollections::class)->find($this->ada, CollectionRef::CALENDAR, $calendar);
         $this->assertContains('calendarLink', array_column(Livewire::test(Calendar::class)->instance()->calendarMenu($own), 'action'));
 
-        Livewire::test(Calendar::class)
+        $component = Livewire::test(Calendar::class)
             ->mountAction('calendarLink', ['calendar' => $calendar])
             ->assertMountedActionModalSee('This calendar has no link.')
             ->callMountedAction()
@@ -67,6 +67,9 @@ class CalendarLinkTest extends TestCase
         $link = CalendarLink::query()->sole();
         $secret = $link->token;
         $url = (string) app(CalendarLinks::class)->url($link);
+
+        // The dialog stays open and shows the new link.
+        $component->assertActionMounted('calendarLink')->assertMountedActionModalSee([$url, 'New link']);
         $this->assertSame('https://dav.example.org/ical/'.$secret.'.ics', $url);
         $this->assertSame(hash('sha256', $secret), $link->token_hash);
         $this->assertStringNotContainsString($secret, (string) DB::table('calendar_links')->value('token'), 'The token is stored encrypted.');

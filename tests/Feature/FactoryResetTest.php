@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AppPasswordService;
 use App\Services\Dav\SharingService;
 use App\Services\FactoryReset;
+use App\Services\FilesVolume;
 use App\Services\Push\PushKeys;
 use App\Services\ResetFlag;
 use App\Services\ResetGate;
@@ -92,6 +93,7 @@ class FactoryResetTest extends TestCase
 
         $this->assertSame(['root'], DB::table('users')->pluck('username')->all());
         $this->assertSame(['principals/root'], DB::table('principals')->pluck('uri')->all());
+        $this->assertSame([FilesVolume::MARKER], array_values(array_diff(scandir($this->root) ?: [], ['.', '..'])));
         $this->assertSame([['principals/root', 'default', CalendarInstance::OWNER]], DB::table('calendarinstances')->get(['principaluri', 'uri', 'access'])->map(fn (object $row): array => [$row->principaluri, $row->uri, (int) $row->access])->all());
         $this->assertSame(['default'], DB::table('addressbooks')->where('principaluri', 'principals/root')->pluck('uri')->all());
         $this->assertSame(1, DB::table('calendars')->count());
@@ -104,8 +106,6 @@ class FactoryResetTest extends TestCase
 
         $this->assertSame(['keep-me'], DB::table('sessions')->pluck('id')->all());
         $this->assertSame(1, DB::table('worker_heartbeats')->count());
-        $this->assertFalse(file_exists($this->root));
-        $this->assertSame([], glob($this->base.'/.files-reset-*'));
         $this->assertFalse(app(ResetFlag::class)->active());
 
         $admin = User::query()->where('username', 'root')->firstOrFail();
@@ -206,7 +206,7 @@ class FactoryResetTest extends TestCase
 
         $this->assertSame($before, $this->tableCounts());
         $this->assertSame('hello world', file_get_contents($this->root.'/ada/hello.txt'));
-        $this->assertSame([], glob($this->base.'/.files-reset-*'));
+        $this->assertSame([], glob($this->root.'/.reset-*'));
         $this->assertFalse(app(ResetFlag::class)->active());
     }
 
@@ -223,8 +223,8 @@ class FactoryResetTest extends TestCase
         app(FactoryReset::class)->run($this->root_admin, 'keep-me');
 
         $this->assertCount(1, $logged->lines);
-        $this->assertFalse(file_exists($this->root));
-        $this->assertCount(1, glob($this->base.'/.files-reset-*') ?: []);
+        $this->assertFileDoesNotExist($this->root.'/ada');
+        $this->assertCount(1, glob($this->root.'/.reset-*-ada') ?: []);
         $this->assertSame(1, DB::table('users')->count());
     }
 
@@ -297,6 +297,42 @@ class FactoryResetTest extends TestCase
         $this->dav('PROPFIND', '/dav/', 'ada', $this->adaToken, ['Depth' => '0'])->assertStatus(207);
     }
 
+    public function test_the_storage_root_stays_and_only_its_nexusdav_entries_are_deleted(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root can rename a folder inside a read-only folder.');
+        }
+
+        config(['nexusdav.data_path' => $this->base.'/data']);
+        File::ensureDirectoryExists($this->base.'/data');
+        $this->fill();
+        File::ensureDirectoryExists($this->root.'/.zfs/snapshot/daily');
+        file_put_contents($this->root.'/.zfs/snapshot/daily/old.txt', 'snapshot');
+        File::ensureDirectoryExists($this->root.'/lost+found');
+        file_put_contents($this->root.'/lost+found/#12', 'found');
+        File::ensureDirectoryExists($this->root.'/.uploads');
+        file_put_contents($this->root.'/.uploads/upload-left', 'x');
+        $inode = fileinode($this->root);
+
+        // Like a mount point, the root cannot be renamed.
+        chmod($this->base, 0555);
+
+        try {
+            $result = app(FactoryReset::class)->run($this->root_admin, 'keep-me');
+        } finally {
+            chmod($this->base, 0755);
+        }
+
+        $this->assertSame(12, $result->fileBytes);
+        $this->assertSame($this->base.'/data/.nexusdav-resetting', app(ResetFlag::class)->path());
+        clearstatcache();
+        $this->assertSame($inode, fileinode($this->root));
+        $this->assertSame([FilesVolume::MARKER, '.zfs', 'lost+found'], array_values(array_diff(scandir($this->root) ?: [], ['.', '..'])));
+        $this->assertSame('snapshot', file_get_contents($this->root.'/.zfs/snapshot/daily/old.txt'));
+        $this->assertSame('found', file_get_contents($this->root.'/lost+found/#12'));
+        $this->assertSame(['root'], DB::table('users')->pluck('username')->all());
+    }
+
     public function test_a_file_home_written_during_the_reset_is_not_left_behind(): void
     {
         $this->fill();
@@ -310,8 +346,7 @@ class FactoryResetTest extends TestCase
 
         app(FactoryReset::class)->run($this->root_admin, 'keep-me');
 
-        $this->assertFalse(file_exists($this->root));
-        $this->assertSame([], glob($this->base.'/.files-reset-*'));
+        $this->assertSame([FilesVolume::MARKER], array_values(array_diff(scandir($this->root) ?: [], ['.', '..'])));
     }
 
     public function test_every_table_is_either_reset_or_kept(): void

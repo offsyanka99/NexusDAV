@@ -14,6 +14,7 @@ use App\Services\Backup\Backups;
 use App\Services\Backup\BackupWriter;
 use App\Services\Backup\TarReader;
 use App\Services\Backup\TarWriter;
+use App\Services\FilesVolume;
 use App\Services\Portal\CalendarLinks;
 use App\Services\ResetFlag;
 use App\Services\Scheduling\ScheduledTaskRunner;
@@ -204,7 +205,7 @@ class BackupTest extends TestCase
         $this->assertStringContainsString('FN:Zoë', $this->body($this->dav('GET', '/dav/addressbooks/ada/default/card.vcf')->assertOk()));
         $this->assertSame('hello world', file_get_contents($this->root.'/ada/Docs/hello.txt'));
         $this->assertFileDoesNotExist($this->root.'/ada/later.txt');
-        $this->assertSame([], glob($this->base.'/{.nexusdav-restore-*,.files-before-restore-*}', GLOB_BRACE));
+        $this->assertSame([], glob($this->root.'/.restore-*'));
         $this->assertSame(1, DB::table('deleted_objects')->count());
         $this->assertSame($url, app(CalendarLinks::class)->url(CalendarLink::query()->firstOrFail()));
         $this->assertStringContainsString('Café ☕ meeting', $this->body($this->get((string) parse_url($url, PHP_URL_PATH))->assertOk()));
@@ -341,7 +342,7 @@ class BackupTest extends TestCase
             $this->assertSame($counts, $this->counts(), $case);
             $this->assertSame('kept', file_get_contents($this->root.'/ada/a.txt'), $case);
             $this->assertFileDoesNotExist($this->base.'/escape.txt', $case);
-            $this->assertSame([], glob($this->base.'/.nexusdav-restore-*'), $case);
+            $this->assertSame([], glob($this->root.'/.restore-*'), $case);
             $this->assertFalse(app(ResetFlag::class)->active(), $case);
         }
     }
@@ -372,15 +373,62 @@ class BackupTest extends TestCase
         }
 
         $this->assertCount(3, $asked);
-        $this->assertStringStartsWith($this->base.'/.nexusdav-restore-', $asked[0]);
+        $this->assertStringStartsWith($this->root.'/.restore-', $asked[0]);
         $this->assertSame($counts, $this->counts());
         $this->assertSame('changed', file_get_contents($this->root.'/ada/a.txt'));
-        $this->assertSame([], glob($this->base.'/.nexusdav-restore-*'));
+        $this->assertSame([], glob($this->root.'/.restore-*'));
         $this->assertFalse(app(ResetFlag::class)->active());
 
         $restorer->freeSpace = fn (string $folder): float => 1e12;
         $restorer->restore($source);
         $this->assertSame('kept', file_get_contents($this->root.'/ada/a.txt'));
+    }
+
+    public function test_a_restore_keeps_the_storage_root_and_what_else_is_on_its_volume(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root can rename a folder inside a read-only folder.');
+        }
+
+        config(['nexusdav.backup.files' => true, 'nexusdav.data_path' => $this->base.'/data']);
+        File::ensureDirectoryExists($this->base.'/data');
+        $this->dav('PUT', '/dav/files/ada/a.txt', [], 'kept')->assertCreated();
+        File::ensureDirectoryExists($this->root.'/.zfs/snapshot');
+        file_put_contents($this->root.'/.zfs/snapshot/old.txt', 'snapshot');
+        File::ensureDirectoryExists($this->root.'/lost+found');
+        $archive = $this->backups.'/'.app(BackupWriter::class)->create(true)['name'];
+
+        $names = $this->names($archive);
+        $this->assertContains('files/ada/a.txt', $names);
+        $this->assertSame([], array_values(array_filter($names, fn (string $name): bool => str_starts_with($name, 'files/.zfs') || str_starts_with($name, 'files/lost+found'))));
+        $this->assertNotContains('files/'.FilesVolume::MARKER, $names);
+        $marker = file_get_contents($this->root.'/'.FilesVolume::MARKER);
+
+        // An archive of an older version can hold entries that are not NexusDAV's.
+        $older = $this->rewrite($archive, extra: ['files/lost+found/#12' => 'found', 'files/.uploads/upload-x' => 'x', 'files/'.FilesVolume::MARKER => str_repeat('ef', 16)."\n"]);
+        $this->dav('PUT', '/dav/files/ada/a.txt', [], 'changed')->assertNoContent();
+        $this->dav('PUT', '/dav/files/ada/later.txt', [], 'later')->assertCreated();
+        $inode = fileinode($this->root);
+
+        // Like a mount point, the root cannot be renamed.
+        chmod($this->base, 0555);
+
+        try {
+            app(BackupRestorer::class)->restore($older);
+        } finally {
+            chmod($this->base, 0755);
+        }
+
+        clearstatcache();
+        $this->assertSame($inode, fileinode($this->root));
+        $this->assertSame('kept', file_get_contents($this->root.'/ada/a.txt'));
+        $this->assertFileDoesNotExist($this->root.'/ada/later.txt');
+        $this->assertSame('snapshot', file_get_contents($this->root.'/.zfs/snapshot/old.txt'));
+        $this->assertSame([], array_values(array_diff(scandir($this->root.'/lost+found') ?: [], ['.', '..'])));
+        $this->assertFileDoesNotExist($this->root.'/.uploads/upload-x');
+        $this->assertSame([], glob($this->root.'/.restore-*'));
+        $this->assertSame($marker, file_get_contents($this->root.'/'.FilesVolume::MARKER));
+        $this->assertTrue(app(FilesVolume::class)->available());
     }
 
     public function test_the_backups_page_backs_up_lists_and_deletes(): void
@@ -494,6 +542,23 @@ class BackupTest extends TestCase
         $writer->close();
 
         return $target;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function names(string $archive): array
+    {
+        $reader = new TarReader($archive);
+        $names = [];
+
+        while (($entry = $reader->next()) !== null) {
+            $names[] = $entry['name'];
+        }
+
+        $reader->close();
+
+        return $names;
     }
 
     /**

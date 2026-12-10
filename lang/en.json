@@ -960,8 +960,8 @@
     "Whether another device or program still has the file open. A lock ends when it times out.": "Whether another device or program still has the file open. A lock ends when it times out.",
     "The server failed unexpectedly. This is a bug or a broken installation, not a mistake of the client.": "The server failed unexpectedly. This is a bug or a broken installation, not a mistake of the client.",
     "Search the container log for the Request ID, and report the problem with that line.": "Search the container log for the Request ID, and report the problem with that line.",
-    "The database stayed busy after the server tried again. The answer carries Retry-After, and the client sends the item again later. It happens mostly on SQLite with many uploads at once.": "The database stayed busy after the server tried again. The answer carries Retry-After, and the client sends the item again later. It happens mostly on SQLite with many uploads at once.",
-    "PostgreSQL handles many parallel writes better. Check how often it happens.": "PostgreSQL handles many parallel writes better. Check how often it happens.",
+    "The database stayed busy after the server tried again, or the file storage is not available (Files only: its volume is not mounted). The answer carries Retry-After, and the client tries again later. A busy database happens mostly on SQLite with many uploads at once.": "The database stayed busy after the server tried again, or the file storage is not available (Files only: its volume is not mounted). The answer carries Retry-After, and the client tries again later. A busy database happens mostly on SQLite with many uploads at once.",
+    "For Files, whether the files volume is mounted: the Files storage card on the Dashboard says so. Otherwise, PostgreSQL handles many parallel writes better. Check how often it happens.": "For Files, whether the files volume is mounted: the Files storage card on the Dashboard says so. Otherwise, PostgreSQL handles many parallel writes better. Check how often it happens.",
     "The disk or quota for the data volume is full, or the upload would leave less than Keep this much free space. The upload was not saved and left nothing behind. A calendar query that matches more than 10,000 items is refused the same way.": "The disk or quota for the data volume is full, or the upload would leave less than Keep this much free space. The upload was not saved and left nothing behind. A calendar query that matches more than 10,000 items is refused the same way.",
     "Free space on the data volume, the Free space figure on the Dashboard, and Keep this much free space on the Settings page. For a calendar query, the time range the client asks for.": "Free space on the data volume, the Free space figure on the Dashboard, and Keep this much free space on the Settings page. For a calendar query, the time range the client asks for.",
     "Files storage": "Files storage",
@@ -1478,5 +1478,13 @@
     "This period has too many events to show. Choose a shorter view.": "This period has too many events to show. Choose a shorter view.",
     "Only the first :count contacts were compared.": "Only the first :count contacts were compared.",
     "The SMTP password is sent unencrypted.": "The SMTP password is sent unencrypted.",
-    "The password is sent unencrypted over http://.": "The password is sent unencrypted over http://."
+    "The password is sent unencrypted over http://.": "The password is sent unencrypted over http://.",
+    "The file storage is not available. Ask your administrator.": "The file storage is not available. Ask your administrator.",
+    "The file storage is not available": "The file storage is not available",
+    "The server cannot reach the files right now. Ask your administrator.": "The server cannot reach the files right now. Ask your administrator.",
+    "Skipped: the file storage is not available.": "Skipped: the file storage is not available.",
+    ":count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.": ":count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.",
+    "No backup: the file storage is not available.": "No backup: the file storage is not available.",
+    "The file storage is not available. Nothing was deleted.": "The file storage is not available. Nothing was deleted.",
+    "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.": "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back."
 }

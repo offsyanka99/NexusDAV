@@ -5,6 +5,7 @@ namespace App\Portal\Cards;
 use App\Filament\Portal\Files;
 use App\Models\User;
 use App\Portal\DashboardCard;
+use App\Portal\Files\FileDisplay;
 use App\Services\FileUsage;
 use App\Services\Portal\FileStore;
 use Carbon\CarbonImmutable;
@@ -29,10 +30,10 @@ final class StorageCard extends DashboardCard
     public function body(): Htmlable
     {
         $user = Filament::auth()->user();
-        $storage = $user instanceof User ? Files::storage($user) : null;
+        $storage = $user instanceof User ? FileDisplay::storage($user) : null;
 
         $counting = $user instanceof User && app(FileUsage::class)->isCountingUser($user);
-        $davUsage = $user instanceof User ? view('filament.portal.dav-usage', ['lines' => Files::davUsage($user)])->render() : '';
+        $davUsage = $user instanceof User ? view('filament.portal.dav-usage', ['lines' => FileDisplay::davUsage($user)])->render() : '';
 
         if ($storage === null) {
             return new HtmlString(($counting
@@ -49,8 +50,8 @@ final class StorageCard extends DashboardCard
             'files' => trans_choice('in :count file|in :count files', $storage['files'], ['count' => Number::format($storage['files'])]),
             'counted' => $counting ? __('Counting…') : __('Counted :time', ['time' => CarbonImmutable::createFromTimestamp($storage['counted_at'])->locale(app()->getLocale())->diffForHumans()]),
             'counting' => $counting,
-            'quota' => Files::quota($user, $storage),
-            'trash' => Files::trashText(app(FileStore::class)->trashSize($user)),
+            'quota' => FileDisplay::quota($user, $storage),
+            'trash' => FileDisplay::trashText(app(FileStore::class)->trashSize($user)),
             'davUsage' => $davUsage,
         ])->render());
     }

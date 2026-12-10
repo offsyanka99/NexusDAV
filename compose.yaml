@@ -9,12 +9,16 @@
 services:
   nexusdav:
     # Pin an exact version and change it deliberately when you upgrade.
-    image: ghcr.io/offsyanka99/nexusdav:2.3.0
+    image: ghcr.io/offsyanka99/nexusdav:2.4.2
     container_name: nexusdav
     ports:
       - "8080:8080"
     volumes:
       - nexusdav_data:/data
+      # Files on a volume of their own (docs/guide.md, Keeping files on a
+      # volume of their own): the same line on the worker, and
+      # NEXUSDAV_FILES_PATH below.
+      # - /srv/nexusdav-files:/files
     environment: &nexusdav-environment
       - APP_URL=${APP_URL}
       - ADMIN_EMAIL=${ADMIN_EMAIL}
@@ -26,6 +30,8 @@ services:
       - PGID=${PGID:-568}
       # Empty when unset, so the entrypoint can drop it and keep the config default.
       - LOG_LEVEL=${LOG_LEVEL-}
+      # Shared with the worker through this anchor.
+      # - NEXUSDAV_FILES_PATH=/files
     restart: unless-stopped
     logging: &nexusdav-logging
       driver: json-file
@@ -43,12 +49,13 @@ services:
   # no migrations. It starts once the app is healthy. The database file
   # (compose.sqlite.yaml or compose.postgres.yaml) adds its variables here too.
   nexusdav-worker:
-    image: ghcr.io/offsyanka99/nexusdav:2.3.0
+    image: ghcr.io/offsyanka99/nexusdav:2.4.2
     container_name: nexusdav-worker
     profiles: ["worker"]
     command: ["worker"]
     volumes:
       - nexusdav_data:/data
+      # - /srv/nexusdav-files:/files
     environment: *nexusdav-environment
     depends_on:
       nexusdav:

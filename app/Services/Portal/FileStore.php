@@ -18,11 +18,9 @@ use FilesystemIterator;
 use Illuminate\Support\Facades\DB;
 use Normalizer;
 use Sabre\DAV\Exception as DavException;
-use Sabre\DAV\Locks\Backend\PDO as LockBackend;
 use Sabre\DAV\Server;
 use Throwable;
 use UnexpectedValueException;
-use ZipArchive;
 
 /**
  * The user's file home in the portal, through FileStorage with the rules of
@@ -33,7 +31,8 @@ use ZipArchive;
  *
  * Paths are relative to the home and use "/". A path that tries to leave
  * the home (".." or "." segments, a leading "/", encoded dots or slashes)
- * is NotFound, like a path that does not exist.
+ * is NotFound, like a path that does not exist (FileHomePaths). A folder's
+ * zip is FolderArchive.
  */
 final class FileStore
 {
@@ -42,12 +41,11 @@ final class FileStore
      */
     public const FOLDER_UPLOAD_LIMIT = 10000;
 
-    /**
-     * Files and folders one folder download holds (PR 103).
-     */
-    public const ARCHIVE_LIMIT = 10000;
+    public const ARCHIVE_LIMIT = FolderArchive::ARCHIVE_LIMIT;
 
-    public function __construct(private FileStorage $storage) {}
+    public const UNAVAILABLE = 'The file storage is not available. Ask your administrator.';
+
+    public function __construct(private FileStorage $storage, private FileHomePaths $paths) {}
 
     /**
      * The folder's files and folders, folders first, then by name.
@@ -56,7 +54,7 @@ final class FileStore
      */
     public function list(User $user, string $folder = ''): array
     {
-        $target = $this->existing($user, $folder);
+        $target = $this->paths->existing($user, $folder);
 
         if (! is_dir($target['absolute'])) {
             throw new NotFound;
@@ -74,7 +72,7 @@ final class FileStore
                 continue;
             }
 
-            $entries[] = $this->entry($user, $absolute, $this->join($target['relative'], $name));
+            $entries[] = $this->entry($user, $absolute, $this->paths->join($target['relative'], $name));
         }
 
         usort($entries, static fn (FileEntry $a, FileEntry $b): int => [$b->folder, mb_strtolower($a->name)] <=> [$a->folder, mb_strtolower($b->name)]);
@@ -93,7 +91,7 @@ final class FileStore
     {
         $normal = Normalizer::normalize(mb_strtolower(trim($text)), Normalizer::FORM_C);
         $words = preg_split('/\s+/u', is_string($normal) ? $normal : '', -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $home = $this->existing($user, '');
+        $home = $this->paths->existing($user, '');
 
         if ($words === []) {
             return ['entries' => [], 'complete' => true];
@@ -126,7 +124,7 @@ final class FileStore
                     continue;
                 }
 
-                $childRelative = $this->join($relative, $name);
+                $childRelative = $this->paths->join($relative, $name);
                 $lower = mb_strtolower($name);
 
                 if (array_all($words, static fn (string $word): bool => str_contains($lower, $word))) {
@@ -148,7 +146,7 @@ final class FileStore
 
     public function createFolder(User $user, string $parent, string $name): FileEntry
     {
-        $target = $this->newEntry($user, $parent, $name);
+        $target = $this->paths->newEntry($user, $parent, $name);
 
         // A name taken since newEntry() checked it is not used (PR 123).
         if (! $this->storage->makeNewDirectory($target['absolute'])) {
@@ -158,7 +156,7 @@ final class FileStore
                 throw new AlreadyExists(true);
             }
 
-            $this->guard(fn () => $this->storage->makeDirectory($target['absolute']));
+            InvalidItem::fromDav(fn () => $this->storage->makeDirectory($target['absolute']));
         }
 
         app(PushChanges::class)->fileChanged($target['dav'], false);
@@ -174,20 +172,20 @@ final class FileStore
      */
     public function write(User $user, string $folder, string $name, mixed $data, ?int $length = null): FileEntry
     {
-        $parent = $this->existing($user, $folder);
+        $parent = $this->paths->existing($user, $folder);
 
         if (! is_dir($parent['absolute'])) {
             throw new NotFound;
         }
 
-        $name = $this->name($name);
-        $target = $this->target($user, $parent, $name);
+        $name = $this->paths->name($name);
+        $target = $this->paths->target($user, $parent, $name);
 
         if (is_link($target['absolute']) || is_dir($target['absolute'])) {
             throw new AlreadyExists(true);
         }
 
-        $this->assertUnlocked($target['dav'], false);
+        $this->paths->assertUnlocked($target['dav'], false);
 
         $limit = self::uploadLimit();
 
@@ -198,9 +196,9 @@ final class FileStore
         $this->storage->expectUpload($limit, $length);
 
         try {
-            $this->guard(fn () => $this->storage->write($target['absolute'], $data, function (\Closure $rename) use ($target): void {
+            InvalidItem::fromDav(fn () => $this->storage->write($target['absolute'], $data, function (\Closure $rename) use ($target): void {
                 $this->critical(function () use ($target, $rename): void {
-                    $this->assertUnlocked($target['dav'], false);
+                    $this->paths->assertUnlocked($target['dav'], false);
                     $rename();
                 });
             }));
@@ -243,7 +241,7 @@ final class FileStore
 
         $target = $this->uploadTarget($user, $folder, $name, $replace);
         $replaced = $this->storage->measure($target['absolute'])['bytes'];
-        $this->guard(fn () => app(FileQuota::class)->ensureRoom($user, $size - $replaced));
+        InvalidItem::fromDav(fn () => app(FileQuota::class)->ensureRoom($user, $size - $replaced));
 
         return ['folder' => $target['folder'], 'name' => basename($target['absolute'])];
     }
@@ -258,7 +256,7 @@ final class FileStore
      */
     public function uploadFolder(User $user, string $folder, string $path): string
     {
-        $current = $this->existing($user, $folder);
+        $current = $this->paths->existing($user, $folder);
 
         if (! is_dir($current['absolute'])) {
             throw new NotFound;
@@ -271,11 +269,11 @@ final class FileStore
                 throw new InvalidItem('The folder of the upload is not valid.');
             }
 
-            $names[] = $this->name($segment);
+            $names[] = $this->paths->name($segment);
         }
 
         foreach ($names as $name) {
-            $target = $this->target($user, $current, $name);
+            $target = $this->paths->target($user, $current, $name);
 
             if (! is_link($target['absolute']) && is_dir($target['absolute'])) {
                 $current = $target;
@@ -287,9 +285,9 @@ final class FileStore
                 throw new InvalidItem('A file has the name of a folder of the upload.');
             }
 
-            $this->assertUnlocked($target['dav'], false);
+            $this->paths->assertUnlocked($target['dav'], false);
             $created = $this->critical(function () use ($target): bool {
-                $this->assertUnlocked($target['dav'], false);
+                $this->paths->assertUnlocked($target['dav'], false);
 
                 return $this->storage->makeNewDirectory($target['absolute']);
             });
@@ -309,112 +307,6 @@ final class FileStore
     }
 
     /**
-     * A zip of the folder for its download (PR 103), as a temporary file in
-     * the uploads directory that the caller removes. Entries are named from
-     * the folder with "/", stored uncompressed, and an empty folder is an
-     * entry too. The walk lists what list() lists, so a symbolic link is
-     * skipped and never followed. More than ARCHIVE_LIMIT entries, or less
-     * free space than the files take, is refused before anything is
-     * written. A lock does not stop a download, and nothing is pushed.
-     */
-    public function archive(User $user, string $path): string
-    {
-        $source = $this->existing($user, $path);
-
-        if (! is_dir($source['absolute'])) {
-            throw new NotFound;
-        }
-
-        $entries = [];
-        $bytes = 0;
-        $stack = [[$source['absolute'], '']];
-
-        while ($stack !== []) {
-            [$absolute, $relative] = array_pop($stack);
-
-            try {
-                $children = new FilesystemIterator($absolute, FilesystemIterator::SKIP_DOTS);
-            } catch (UnexpectedValueException) {
-                continue;
-            }
-
-            foreach ($children as $child) {
-                /** @var \SplFileInfo $child */
-                $name = $child->getFilename();
-                $childAbsolute = $absolute.'/'.$name;
-
-                if ($this->storage->lookupName($name) !== $name || ! $this->storage->served($childAbsolute)) {
-                    continue;
-                }
-
-                if (count($entries) >= self::ARCHIVE_LIMIT) {
-                    throw new InvalidItem('The folder holds more than '.number_format(self::ARCHIVE_LIMIT).' files and folders, too many for one download.');
-                }
-
-                $childRelative = $this->join($relative, $name);
-
-                if (is_dir($childAbsolute)) {
-                    $entries[] = ['absolute' => null, 'name' => $childRelative.'/'];
-                    $stack[] = [$childAbsolute, $childRelative];
-                } else {
-                    $entries[] = ['absolute' => $childAbsolute, 'name' => $childRelative];
-                    $bytes += (int) filesize($childAbsolute);
-                }
-            }
-        }
-
-        $this->guard(fn () => $this->storage->ensureFreeSpace($bytes, true));
-        $archive = $this->guard(fn (): string => $this->storage->temporaryArchive());
-
-        try {
-            $this->writeArchive($archive, $entries);
-        } catch (Throwable $exception) {
-            @unlink($archive);
-
-            throw $exception instanceof InvalidItem ? $exception : new InvalidItem('The archive could not be created.', 0, $exception);
-        }
-
-        return $archive;
-    }
-
-    /**
-     * @param  list<array{absolute: ?string, name: string}>  $entries
-     */
-    private function writeArchive(string $archive, array $entries): void
-    {
-        if ($entries === []) {
-            // libzip removes an archive without entries; this is an empty zip.
-            if (@file_put_contents($archive, "PK\x05\x06".str_repeat("\0", 18)) !== 22) {
-                throw new InvalidItem('The archive could not be created.');
-            }
-
-            return;
-        }
-
-        $zip = new ZipArchive;
-
-        if ($zip->open($archive, ZipArchive::OVERWRITE) !== true) {
-            throw new InvalidItem('The archive could not be created.');
-        }
-
-        foreach ($entries as $entry) {
-            $added = $entry['absolute'] === null
-                ? $zip->addEmptyDir($entry['name'])
-                : $zip->addFile($entry['absolute'], $entry['name']) && $zip->setCompressionName($entry['name'], ZipArchive::CM_STORE);
-
-            if (! $added) {
-                $zip->close();
-
-                throw new InvalidItem('The archive could not be created.');
-            }
-        }
-
-        if (! $zip->close()) {
-            throw new InvalidItem('The archive could not be created.');
-        }
-    }
-
-    /**
      * Moves a finished chunked upload into the folder, after the same checks
      * as checkUpload(), and pushes the change.
      */
@@ -423,11 +315,11 @@ final class FileStore
         $target = $this->uploadTarget($user, $folder, $name, $replace);
 
         $this->critical(function () use ($upload, $target, $replace): void {
-            $this->assertUnlocked($target['dav'], false);
+            $this->paths->assertUnlocked($target['dav'], false);
 
             if ($replace) {
-                $this->guard(fn () => $this->storage->adopt($upload, $target['absolute']));
-            } elseif (! $this->guard(fn (): bool => $this->storage->moveToFreeName($upload, $target['absolute']))) {
+                InvalidItem::fromDav(fn () => $this->storage->adopt($upload, $target['absolute']));
+            } elseif (! InvalidItem::fromDav(fn (): bool => $this->storage->moveToFreeName($upload, $target['absolute']))) {
                 throw new AlreadyExists(true);
             }
         });
@@ -441,19 +333,19 @@ final class FileStore
      */
     private function uploadTarget(User $user, string $folder, string $name, bool $replace): array
     {
-        $parent = $this->existing($user, $folder);
+        $parent = $this->paths->existing($user, $folder);
 
         if (! is_dir($parent['absolute'])) {
             throw new NotFound;
         }
 
-        $target = $this->target($user, $parent, $this->name($name));
+        $target = $this->paths->target($user, $parent, $this->paths->name($name));
 
         if (is_link($target['absolute']) || is_dir($target['absolute']) || (! $replace && $this->storage->taken($target['absolute']))) {
             throw new AlreadyExists(true);
         }
 
-        $this->assertUnlocked($target['dav'], false);
+        $this->paths->assertUnlocked($target['dav'], false);
 
         return [...$target, 'folder' => $parent['relative']];
     }
@@ -465,7 +357,7 @@ final class FileStore
      */
     public function read(User $user, string $path)
     {
-        $target = $this->existing($user, $path);
+        $target = $this->paths->existing($user, $path);
 
         if (! is_file($target['absolute'])) {
             throw new NotFound;
@@ -482,7 +374,7 @@ final class FileStore
 
     public function entryAt(User $user, string $path): FileEntry
     {
-        $target = $this->existing($user, $path);
+        $target = $this->paths->existing($user, $path);
 
         return $this->entry($user, $target['absolute'], $target['relative']);
     }
@@ -492,10 +384,10 @@ final class FileStore
      */
     public function rename(User $user, string $path, string $name): FileEntry
     {
-        $source = $this->existingChild($user, $path);
-        $name = $this->name($name);
-        $parent = $this->parentOf($user, $source);
-        $target = $this->target($user, $parent, $name);
+        $source = $this->paths->existingChild($user, $path);
+        $name = $this->paths->name($name);
+        $parent = $this->paths->parentOf($user, $source);
+        $target = $this->paths->target($user, $parent, $name);
 
         if ($target['absolute'] === $source['absolute']) {
             return $this->entry($user, $source['absolute'], $source['relative']);
@@ -509,8 +401,8 @@ final class FileStore
      */
     public function move(User $user, string $path, string $folder): FileEntry
     {
-        $source = $this->existingChild($user, $path);
-        $parent = $this->existing($user, $folder);
+        $source = $this->paths->existingChild($user, $path);
+        $parent = $this->paths->existing($user, $folder);
 
         if (! is_dir($parent['absolute'])) {
             throw new NotFound;
@@ -520,7 +412,7 @@ final class FileStore
             throw new InvalidItem('A folder cannot be moved into itself.');
         }
 
-        $target = $this->target($user, $parent, basename($source['absolute']));
+        $target = $this->paths->target($user, $parent, basename($source['absolute']));
 
         if ($target['absolute'] === $source['absolute']) {
             return $this->entry($user, $source['absolute'], $source['relative']);
@@ -543,8 +435,8 @@ final class FileStore
      */
     public function copy(User $user, string $path, string $folder): FileEntry
     {
-        $source = $this->existingChild($user, $path);
-        $parent = $this->existing($user, $folder);
+        $source = $this->paths->existingChild($user, $path);
+        $parent = $this->paths->existing($user, $folder);
 
         if (! is_dir($parent['absolute'])) {
             throw new NotFound;
@@ -554,15 +446,15 @@ final class FileStore
             throw new InvalidItem('A folder cannot be copied into itself.');
         }
 
-        $target = $this->target($user, $parent, basename($source['absolute']));
+        $target = $this->paths->target($user, $parent, basename($source['absolute']));
 
         if ($target['absolute'] === $source['absolute'] || $this->storage->taken($target['absolute'])) {
             throw new AlreadyExists(true);
         }
 
-        $this->assertUnlocked($target['dav'], false);
+        $this->paths->assertUnlocked($target['dav'], false);
         $incoming = $this->storage->measure($source['absolute'])['bytes'];
-        $this->guard(fn () => app(FileQuota::class)->ensureRoom($user, $incoming));
+        InvalidItem::fromDav(fn () => app(FileQuota::class)->ensureRoom($user, $incoming));
         // A failure while copying removes what this call created (a partial
         // folder). It does not remove a name that was already taken.
         $this->copyEntry($source['absolute'], $target['absolute'], $target['dav']);
@@ -583,11 +475,11 @@ final class FileStore
 
     public function delete(User $user, string $path): void
     {
-        $source = $this->existingChild($user, $path);
+        $source = $this->paths->existingChild($user, $path);
 
-        $this->assertUnlocked($source['dav'], true);
+        $this->paths->assertUnlocked($source['dav'], true);
         $this->critical(function () use ($source): void {
-            $this->assertUnlocked($source['dav'], true);
+            $this->paths->assertUnlocked($source['dav'], true);
 
             try {
                 $this->trash()->discard($source['absolute']);
@@ -607,7 +499,7 @@ final class FileStore
      */
     public function trashed(User $user): array
     {
-        $this->existing($user, '');
+        $this->paths->existing($user, '');
 
         return $this->trash()->list((string) $user->username);
     }
@@ -630,22 +522,22 @@ final class FileStore
      */
     public function restore(User $user, string $id, ?string $name = null): FileEntry
     {
-        $this->existing($user, '');
+        $this->paths->existing($user, '');
         $username = (string) $user->username;
         $item = $this->trash()->item($username, $id) ?? throw new NotFound;
-        $name = $this->name($name === null || trim($name) === '' ? $item->name() : $name);
+        $name = $this->paths->name($name === null || trim($name) === '' ? $item->name() : $name);
         $folder = $item->parent() === '' ? '' : $this->uploadFolder($user, '', $item->parent());
-        $target = $this->target($user, $this->existing($user, $folder), $name);
+        $target = $this->paths->target($user, $this->paths->existing($user, $folder), $name);
 
         if ($this->storage->taken($target['absolute'])) {
             throw new AlreadyExists(true);
         }
 
-        $this->assertUnlocked($target['dav'], false);
+        $this->paths->assertUnlocked($target['dav'], false);
         $properties = $this->trash()->propertiesOf($username, $id);
 
         $this->critical(function () use ($username, $id, $target): void {
-            $this->assertUnlocked($target['dav'], false);
+            $this->paths->assertUnlocked($target['dav'], false);
 
             try {
                 $restored = $this->trash()->restore($username, $id, $target['absolute']);
@@ -671,13 +563,13 @@ final class FileStore
      */
     public function deleteTrashed(User $user, string $id): void
     {
-        $this->existing($user, '');
+        $this->paths->existing($user, '');
 
         if ($this->trash()->item((string) $user->username, $id) === null) {
             throw new NotFound;
         }
 
-        $this->guard(fn () => $this->trash()->forget((string) $user->username, $id));
+        InvalidItem::fromDav(fn () => $this->trash()->forget((string) $user->username, $id));
     }
 
     /**
@@ -690,12 +582,12 @@ final class FileStore
             throw new AlreadyExists(true);
         }
 
-        $this->assertUnlocked($source['dav'], true);
-        $this->assertUnlocked($target['dav'], false);
+        $this->paths->assertUnlocked($source['dav'], true);
+        $this->paths->assertUnlocked($target['dav'], false);
 
         $this->critical(function () use ($source, $target): void {
-            $this->assertUnlocked($source['dav'], true);
-            $this->assertUnlocked($target['dav'], false);
+            $this->paths->assertUnlocked($source['dav'], true);
+            $this->paths->assertUnlocked($target['dav'], false);
 
             try {
                 $moved = $this->storage->moveToFreeName($source['absolute'], $target['absolute']);
@@ -730,9 +622,9 @@ final class FileStore
         }
 
         if (is_file($from)) {
-            $copied = $this->guard(fn (): bool => $this->storage->copyFile($from, $to, function (\Closure $rename) use ($dav): bool {
+            $copied = InvalidItem::fromDav(fn (): bool => $this->storage->copyFile($from, $to, function (\Closure $rename) use ($dav): bool {
                 return $this->critical(function () use ($rename, $dav): bool {
-                    $this->assertUnlocked($dav, false);
+                    $this->paths->assertUnlocked($dav, false);
 
                     return $rename();
                 });
@@ -746,7 +638,7 @@ final class FileStore
         }
 
         $created = $this->critical(function () use ($to, $dav): bool {
-            $this->assertUnlocked($dav, false);
+            $this->paths->assertUnlocked($dav, false);
 
             return $this->storage->makeNewDirectory($to);
         });
@@ -793,147 +685,6 @@ final class FileStore
         }
     }
 
-    /**
-     * @return array{absolute: string, relative: string, dav: string}
-     */
-    private function newEntry(User $user, string $parent, string $name): array
-    {
-        $folder = $this->existing($user, $parent);
-
-        if (! is_dir($folder['absolute'])) {
-            throw new NotFound;
-        }
-
-        $target = $this->target($user, $folder, $this->name($name));
-
-        if ($this->storage->taken($target['absolute'])) {
-            throw new AlreadyExists(true);
-        }
-
-        $this->assertUnlocked($target['dav'], false);
-
-        return $target;
-    }
-
-    /**
-     * An existing entry other than the home itself.
-     *
-     * @return array{absolute: string, relative: string, dav: string}
-     */
-    private function existingChild(User $user, string $path): array
-    {
-        $target = $this->existing($user, $path);
-
-        if ($target['relative'] === '') {
-            throw new InvalidItem('The file home cannot be changed this way.');
-        }
-
-        return $target;
-    }
-
-    /**
-     * @return array{absolute: string, relative: string, dav: string}
-     */
-    private function existing(User $user, string $path): array
-    {
-        if (! filter_var(config('nexusdav.features.files', false), FILTER_VALIDATE_BOOLEAN)) {
-            throw new NotFound;
-        }
-
-        $home = $this->guard(fn (): string => $this->storage->ensureHome((string) $user->username));
-        $segments = $this->segments($path);
-        $absolute = $home;
-
-        foreach ($segments as $index => $segment) {
-            $absolute .= '/'.$segment;
-            $last = $index === array_key_last($segments);
-
-            if (! $this->storage->served($absolute) || (! $last && ! is_dir($absolute))) {
-                throw new NotFound;
-            }
-        }
-
-        $relative = implode('/', $segments);
-
-        return ['absolute' => $absolute, 'relative' => $relative, 'dav' => $this->davPath($user, $relative)];
-    }
-
-    /**
-     * @param  array{absolute: string, relative: string, dav: string}  $parent
-     * @return array{absolute: string, relative: string, dav: string}
-     */
-    private function target(User $user, array $parent, string $name): array
-    {
-        $relative = $this->join($parent['relative'], $name);
-
-        return ['absolute' => $parent['absolute'].'/'.$name, 'relative' => $relative, 'dav' => $this->davPath($user, $relative)];
-    }
-
-    /**
-     * @param  array{absolute: string, relative: string, dav: string}  $entry
-     * @return array{absolute: string, relative: string, dav: string}
-     */
-    private function parentOf(User $user, array $entry): array
-    {
-        $position = strrpos($entry['relative'], '/');
-
-        return $this->existing($user, $position === false ? '' : substr($entry['relative'], 0, $position));
-    }
-
-    /**
-     * The path's names in NFC, or NotFound for a path that tries to leave the
-     * home or names nothing a client could have created.
-     *
-     * @return list<string>
-     */
-    private function segments(string $path): array
-    {
-        if ($path === '') {
-            return [];
-        }
-
-        // The path is never URL-decoded here, so "%2e" is three plain
-        // characters, which a file name may hold.
-        if (str_starts_with($path, '/') || str_contains($path, "\0")) {
-            throw new NotFound;
-        }
-
-        $segments = [];
-
-        foreach (explode('/', rtrim($path, '/')) as $segment) {
-            try {
-                $normal = $this->storage->lookupName($segment);
-            } catch (DavException) {
-                $normal = null; // "." and ".." are refused outright.
-            }
-
-            if ($normal === null) {
-                throw new NotFound;
-            }
-
-            $segments[] = $normal;
-        }
-
-        return $segments;
-    }
-
-    /**
-     * A name for a new entry, by FileStorage's rules.
-     */
-    private function name(string $name): string
-    {
-        return $this->guard(fn (): string => $this->storage->newName($name));
-    }
-
-    private function assertUnlocked(string $davPath, bool $withChildren): void
-    {
-        $locks = new LockBackend(DB::connection()->getPdo());
-
-        if ($locks->getLocks($davPath, $withChildren) !== []) {
-            throw new LockedItem;
-        }
-    }
-
     private function entry(User $user, string $absolute, string $relative): FileEntry
     {
         clearstatcache(true, $absolute);
@@ -950,16 +701,6 @@ final class FileStore
         );
     }
 
-    private function davPath(User $user, string $relative): string
-    {
-        return rtrim('files/'.$user->username.'/'.$relative, '/');
-    }
-
-    private function join(string $folder, string $name): string
-    {
-        return $folder === '' ? $name : $folder.'/'.$name;
-    }
-
     private function properties(): PropertyStorageBackend
     {
         return new PropertyStorageBackend(DB::connection()->getPdo());
@@ -970,15 +711,6 @@ final class FileStore
         return new FileTrash($this->storage);
     }
 
-    /**
-     * FileStorage speaks sabre's exceptions (a refused name, the upload
-     * limit, a full disk); the portal shows their message.
-     *
-     * @template TResult
-     *
-     * @param  callable(): TResult  $operation
-     * @return TResult
-     */
     /**
      * The DAV lock check and the change it allows, as one step (review,
      * issue 3): a database transaction, which on SQLite holds the write lock
@@ -994,14 +726,5 @@ final class FileStore
     private function critical(callable $operation): mixed
     {
         return DB::transaction($operation);
-    }
-
-    private function guard(callable $operation): mixed
-    {
-        try {
-            return $operation();
-        } catch (DavException $exception) {
-            throw new InvalidItem($exception->getMessage(), 0, $exception);
-        }
     }
 }

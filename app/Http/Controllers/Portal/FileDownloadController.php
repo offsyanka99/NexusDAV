@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Portal;
 
 use App\Filament\Portal\Files;
 use App\Models\User;
+use App\Services\Dav\FilesUnavailable;
+use App\Services\FilesVolume;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\FileEntry;
 use App\Services\Portal\FileStore;
+use App\Services\Portal\FolderArchive;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Http\Request;
@@ -21,7 +24,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * FileStore so a large file is never held in memory. The path is in the
  * query string, which logs leave out, so no file name reaches a log line.
  * Any file is sent as an attachment of type application/octet-stream, so a
- * browser never renders it. A folder is sent as a zip (PR 103) made in the
+ * browser never renders it. A folder is sent as a zip (PR 103, FolderArchive) made in the
  * uploads directory and removed once sent; a refusal returns to the folder
  * with a notification.
  */
@@ -33,12 +36,13 @@ final class FileDownloadController
         abort_unless($user instanceof User, 403);
         $path = $request->query('path');
         abort_unless(is_string($path) && $path !== '', 404);
+        abort_unless(app(FilesVolume::class)->available(), 503, '', ['Retry-After' => (string) FilesUnavailable::RETRY_SECONDS]);
 
         try {
             $entry = $files->entryAt($user, $path);
 
             if ($entry->folder) {
-                return $this->archive($files, $user, $entry);
+                return $this->archive($user, $entry);
             }
 
             $stream = $files->read($user, $path);
@@ -58,12 +62,12 @@ final class FileDownloadController
         ]);
     }
 
-    private function archive(FileStore $files, User $user, FileEntry $entry): Response
+    private function archive(User $user, FileEntry $entry): Response
     {
         @set_time_limit(0);
 
         try {
-            $archive = $files->archive($user, $entry->path);
+            $archive = app(FolderArchive::class)->archive($user, $entry->path);
         } catch (NotFound $exception) {
             throw $exception;
         } catch (PortalException $exception) {

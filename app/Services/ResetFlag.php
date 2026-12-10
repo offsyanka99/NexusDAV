@@ -9,8 +9,8 @@ use Throwable;
 /**
  * Says that a factory reset is running (PR 46 of the Version 1.x.x plan).
  *
- * A file next to the file storage root, on the data volume, so the web
- * container and the queue worker see the same flag. It is not in the cache,
+ * A file in the data folder, so the web container and the queue worker see
+ * the same flag. It is not in the cache,
  * because the reset empties the cache. It holds the time it was set and is
  * ignored after STALE_SECONDS, so a reset that died half way cannot keep the
  * server closed for good.
@@ -94,6 +94,6 @@ final class ResetFlag
 
     public function path(): string
     {
-        return dirname($this->storage->root()).'/'.self::NAME;
+        return $this->storage->dataPath().'/'.self::NAME;
     }
 }

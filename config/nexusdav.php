@@ -128,6 +128,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Data folder
+    |--------------------------------------------------------------------------
+    |
+    | Shared by the web container and the queue worker: the reset flag, the
+    | request lock and the id of the files volume (files-volume.id) are kept
+    | here. The image sets /data. Empty: the folder that holds files.path.
+    |
+    */
+
+    'data_path' => env('NEXUSDAV_DATA_PATH', ''),
+
+    /*
+    |--------------------------------------------------------------------------
     | Files
     |--------------------------------------------------------------------------
     |

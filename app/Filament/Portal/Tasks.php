@@ -42,7 +42,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
-use Sabre\VObject\Component as VComponent;
 use Throwable;
 
 /**
@@ -216,26 +215,9 @@ class Tasks extends PortalPage implements HasTable
             ->visible(fn (array $record): bool => $record['calendar']->isWritable())
             ->modalHeading(__('Edit task'))
             ->modalSubmitActionLabel(__('Save'))
-            ->fillForm(function (array $record): array {
-                try {
-                    $item = $this->item($record);
-                    $series = $this->series($item);
-                } catch (Throwable $exception) {
-                    $this->notifyFailure($exception);
-
-                    return [];
-                }
-
-                $key = $this->defaultKey($series);
-
-                return [
-                    ...$this->itemValues($series, $key),
-                    ...RepeatForm::values($series, $key, PortalTime::timezone($this->user())),
-                    'list' => $item->collection->id,
-                    'subtask' => app(PortalTasks::class)->hasParent($item->collection->id, $item->uri),
-                    'etag' => $item->etag,
-                ];
-            })
+            ->fillForm(fn (array $record): array => $this->seriesFormValues($record, fn (StoredItem $item): array => [
+                'subtask' => app(PortalTasks::class)->hasParent($item->collection->id, $item->uri),
+            ]))
             ->schema(fn (array $record): array => [
                 ...$this->taskSchema(true, editing: true),
                 $this->occurrenceField($record),
@@ -244,45 +226,15 @@ class Tasks extends PortalPage implements HasTable
                 Hidden::make('subtask'),
                 Hidden::make('etag'),
             ])
-            ->action(function (array $data, array $record): void {
-                $user = $this->user();
-                $timezone = PortalTime::timezone($user);
-                $moved = false;
-
-                try {
-                    $item = $this->item($record);
-                    $series = $this->series($item);
-                    $change = SeriesEdit::edit(
-                        $series,
-                        (string) ($data['scope'] ?? RecurringSeries::ALL),
-                        $this->chosenKey($series, $data),
-                        fn (ItemEditor $editor) => TaskFields::apply($editor, $data, $timezone),
-                        fn (VComponent $task, ?array $shown): bool => RepeatRule::apply($task, $data, $timezone, $shown),
-                    );
-                    $target = is_numeric($data['list'] ?? null) ? (int) $data['list'] : $item->collection->id;
-                    $etag = (string) ($data['etag'] ?? '');
-
-                    if ($target !== $item->collection->id && ! $change['whole']) {
-                        throw new InvalidItem('Only the whole series moves to another calendar.');
-                    }
-
-                    if ($change['next'] !== null) {
-                        app(CalendarItemStore::class)->split($user, $item->collection->id, $item->uri, $etag, $change['data'], $change['next']);
-                    } elseif ($target === $item->collection->id) {
-                        app(CalendarItemStore::class)->update($user, $item->collection->id, $item->uri, $change['data'], $etag);
-                    } else {
-                        $this->move($item, $target, $etag, $change['data']);
-                        $moved = true;
-                    }
-                } catch (Throwable $exception) {
-                    $this->refusal($exception);
-
-                    throw new Halt;
-                }
-
-                PortalLog::info($moved ? 'Portal task moved' : 'Portal task changed', ['username' => $user->username]);
-                $this->savedNotification($moved ? __('Task moved') : __('Task saved'), $change['dropped']);
-            });
+            ->action(fn (array $data, array $record) => $this->saveSeriesEdit(
+                $record,
+                $data,
+                TaskFields::apply(...),
+                $this->move(...),
+                __('Task saved'),
+                __('Task moved'),
+                'task',
+            ));
     }
 
     public function toggleCompleteAction(): Action

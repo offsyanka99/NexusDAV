@@ -99,6 +99,59 @@ class FileStorage
         return $path;
     }
 
+    /**
+     * The folder the web container and the worker share (nexusdav.data_path,
+     * /data in the image), or else the folder that holds the root.
+     */
+    public function dataPath(): string
+    {
+        $path = rtrim((string) config('nexusdav.data_path'), '/');
+
+        return $path !== '' ? $path : dirname($this->root());
+    }
+
+    /**
+     * The names in the root that are NexusDAV's: the homes and META, and
+     * UPLOADS when asked. Anything else there, such as the snapshot folder
+     * (.zfs) or lost+found of a volume of its own, is never counted, backed
+     * up, moved or deleted. The root itself is never renamed: it can be a
+     * mount point.
+     *
+     * @return list<string>
+     */
+    public function rootEntries(bool $withUploads = false): array
+    {
+        $root = $this->root();
+        clearstatcache(true, $root);
+
+        if (! is_dir($root)) {
+            return [];
+        }
+
+        $names = [];
+
+        foreach (new FilesystemIterator($root, FilesystemIterator::SKIP_DOTS) as $entry) {
+            /** @var \SplFileInfo $entry */
+            $name = $entry->getFilename();
+
+            if (self::isRootEntry($name) || ($withUploads && $name === self::UPLOADS)) {
+                $names[] = $name;
+            }
+        }
+
+        sort($names);
+
+        return $names;
+    }
+
+    /**
+     * A home or META.
+     */
+    public static function isRootEntry(string $name): bool
+    {
+        return $name === self::META || preg_match(User::USERNAME_PATTERN, $name) === 1;
+    }
+
     public function homePath(string $username): string
     {
         if (preg_match(User::USERNAME_PATTERN, $username) !== 1) {

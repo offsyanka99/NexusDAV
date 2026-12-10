@@ -7,7 +7,6 @@ use App\Models\CalendarInstance;
 use App\Models\User;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\CollectionService;
-use App\Services\Dav\FileStorage;
 use App\Services\Dav\SharingService;
 use App\Services\FactoryReset;
 use App\Services\Portal\CalendarItemStore;
@@ -125,11 +124,9 @@ class ItemIndexHooksTest extends TestCase
         app(UserService::class)->delete($this->ada);
         $this->assertSame(1, DB::table('item_index')->count());
 
-        config(['nexusdav.files.path' => sys_get_temp_dir().'/nexusdav-index-reset-'.bin2hex(random_bytes(4))]);
         $admin = app(UserService::class)->create(['username' => 'root', 'display_name' => 'Root', 'email' => 'root@example.com', 'password' => 'root-password-123', 'is_admin' => true]);
         app(FactoryReset::class)->run($admin, 'keep');
         $this->assertSame(0, DB::table('item_index')->count());
-        (new FileStorage)->deleteTree((string) config('nexusdav.files.path'));
     }
 
     public function test_the_one_collection_check_holds_on_both_databases(): void

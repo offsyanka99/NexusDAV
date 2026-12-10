@@ -4,6 +4,7 @@ namespace App\Portal\Cards;
 
 use App\Filament\Portal\Calendar;
 use App\Models\User;
+use App\Portal\Calendar\EventColors;
 use App\Portal\DashboardCard;
 use App\Portal\PortalState;
 use App\Portal\PortalTime;
@@ -56,7 +57,7 @@ final class UpcomingEventsCard extends DashboardCard
             $days[$key]['events'][] = [
                 'time' => $occurrence->allDay || $start->lessThan($today) ? __('All day') : PortalTime::time($occurrence->start),
                 'title' => filled($occurrence->title) ? (string) $occurrence->title : __('(No title)'),
-                'color' => Calendar::paint($occurrence),
+                'color' => EventColors::paint($occurrence),
                 'url' => Calendar::getUrl(['day' => $key]),
             ];
         }

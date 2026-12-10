@@ -1,6 +1,7 @@
 {{-- The Files app (App\Filament\Portal\Files): sidebar with the folder tree and storage, the breadcrumb and list, and the details of the selected entry. --}}
 @php
     use App\Filament\Portal\Files;
+    use App\Portal\Files\FileDisplay;
     use App\Portal\PortalTime;
     use App\Services\Portal\FilePreview;
     use Carbon\CarbonImmutable;
@@ -58,7 +59,7 @@
                 @if ($storage === null)
                     <p class="mt-1 text-gray-500 dark:text-gray-400">{{ $storageCounting ? __('Counting…') : __('Not counted yet') }}</p>
                 @else
-                    <p class="mt-1 text-gray-700 dark:text-gray-200">{{ Files::storageText($storage) }}</p>
+                    <p class="mt-1 text-gray-700 dark:text-gray-200">{{ FileDisplay::storageText($storage) }}</p>
                     @if ($quota !== null)
                         <div class="my-2">@include('filament.portal.storage-quota', ['quota' => $quota])</div>
                     @endif
@@ -153,7 +154,7 @@
                     <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
                             <p class="font-semibold text-gray-950 dark:text-white">{{ trans_choice(':count item selected|:count items selected', count($checkedEntries), ['count' => Number::format(count($checkedEntries))]) }}</p>
-                            <p class="text-sm text-gray-500 dark:text-gray-400">{{ Files::itemsText(count($checkedEntries) - $checkedFolders, $checkedFolders) }}</p>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">{{ FileDisplay::itemsText(count($checkedEntries) - $checkedFolders, $checkedFolders) }}</p>
                         </div>
                         <x-filament::icon-button icon="heroicon-m-x-mark" color="gray" size="sm" wire:click="clearSelection" :label="__('Clear selection')" />
                     </div>
@@ -177,7 +178,7 @@
                     <div class="flex items-start justify-between gap-2">
                         <div class="flex min-w-0 items-center gap-3">
                             @unless ($thumbnail)
-                                <x-filament::icon :icon="Files::icon($entry->folder, $entryType)" @class(['h-10 w-10 shrink-0', 'text-primary-500' => $entry->folder, 'text-gray-400' => ! $entry->folder]) />
+                                <x-filament::icon :icon="FileDisplay::icon($entry->folder, $entryType)" @class(['h-10 w-10 shrink-0', 'text-primary-500' => $entry->folder, 'text-gray-400' => ! $entry->folder]) />
                             @endunless
                             <p class="break-all font-semibold text-gray-950 dark:text-white">{{ $entry->name }}</p>
                         </div>

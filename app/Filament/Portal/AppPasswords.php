@@ -12,7 +12,6 @@ use App\Services\Portal\PortalLog;
 use App\Support\PanelErrorTranslator;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Schema;
@@ -140,14 +139,5 @@ class AppPasswords extends PortalPage implements HasTable
             ->modalSubmitAction(false)
             ->modalCancelActionLabel(__('Done'))
             ->closeModalByClickingAway(false);
-    }
-
-    private function user(): User
-    {
-        $user = Filament::auth()->user();
-
-        abort_unless($user instanceof User, 403);
-
-        return $user;
     }
 }

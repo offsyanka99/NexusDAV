@@ -1,6 +1,6 @@
 {{-- The event details panel of the Calendar app (read only). --}}
 @php
-    use App\Filament\Portal\Calendar;
+    use App\Portal\Calendar\EventColors;
 @endphp
 
 <div class="space-y-3 text-sm">
@@ -18,7 +18,7 @@
             <div>
                 <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Calendar') }}</dt>
                 <dd class="flex items-center gap-2 text-gray-950 dark:text-white">
-                    <span class="h-3 w-3 rounded-full" style="background-color: {{ Calendar::color($details['calendar']?->color) }}" aria-hidden="true"></span>
+                    <span class="h-3 w-3 rounded-full" style="background-color: {{ EventColors::color($details['calendar']?->color) }}" aria-hidden="true"></span>
                     {{ $details['calendar']?->name }}
                     @if ($details['calendar']?->holiday)
                         <span class="text-gray-500 dark:text-gray-400">({{ __('Holiday calendar: read only') }})</span>

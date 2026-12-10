@@ -2,6 +2,7 @@
 
 namespace App\Services\Dav;
 
+use App\Services\FilesVolume;
 use Sabre\DAVACL\AbstractPrincipalCollection;
 use Sabre\DAVACL\PrincipalBackend\BackendInterface;
 
@@ -27,9 +28,15 @@ final class FilesRoot extends AbstractPrincipalCollection
 
     /**
      * @param  array<string, mixed>  $principalInfo
+     *
+     * @throws FilesUnavailable when the files volume is not mounted
      */
     public function getChildForPrincipal(array $principalInfo)
     {
+        if (! app(FilesVolume::class)->available()) {
+            throw new FilesUnavailable;
+        }
+
         return new FileHome($this->storage, $principalInfo, $this->createOnly);
     }
 }
