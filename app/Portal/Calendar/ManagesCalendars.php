@@ -301,8 +301,10 @@ trait ManagesCalendars
                     return;
                 }
 
-                // Open again to show the new link.
+                // Open again to show the new link; Halt keeps Filament from unmounting it (same name and context).
                 $this->replaceMountedAction('calendarLink', ['calendar' => $calendar]);
+
+                throw new Halt;
             });
     }
 
