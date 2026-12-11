@@ -31,13 +31,13 @@ final class ItemIndexer
      * Raise it when the fields change: nexusdav:index-items rebuilds every
      * row with a lower version.
      */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     private const COMPONENTS = ['VEVENT' => EventIndexer::class, 'VTODO' => TaskIndexer::class, 'VJOURNAL' => NoteIndexer::class];
 
     private const COLUMNS = [
         'kind', 'uid', 'title', 'sort_name', 'organization', 'email', 'phone', 'starts_at', 'ends_at', 'all_day', 'floating',
-        'due_at', 'completed_at', 'status', 'percent_complete', 'parent_uid', 'recurring', 'search_text', 'etag', 'indexer_version',
+        'due_at', 'completed_at', 'status', 'percent_complete', 'parent_uid', 'sort_order', 'sort_key', 'recurring', 'search_text', 'etag', 'indexer_version',
     ];
 
     public function indexCalendarObject(int $calendarId, string $uri, string $data, string $etag): void

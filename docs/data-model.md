@@ -237,6 +237,8 @@ The user portal's list and search index (Version 2, Decision 9 of the Version 2 
 | due_at, completed_at | datetime | nullable, tasks |
 | status | string(32) | nullable, `STATUS` in upper case |
 | parent_uid | string(200) | nullable, tasks: `RELATED-TO` with `RELTYPE=PARENT` (the default) |
+| sort_order | bigint | nullable, tasks: `X-APPLE-SORT-ORDER` when it is a whole number that fits in 64 bits |
+| sort_key | bigint | nullable, tasks: `sort_order`, else `CREATED` in seconds since 2001-01-01 00:00 UTC, else null |
 | recurring | boolean | the object holds a series or overrides |
 | search_text | text | nullable, lower case: the item's text fields, and for contacts every email and phone, plus each phone's digits, before the note, so a long note is what the 4,000-character cap cuts |
 | etag | string(64) | the ETag of the object the row was built from (as in `calendarobjects` and `cards`) |

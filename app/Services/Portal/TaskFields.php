@@ -104,13 +104,19 @@ final class TaskFields
     }
 
     /**
+     * Writes the form onto the task. $withDue is false when the due date
+     * did not change, so DUE and DURATION stay as the client stored them.
+     *
      * @param  array<string, mixed>  $data
      */
-    public static function apply(ItemEditor $editor, array $data, string $timezone): void
+    public static function apply(ItemEditor $editor, array $data, string $timezone, bool $withDue = true): void
     {
-        $task = $editor->component();
         $editor->set('SUMMARY', trim((string) ($data['title'] ?? '')));
         $editor->set('DESCRIPTION', trim((string) ($data['description'] ?? '')));
+
+        if (! $withDue) {
+            return;
+        }
 
         $hasTime = (bool) ($data['has_time'] ?? false);
         $value = $hasTime ? ($data['due'] ?? null) : ($data['due_date'] ?? null);
@@ -130,7 +136,7 @@ final class TaskFields
             return;
         }
 
-        $style = EventFields::timeStyle($task->DUE ?? null);
+        $style = EventFields::timeStyle($editor->component()->DUE ?? null);
         $editor->set('DUE', ...EventFields::timeValue(CarbonImmutable::parse($value, 'UTC')->setTimezone($timezone), $style));
     }
 
@@ -151,5 +157,51 @@ final class TaskFields
         $editor->set('STATUS', 'NEEDS-ACTION');
         $editor->remove('COMPLETED');
         $editor->remove('PERCENT-COMPLETE');
+    }
+
+    /**
+     * Whether the task is completed. STATUS or COMPLETED, as the Tasks
+     * page treats either.
+     */
+    public static function done(Component $task): bool
+    {
+        return strtoupper(trim((string) ($task->STATUS ?? ''))) === 'COMPLETED' || isset($task->COMPLETED);
+    }
+
+    /**
+     * X-APPLE-SORT-ORDER when it is a whole number that fits in 64 bits.
+     * Anything else is ignored; the property is left as stored.
+     */
+    public static function sortOrder(Component $task): ?int
+    {
+        $raw = trim((string) ($task->{'X-APPLE-SORT-ORDER'} ?? ''));
+
+        if (preg_match('/^-?\d+$/', $raw) !== 1) {
+            return null;
+        }
+
+        $negative = str_starts_with($raw, '-');
+        $digits = ltrim($negative ? substr($raw, 1) : $raw, '0');
+
+        if ($digits === '') {
+            return 0;
+        }
+
+        $limit = $negative ? '9223372036854775808' : '9223372036854775807';
+
+        if (strlen($digits) > strlen($limit) || (strlen($digits) === strlen($limit) && strcmp($digits, $limit) > 0)) {
+            return null;
+        }
+
+        return (int) ($negative ? '-'.$digits : $digits);
+    }
+
+    /**
+     * Writes the sort number on the component the editor is editing. Does
+     * not touch the item: the caller touches once, when the value changed.
+     */
+    public static function writeSort(ItemEditor $editor, int $order): void
+    {
+        $editor->set('X-APPLE-SORT-ORDER', (string) $order);
     }
 }

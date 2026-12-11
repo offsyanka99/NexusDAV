@@ -39,6 +39,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $percent_complete
  * @property string|null $status
  * @property string|null $parent_uid
+ * @property int|null $sort_order
+ * @property int|null $sort_key
  * @property bool $recurring
  * @property string|null $search_text
  * @property string $etag
@@ -221,6 +223,8 @@ class ItemIndex extends Model
             'due_at' => 'datetime',
             'completed_at' => 'datetime',
             'percent_complete' => 'integer',
+            'sort_order' => 'integer',
+            'sort_key' => 'integer',
             'all_day' => 'boolean',
             'floating' => 'boolean',
             'recurring' => 'boolean',

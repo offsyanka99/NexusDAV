@@ -95,6 +95,9 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | T10 | Account → time zone twelve hours ahead | Tasks due today at an hour already past there turn red |
 | T11 | Dashboard | **Overdue tasks** lists the overdue open tasks, oldest first |
 | T12 | Settings → Tasks off | Tasks is gone from the navigation and `/tasks` answers 404 |
+| T13 | On the phone, in jtx Board, a task with several subtasks, some ticked. After a sync, **Edit** in the portal. Rename one, drag one, add one, delete one, **Save**. Sync the phone | The list includes the ticked ones. jtx Board shows the rename, the new subtask and the deletion. Record whether the drag moved the row in jtx Board; it may not, because that app keeps its own order |
+| T14 | **Cancel** after a drag and a delete | The phone is unchanged after a sync |
+| T15 | While **Edit** is open, tick a subtask on the phone and sync, then **Save** in the portal | "This item was changed on another device." and the phone's tick remains |
 
 ## Notes (PR 57)
 
@@ -109,6 +112,8 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | N7 | Search a word from a note's text; **Calendar** filter on bob's calendar | The note is found; only bob's notes are listed |
 | N8 | **Delete** "Ideas" | "Note deleted"; gone from the phone after a sync |
 | N9 | Settings → Notes off | Notes is gone from the navigation and `/notes` answers 404 |
+| N10 | In jtx Board, add two subtasks to a note. Sync. **Edit note** in the portal shows both. Add a third, **Save**, sync | jtx Board shows them under the note |
+| N11 | Delete the note in the portal | After a sync, the note and its subtasks are gone from the phone, and they are in the portal Trash |
 
 ## Notes: markdown toolbar (PR 106)
 

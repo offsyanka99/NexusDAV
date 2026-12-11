@@ -1492,5 +1492,14 @@
     ":count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.": ":count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.",
     "No backup: the file storage is not available.": "No backup: the file storage is not available.",
     "The file storage is not available. Nothing was deleted.": "The file storage is not available. Nothing was deleted.",
-    "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.": "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back."
+    "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.": "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.",
+    "Only the first :count subtasks are shown.": "Only the first :count subtasks are shown.",
+    "Subtasks": "Subtasks",
+    "Subtasks belong to the whole series.": "Subtasks belong to the whole series.",
+    ":count subtask|:count subtasks": ":count subtask|:count subtasks",
+    "A subtask needs a title.": "A subtask needs a title.",
+    "A subtask moves with its parent.": "A subtask moves with its parent.",
+    "The note and its :count subtask are deleted on every device.|The note and its :count subtasks are deleted on every device.": "The note and its :count subtask are deleted on every device.|The note and its :count subtasks are deleted on every device.",
+    "Subtasks are deleted only with all occurrences.": "Subtasks are deleted only with all occurrences.",
+    "These tasks are still being indexed. Try again once that has finished.": "These tasks are still being indexed. Try again once that has finished."
 }

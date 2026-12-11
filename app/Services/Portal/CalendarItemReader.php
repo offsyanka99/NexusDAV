@@ -30,6 +30,29 @@ final class CalendarItemReader
     }
 
     /**
+     * The named objects of one calendar, keyed by URI. A URI with no row is
+     * absent. The access check is the same as get().
+     *
+     * @param  list<string>  $uris
+     * @return array<string, StoredItem>
+     */
+    public function getMany(User $user, int $calendarId, array $uris): array
+    {
+        if ($uris === []) {
+            return [];
+        }
+
+        $ref = $this->collections->find($user, CollectionRef::CALENDAR, $calendarId);
+        $found = [];
+
+        foreach (DB::table('calendarobjects')->where('calendarid', $ref->id)->whereIn('uri', array_values(array_unique($uris)))->get(['uri', 'etag', 'calendardata']) as $row) {
+            $found[(string) $row->uri] = new StoredItem($ref, (string) $row->uri, '"'.$row->etag.'"', BinaryValue::toString($row->calendardata));
+        }
+
+        return $found;
+    }
+
+    /**
      * Every object of the calendar, read in chunks by id, so a large
      * calendar is never in memory at once (export). The access check runs
      * now; the rows are read as the cursor is walked.

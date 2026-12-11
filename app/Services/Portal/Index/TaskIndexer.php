@@ -3,13 +3,15 @@
 namespace App\Services\Portal\Index;
 
 use App\Models\ItemIndex;
+use App\Services\Portal\TaskFields;
+use DateTimeImmutable;
 use Sabre\VObject\Component;
 use Sabre\VObject\Parameter;
 use Sabre\VObject\Property;
 
 /**
  * Tasks: title, due (all_day and floating describe it), completed, status,
- * parent UID (RELATED-TO with RELTYPE=PARENT, the default), recurring.
+ * parent UID (RELATED-TO with RELTYPE=PARENT, the default), sort, recurring.
  */
 final class TaskIndexer implements KindIndexer
 {
@@ -31,6 +33,7 @@ final class TaskIndexer implements KindIndexer
             'status' => IndexValues::upper(IndexValues::first($component, 'STATUS')),
             'percent_complete' => $this->percent($component),
             'parent_uid' => $this->parent($component),
+            ...$this->sort($component),
             'recurring' => $recurring,
             'search_text' => IndexValues::search([
                 IndexValues::string($component, 'SUMMARY'),
@@ -68,5 +71,32 @@ final class TaskIndexer implements KindIndexer
         }
 
         return null;
+    }
+
+    /**
+     * sort_order is the property when it is usable. sort_key is that, else
+     * CREATED in seconds since 2001-01-01 00:00 UTC (Apple's epoch), else
+     * null. A value that is not a whole number leaves sort_order null and
+     * does not change the stored property.
+     *
+     * @return array{sort_order: ?int, sort_key: ?int}
+     */
+    private function sort(Component $component): array
+    {
+        $order = TaskFields::sortOrder($component);
+
+        if ($order !== null) {
+            return ['sort_order' => $order, 'sort_key' => $order];
+        }
+
+        $created = IndexValues::moment(IndexValues::first($component, 'CREATED'))['at'];
+
+        if (! $created instanceof DateTimeImmutable) {
+            return ['sort_order' => null, 'sort_key' => null];
+        }
+
+        $epoch = new DateTimeImmutable('2001-01-01 00:00:00 UTC');
+
+        return ['sort_order' => null, 'sort_key' => $created->getTimestamp() - $epoch->getTimestamp()];
     }
 }

@@ -1492,5 +1492,14 @@
     ":count item removed from the trash; the files were skipped: the file storage is not available.|:count items removed from the trash; the files were skipped: the file storage is not available.": "Удалено из корзины элементов: :count; файлы пропущены: файловое хранилище недоступно.|Удалено из корзины элементов: :count; файлы пропущены: файловое хранилище недоступно.|Удалено из корзины элементов: :count; файлы пропущены: файловое хранилище недоступно.",
     "No backup: the file storage is not available.": "Резервная копия не создана: файловое хранилище недоступно.",
     "The file storage is not available. Nothing was deleted.": "Файловое хранилище недоступно. Ничего не удалено.",
-    "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.": "Файловое хранилище недоступно: его том не подключён или содержит файлы другого сервера. Пока оно не вернётся, Файлы отвечают 503."
+    "The file storage is not available: its volume is not mounted, or holds the files of another server. Files answers 503 until it is back.": "Файловое хранилище недоступно: его том не подключён или содержит файлы другого сервера. Пока оно не вернётся, Файлы отвечают 503.",
+    "Only the first :count subtasks are shown.": "Показаны только первые :count подзадач.",
+    "Subtasks": "Подзадачи",
+    "Subtasks belong to the whole series.": "Подзадачи относятся ко всей серии.",
+    ":count subtask|:count subtasks": ":count подзадача|:count подзадачи|:count подзадач",
+    "A subtask needs a title.": "Подзадаче нужно название.",
+    "A subtask moves with its parent.": "Подзадача переносится вместе с родителем.",
+    "The note and its :count subtask are deleted on every device.|The note and its :count subtasks are deleted on every device.": "Заметка и её :count подзадача будут удалены на всех устройствах.|Заметка и её :count подзадачи будут удалены на всех устройствах.|Заметка и её :count подзадач будут удалены на всех устройствах.",
+    "Subtasks are deleted only with all occurrences.": "Подзадачи удаляются только вместе со всеми повторениями.",
+    "These tasks are still being indexed. Try again once that has finished.": "Эти задачи ещё индексируются. Повторите, когда индексация закончится."
 }

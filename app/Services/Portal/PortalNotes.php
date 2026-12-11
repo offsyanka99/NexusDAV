@@ -18,7 +18,7 @@ final class PortalNotes
     /**
      * What a row shows and sorts by; never search_text, which can be large.
      */
-    private const COLUMNS = ['id', 'calendar_id', 'uri', 'title', 'starts_at', 'all_day', 'floating', 'recurring'];
+    private const COLUMNS = ['id', 'calendar_id', 'uri', 'uid', 'title', 'starts_at', 'all_day', 'floating', 'recurring'];
 
     public function __construct(private PortalCollections $collections) {}
 
@@ -36,7 +36,7 @@ final class PortalNotes
      * The notes, newest date first; notes without a date after them, by
      * title. At most MAX_ITEMS, the newest.
      *
-     * @return list<array{id: int, calendar: CollectionRef, uri: string, title: string, date: ?CarbonImmutable, recurring: bool}>
+     * @return list<array{id: int, calendar: CollectionRef, uri: string, uid: ?string, title: string, date: ?CarbonImmutable, recurring: bool}>
      */
     public function rows(User $user, ?int $listId = null, ?string $search = null): array
     {
@@ -68,6 +68,7 @@ final class PortalNotes
                 'id' => (int) $index->id,
                 'calendar' => $lists[(int) $index->calendar_id],
                 'uri' => (string) $index->uri,
+                'uid' => is_string($index->uid) && $index->uid !== '' ? $index->uid : null,
                 'title' => filled($index->title) ? (string) $index->title : __('(No title)'),
                 'date' => $date,
                 'recurring' => (bool) $index->recurring,

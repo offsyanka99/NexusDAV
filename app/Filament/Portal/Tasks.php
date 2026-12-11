@@ -2,6 +2,7 @@
 
 namespace App\Filament\Portal;
 
+use App\Models\ItemIndex;
 use App\Portal\Calendar\EditsSeries;
 use App\Portal\Calendar\ListsItems;
 use App\Portal\Calendar\RepeatForm;
@@ -19,20 +20,20 @@ use App\Services\Portal\RecurringSeries;
 use App\Services\Portal\RepeatRule;
 use App\Services\Portal\SeriesEdit;
 use App\Services\Portal\StoredItem;
+use App\Services\Portal\SubtaskList;
 use App\Services\Portal\TaskFields;
+use App\Services\Portal\TreeWrite;
 use Filament\Actions\Action;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -43,13 +44,16 @@ use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Number;
+use Sabre\VObject\Component as VComponent;
 use Throwable;
 
 /**
  * The Tasks app (PR 56): the tasks of every calendar the user sees that
  * holds tasks, from item_index, with subtasks under their parent. Tasks are
  * created, edited, completed and deleted through CalendarItemStore; every
- * action reads the task again for the signed-in user (Decision 10). A
+ * action reads the task again for the signed-in user (Decision 10). New
+ * task and Edit list one level of subtasks and save them with the parent
+ * through saveTree. A
  * recurring task is edited and deleted for one occurrence, the following
  * ones or all (PR 78), and completed in a task app.
  */
@@ -158,8 +162,18 @@ class Tasks extends PortalPage implements HasTable
             ->visible(fn (): bool => $this->writableLists() !== [])
             ->modalHeading(__('New task'))
             ->modalSubmitActionLabel(__('Create'))
-            ->fillForm(fn (): array => [...RepeatRule::read(null, PortalTime::timezone($this->user())), 'recurring' => false, 'list' => $this->writableLists()[0]->id ?? null, 'has_time' => false])
-            ->schema(fn (): array => [...$this->taskSchema(true), ...RepeatForm::fields()])
+            ->modalWidth(Width::FiveExtraLarge)
+            ->fillForm(fn (): array => [
+                ...RepeatRule::read(null, PortalTime::timezone($this->user())),
+                'recurring' => false,
+                'list' => $this->writableLists()[0]->id ?? null,
+                'has_time' => false,
+                'subtasks' => [],
+                'subtask_snapshot' => [],
+                'subtasks_capped' => false,
+                'subtasks_writable' => true,
+            ])
+            ->schema(fn (): array => [...$this->taskSchema(true, withSubtasks: true), ...RepeatForm::fields()])
             ->action(function (array $data): void {
                 $user = $this->user();
                 $timezone = PortalTime::timezone($user);
@@ -172,7 +186,9 @@ class Tasks extends PortalPage implements HasTable
                         RepeatRule::apply($task, $data, $timezone);
                     }
 
-                    app(CalendarItemStore::class)->createFromForm($user, (int) $data['list'], $calendar);
+                    $list = (int) $data['list'];
+                    $diff = SubtaskList::diff($user, $list, null, $data['subtasks'] ?? [], $data['subtask_snapshot'] ?? [], $timezone);
+                    app(CalendarItemStore::class)->saveTree($user, $list, new TreeWrite(null, $calendar, $diff['updates'], $diff['creates'], $diff['deletes'], $diff['loaded']));
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
 
@@ -222,26 +238,49 @@ class Tasks extends PortalPage implements HasTable
             ->visible(fn (array $record): bool => $record['calendar']->isWritable())
             ->modalHeading(__('Edit task'))
             ->modalSubmitActionLabel(__('Save'))
-            ->fillForm(fn (array $record): array => $this->seriesFormValues($record, fn (StoredItem $item): array => [
-                'subtask' => app(PortalTasks::class)->hasParent($item->collection->id, $item->uri),
-            ]))
+            ->modalWidth(Width::FiveExtraLarge)
+            ->fillForm(fn (array $record): array => $this->seriesFormValues($record, function (StoredItem $item): array {
+                $task = TaskFields::task($item->calendar());
+                $uid = $task !== null && isset($task->UID) ? (string) $task->UID : '';
+
+                $kind = app(PortalTasks::class)->parentKind($item->collection->id, $item->uri);
+
+                return [
+                    'subtask' => $kind !== null,
+                    'parent_kind' => $kind ?? '',
+                    ...SubtaskList::fill($this->user(), $item->collection->id, $uid, PortalTime::timezone($this->user())),
+                ];
+            }))
             ->schema(fn (array $record): array => [
-                ...$this->taskSchema(true, editing: true),
+                ...$this->taskSchema(true, editing: true, withSubtasks: true),
                 $this->occurrenceField($record),
                 RepeatForm::scope(),
                 ...RepeatForm::fields(),
                 Hidden::make('subtask'),
+                Hidden::make('parent_kind')->dehydrated(false),
                 Hidden::make('etag'),
             ])
-            ->action(fn (array $data, array $record) => $this->saveSeriesEdit(
-                $record,
-                $data,
-                TaskFields::apply(...),
-                $this->move(...),
-                __('Task saved'),
-                __('Task moved'),
-                'task',
-            ));
+            ->action(function (array $data, array $record): void {
+                try {
+                    $item = $this->item($record);
+                    $recurring = TaskFields::isRecurring($item->calendar());
+                } catch (Throwable $exception) {
+                    $this->refusal($exception);
+
+                    throw new Halt;
+                }
+
+                // This occurrence and This and the following leave the form
+                // scope as it is, so the subtask list is not submitted.
+                // Recurrence comes from the stored item, not the hidden field.
+                if ($recurring && (string) ($data['scope'] ?? RecurringSeries::ALL) !== RecurringSeries::ALL) {
+                    $this->saveSeriesEdit($record, $data, TaskFields::apply(...), $this->move(...), __('Task saved'), __('Task moved'), 'task');
+
+                    return;
+                }
+
+                $this->saveTaskWithSubtasks($record, $data);
+            });
     }
 
     public function toggleCompleteAction(): Action
@@ -282,7 +321,11 @@ class Tasks extends PortalPage implements HasTable
             ->requiresConfirmation()
             ->modalHeading(fn (array $record): string => __('Delete ":name"?', ['name' => $record['title']]))
             ->modalDescription(function (array $record): string {
-                $count = filled($record['uid']) ? count(app(PortalTasks::class)->descendants((int) $record['calendar']->id, (string) $record['uid'])) : 0;
+                $count = $this->subtaskCount($record);
+
+                if ($record['recurring'] && $count > 0) {
+                    return __('Subtasks are deleted only with all occurrences.');
+                }
 
                 return $count === 0
                     ? __('The task is deleted on every device.')
@@ -297,12 +340,29 @@ class Tasks extends PortalPage implements HasTable
 
                 return RepeatForm::values($series, $this->defaultKey($series), PortalTime::timezone($this->user()));
             })
-            ->schema(fn (array $record): array => $record['recurring'] ? [
-                Hidden::make('series'),
-                Hidden::make('recurring'),
-                $this->occurrenceField($record, refill: false),
-                RepeatForm::scope()->label(__('Delete')),
-            ] : [])
+            ->schema(function (array $record): array {
+                if (! $record['recurring']) {
+                    return [];
+                }
+
+                $fields = [
+                    Hidden::make('series'),
+                    Hidden::make('recurring'),
+                    $this->occurrenceField($record, refill: false),
+                    RepeatForm::scope()->label(__('Delete')),
+                ];
+                $count = $this->subtaskCount($record);
+
+                if ($count > 0) {
+                    $fields[] = SubtaskList::recurringDeleteNotice(
+                        fn (): RecurringSeries => $this->series($this->item($record)),
+                        $count,
+                        'The task and its :count subtask are deleted on every device.|The task and its :count subtasks are deleted on every device.',
+                    );
+                }
+
+                return $fields;
+            })
             ->action(function (array $data, array $record): void {
                 $user = $this->user();
                 $store = app(CalendarItemStore::class);
@@ -361,24 +421,182 @@ class Tasks extends PortalPage implements HasTable
     /**
      * @return list<Component>
      */
-    private function taskSchema(bool $withList, bool $editing = false): array
+    private function taskSchema(bool $withList, bool $editing = false, bool $withSubtasks = false): array
     {
-        $timed = fn (Get $get): bool => (bool) $get('has_time');
-        $dated = fn (Get $get): bool => ! $get('has_time');
         $subtask = fn (Get $get): bool => $editing && (bool) $get('subtask');
 
         return [
             TextInput::make('title')->label(__('Title'))->required()->maxLength(255)->autofocus(),
-            Toggle::make('has_time')->label(__('Due at a time'))->live(),
-            DatePicker::make('due_date')->label(__('Due'))->visible($dated),
-            DateTimePicker::make('due')->label(__('Due'))->seconds(false)->visible($timed),
+            SubtaskList::dueLine(),
             Textarea::make('description')->label(__('Description'))->rows(4)->maxLength(10000),
+            ...($withSubtasks ? SubtaskList::fields() : []),
             // A new subtask goes to its parent's list. Another list on edit
             // moves the task with its subtasks (PR 77); a subtask moves with its parent.
             Select::make('list')->label(__('List'))->options(fn (): array => $this->listOptions($this->writableLists()))
                 ->required(fn (Get $get): bool => ! $subtask($get))->selectablePlaceholder(false)->visible($withList)
-                ->disabled($subtask)->helperText(fn (Get $get): ?string => $subtask($get) ? __('A subtask moves with its parent task.') : null),
+                ->disabled($subtask)
+                ->helperText(function (Get $get) use ($subtask): ?string {
+                    if (! $subtask($get)) {
+                        return null;
+                    }
+
+                    return match ((string) $get('parent_kind')) {
+                        ItemIndex::NOTE => __('A subtask moves with its parent.'),
+                        default => __('A subtask moves with its parent task.'),
+                    };
+                }),
         ];
+    }
+
+    /**
+     * Saves the task and the subtasks shown with it, or nothing. A subtask
+     * still cannot move to another list on its own.
+     *
+     * @param  array<string, mixed>  $record
+     * @param  array<string, mixed>  $data
+     */
+    private function saveTaskWithSubtasks(array $record, array $data): void
+    {
+        $user = $this->user();
+        $timezone = PortalTime::timezone($user);
+        $dropped = 0;
+        $moved = false;
+
+        try {
+            $item = $this->item($record);
+            $task = TaskFields::task($item->calendar());
+            $uid = $task !== null && isset($task->UID) ? (string) $task->UID : '';
+            $store = app(CalendarItemStore::class);
+            $target = is_numeric($data['list'] ?? null) ? (int) $data['list'] : $item->collection->id;
+            $etag = (string) ($data['etag'] ?? '');
+
+            if ($this->taskUnchanged($item, $data, $timezone)) {
+                $parentData = $item->data;
+            } else {
+                $series = $this->series($item);
+                $change = SeriesEdit::edit(
+                    $series,
+                    (string) ($data['scope'] ?? RecurringSeries::ALL),
+                    $this->chosenKey($series, $data),
+                    fn (ItemEditor $editor) => TaskFields::apply($editor, $data, $timezone),
+                    fn (VComponent $component, ?array $shown): bool => RepeatRule::apply($component, $data, $timezone, $shown),
+                );
+
+                if ($target !== $item->collection->id && ! $change['whole']) {
+                    throw new InvalidItem('Only the whole series moves to another calendar.');
+                }
+
+                if ($change['next'] !== null) {
+                    $store->split($user, $item->collection->id, $item->uri, $etag, $change['data'], $change['next']);
+                    PortalLog::info('Portal task changed', ['username' => $user->username]);
+                    $this->savedNotification(__('Task saved'), $change['dropped']);
+
+                    return;
+                }
+
+                $parentData = $change['data'];
+                $dropped = $change['dropped'];
+            }
+
+            $refusal = app(PortalTasks::class)->moveRefusal($item->collection->id, $item->uri);
+
+            if ($target !== $item->collection->id && $refusal !== null) {
+                throw new InvalidItem($refusal);
+            }
+
+            $diff = SubtaskList::diff($user, $item->collection->id, $uid !== '' ? $uid : null, $data['subtasks'] ?? [], $data['subtask_snapshot'] ?? [], $timezone);
+            $moved = $target !== $item->collection->id;
+            $store->saveTree($user, $item->collection->id, new TreeWrite(
+                ['uri' => $item->uri, 'etag' => $etag, 'data' => $parentData],
+                null,
+                $diff['updates'],
+                $diff['creates'],
+                $diff['deletes'],
+                $diff['loaded'],
+                $moved ? $target : null,
+            ));
+        } catch (Throwable $exception) {
+            $this->refusal($exception);
+
+            throw new Halt;
+        }
+
+        PortalLog::info($moved ? 'Portal task moved' : 'Portal task changed', ['username' => $user->username]);
+        $this->savedNotification($moved ? __('Task moved') : __('Task saved'), $dropped);
+    }
+
+    /**
+     * Whether the form leaves the task's title, due date, description,
+     * repeat rule and list as stored. A missing repeat field was not on
+     * screen, so it did not change. Ticking a subtask then leaves this
+     * task's bytes as they were.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function taskUnchanged(StoredItem $item, array $data, string $timezone): bool
+    {
+        $task = TaskFields::task($item->calendar());
+
+        if ($task === null) {
+            return false;
+        }
+
+        $stored = TaskFields::read($task, $timezone);
+
+        if (trim((string) ($data['title'] ?? '')) !== trim($stored['title'])) {
+            return false;
+        }
+
+        if (trim((string) ($data['description'] ?? '')) !== trim($stored['description'])) {
+            return false;
+        }
+
+        if (! SubtaskList::sameDue($stored, $data)) {
+            return false;
+        }
+
+        if (array_key_exists('list', $data) && is_numeric($data['list']) && (int) $data['list'] !== $item->collection->id) {
+            return false;
+        }
+
+        foreach (RepeatRule::read($task, $timezone) as $key => $value) {
+            if (! array_key_exists($key, $data) || $this->sameRule($data[$key], $value)) {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     */
+    private function subtaskCount(array $record): int
+    {
+        $uid = $record['uid'] ?? null;
+
+        return is_string($uid) && $uid !== ''
+            ? count(app(PortalTasks::class)->descendants((int) $record['calendar']->id, $uid))
+            : 0;
+    }
+
+    private function sameRule(mixed $form, mixed $stored): bool
+    {
+        if (is_array($stored)) {
+            return is_array($form) && $form == $stored;
+        }
+
+        if (is_int($stored)) {
+            return is_numeric($form) && (int) $form === $stored;
+        }
+
+        if (is_string($stored)) {
+            return (string) $form === $stored;
+        }
+
+        return $form === $stored;
     }
 
     /**
@@ -417,8 +635,10 @@ class Tasks extends PortalPage implements HasTable
         $user = $this->user();
         $tasks = app(PortalTasks::class);
 
-        if ($tasks->hasParent($item->collection->id, $item->uri)) {
-            throw new InvalidItem('A subtask moves with its parent task.');
+        $refusal = $tasks->moveRefusal($item->collection->id, $item->uri);
+
+        if ($refusal !== null) {
+            throw new InvalidItem($refusal);
         }
 
         $task = TaskFields::task($item->calendar());

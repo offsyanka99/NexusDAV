@@ -245,3 +245,22 @@
         overflow-y: auto;
     }
 }
+
+/* Due: the word sits at the end of its column, against the date field.
+   The column stays a third of the row, so the stretch is left of Due.
+   Below the inline-label breakpoint the label stacks and stays on the left. */
+@media (min-width: 40rem) {
+    .nexusdav-due-field.fi-fo-field-has-inline-label {
+        align-items: center;
+    }
+
+    .nexusdav-due-field.fi-fo-field-has-inline-label .fi-fo-field-label-col {
+        justify-items: end;
+    }
+
+    .nexusdav-due-field .fi-fo-field-label,
+    .nexusdav-due-field .fi-fo-field-label-ctn {
+        width: 100%;
+        justify-content: flex-end;
+    }
+}
