@@ -196,46 +196,29 @@ final class PortalTasks
     }
 
     /**
-     * The kind of the parent in the same calendar, when this task is its
-     * subtask: a task, or a note or journal entry. Null when it has none.
-     */
-    public function parentKind(int $calendarId, string $uri): ?string
-    {
-        $parent = ItemIndex::query()->where('calendar_id', $calendarId)->where('uri', $uri)->ofKind(ItemIndex::TASK)->value('parent_uid');
-
-        if (! is_string($parent) || $parent === '') {
-            return null;
-        }
-
-        $kind = ItemIndex::query()
-            ->where('calendar_id', $calendarId)
-            ->where('uid', $parent)
-            ->where('uri', '!=', $uri)
-            ->whereIn('kind', [ItemIndex::TASK, ItemIndex::NOTE])
-            ->value('kind');
-
-        return is_string($kind) && ($kind === ItemIndex::TASK || $kind === ItemIndex::NOTE) ? $kind : null;
-    }
-
-    /**
-     * Whether the task is a subtask of a task or a note in the same calendar.
+     * Whether the task is a subtask: its parent (RELATED-TO) is a task of
+     * the same calendar. A note is not a parent, so that task can move
+     * on its own.
      */
     public function hasParent(int $calendarId, string $uri): bool
     {
-        return $this->parentKind($calendarId, $uri) !== null;
+        $parent = ItemIndex::query()->where('calendar_id', $calendarId)->where('uri', $uri)->ofKind(ItemIndex::TASK)->value('parent_uid');
+
+        return is_string($parent) && $parent !== '' && ItemIndex::query()
+            ->where('calendar_id', $calendarId)
+            ->ofKind(ItemIndex::TASK)
+            ->where('uid', $parent)
+            ->where('uri', '!=', $uri)
+            ->exists();
     }
 
     /**
      * Why this task cannot move to another calendar on its own, or null
-     * when it can. A note parent and a task parent say so differently.
+     * when it can.
      */
     public function moveRefusal(int $calendarId, string $uri): ?string
     {
-        return match ($this->parentKind($calendarId, $uri)) {
-            ItemIndex::TASK => 'A subtask moves with its parent task.',
-            ItemIndex::NOTE => 'A subtask moves with its parent.',
-            default => null,
-        };
+        return $this->hasParent($calendarId, $uri) ? 'A subtask moves with its parent task.' : null;
     }
 
     /**

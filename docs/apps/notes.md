@@ -19,7 +19,7 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 | Action | CalDAV client | Admin panel | User portal |
 |---|---|---|---|
 | Create the collection that holds notes | Version 1, for that person's own collections | Version 1 | Version 2 (built: PR 54, in Calendar), for that person's own collections |
-| Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 (built: PR 57), in calendars the person may change; editing a note includes its subtasks (tasks in the same calendar, released in 2.4.5); recurring ones since PR 78, for one occurrence, the following ones or all |
+| Create and edit notes | Version 1, only if the client supports `VJOURNAL` | No | Version 2 (built: PR 57), in calendars the person may change; recurring ones since PR 78, for one occurrence, the following ones or all |
 | Move a note to another calendar | Depends on the client | No | Version 2.x (built: PR 77), from the edit |
 | Show the note | The client, when it supports `VJOURNAL` | No | Version 2 (built: PR 57) |
 | Format the note text with markdown | The client shows the stored description, marks included | No | Version 2.x (built: PR 106, released in 2.1.2), a toolbar at the top of the Text field. The description stores the source |

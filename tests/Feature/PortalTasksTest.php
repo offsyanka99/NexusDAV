@@ -262,6 +262,18 @@ class PortalTasksTest extends TestCase
 
         $page = Livewire::test(Tasks::class)->mountAction(TestAction::make('editTask')->table($this->recordKey('p.ics')));
         $this->assertSame(['Already', 'Later'], $this->subtaskTitles($page));
+        $done = [];
+
+        foreach ($page->instance()->mountedActions[0]['data']['subtasks'] as $row) {
+            $done[$row['title']] = (bool) $row['done'];
+        }
+
+        $this->assertSame(['Already' => true, 'Later' => false], $done);
+        $html = $page->getMountedActionModalHtml();
+        $this->assertStringContainsString('aria-label="Mark complete \\"Already\\""', $html);
+        $this->assertStringNotContainsString('Reopen', $html);
+        $this->assertStringContainsString('aria-label="Mark complete \\"Later\\""', $html);
+        $this->assertSame(1, substr_count($html, 'line-through'));
     }
 
     public function test_due_sits_beside_due_at_a_time_and_a_subtask_title_is_required(): void
@@ -286,7 +298,9 @@ class PortalTasksTest extends TestCase
         $this->assertStringContainsString('rows="1"', $edit);
         $this->assertStringContainsString('height: 2.25rem', $edit);
         $this->assertMatchesRegularExpression('/subtasks\.[^"]+\.title"[^>]*required="required"/', $edit);
-        $this->assertStringNotContainsString('type="checkbox"', $edit);
+        $this->assertStringContainsString('Mark complete', $edit);
+        $this->assertSame(1, substr_count($edit, 'type="checkbox"'));
+        $this->assertStringNotContainsString('line-through', $edit);
     }
 
     public function test_saving_a_subtask_changes_only_that_child(): void
@@ -585,6 +599,7 @@ class PortalTasksTest extends TestCase
         // title editable and keeps the due date off.
         $page->fillForm(['scope' => 'all']);
         $page->assertFormFieldDisabled('subtasks.'.$item.'.due_date');
+        $page->assertFormFieldDisabled('subtasks.'.$item.'.done');
         $page->assertFormFieldEnabled('subtasks.'.$item.'.title');
         $page->fillForm([
             'subtasks' => $this->rows($page, 'Weekly chore', ['title' => 'Renamed chore', 'done' => true]),
@@ -688,7 +703,7 @@ class PortalTasksTest extends TestCase
         $this->assertSame(102, DB::table('calendarobjects')->where('calendarid', $this->calendarId($this->ada, 'todo'))->count());
     }
 
-    public function test_a_notes_subtask_is_listed_as_a_task_and_cannot_move_alone(): void
+    public function test_a_task_under_a_note_is_listed_as_a_task_and_can_move_on_its_own(): void
     {
         app(CollectionService::class)->createCalendar($this->ada, 'both', 'Both', null, '#3366CC', true, true);
         app(CollectionService::class)->createCalendar($this->ada, 'other', 'Other', null, '#F59E0B', true, false);
@@ -701,16 +716,21 @@ class PortalTasksTest extends TestCase
         $this->assertStringContainsString('Buy milk', $html);
         $this->assertStringNotContainsString('↳ ', $html);
 
+        $other = $this->calendarId($this->ada, 'other');
         Livewire::test(Tasks::class)
             ->mountAction(TestAction::make('editTask')->table($this->recordKey('c.ics')))
-            ->assertSchemaStateSet(['subtask' => true])
-            ->assertFormFieldDisabled('list')
-            ->assertMountedActionModalSee('A subtask moves with its parent.');
+            ->assertSchemaStateSet(['subtask' => false])
+            ->assertFormFieldEnabled('list')
+            ->fillForm(['list' => $other])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Task moved');
 
-        Livewire::test(Tasks::class)
-            ->callAction(TestAction::make('editTask')->table($this->recordKey('c.ics')), data: ['title' => 'Buy milk', 'subtask' => false, 'list' => $this->calendarId($this->ada, 'other')])
-            ->assertNotified('This could not be saved.');
-        $this->dav('GET', $list.'c.ics', 'ada', $this->token)->assertOk();
+        $this->dav('GET', $list.'n.ics', 'ada', $this->token)->assertOk();
+        $this->dav('GET', $list.'c.ics', 'ada', $this->token)->assertNotFound();
+        $moved = $this->body($this->dav('GET', '/dav/calendars/ada/other/c.ics', 'ada', $this->token)->assertOk());
+        $this->assertStringContainsString('SUMMARY:Buy milk', $moved);
+        $this->assertStringContainsString('RELATED-TO;RELTYPE=PARENT:note', $moved);
     }
 
     public function test_a_new_subtask_dragged_above_unsorted_siblings_keeps_its_place(): void

@@ -10,6 +10,7 @@ use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
@@ -28,7 +29,7 @@ use Sabre\VObject\Component\VCalendar;
 use Throwable;
 
 /**
- * The Subtasks block of a task or a note (PR 150, PR 151): one level of
+ * The Subtasks block of a task (PR 150): one level of
  * direct children, and the difference between the form and what was loaded.
  * Saving the difference is CalendarItemStore::saveTree.
  */
@@ -64,20 +65,17 @@ final class SubtaskList
     }
 
     /**
-     * The repeater and the hidden values Save checks. $editable is false
-     * for a read-only note. A calendar that does not take tasks sets
-     * subtasks_writable false: the rows stay, and nothing about them is saved.
+     * The repeater and the hidden values Save checks.
      *
      * @return list<Component>
      */
-    public static function fields(bool $editable = true): array
+    public static function fields(): array
     {
-        $open = fn (Get $get): bool => $editable && (bool) ($get('subtasks_writable') ?? true) && ! self::seriesLocked($get);
+        $open = fn (Get $get): bool => ! self::seriesLocked($get);
 
         return [
             Hidden::make('subtask_snapshot')->default([]),
             Hidden::make('subtasks_capped')->default(false)->dehydrated(false),
-            Hidden::make('subtasks_writable')->default(true)->dehydrated(false),
             // The repeater draws itself, so a helper on it never reaches the dialog.
             Placeholder::make('subtasks_series')
                 ->hiddenLabel()
@@ -94,24 +92,29 @@ final class SubtaskList
                 ->disabled(fn (Get $get): bool => ! $open($get))
                 ->dehydrated($open)
                 ->schema([
+                    // Checked means completed. A recurring subtask leaves it as stored.
+                    Checkbox::make('done')
+                        ->label(__('Mark complete'))
+                        ->live()
+                        ->default(false)
+                        ->disabled(fn (Get $get): bool => (bool) $get('recurring'))
+                        ->dehydrated(fn (Get $get): bool => ! (bool) $get('recurring'))
+                        // The name keeps the visible label (WCAG 2.5.3); the checkbox itself says checked.
+                        ->extraInputAttributes(fn (Get $get): array => [
+                            'aria-label' => __('Mark complete ":title"', ['title' => self::rowTitle($get)]),
+                        ]),
                     TextInput::make('title')
                         ->label(__('Title'))
                         ->required()
                         ->maxLength(255)
                         ->live(onBlur: true)
-                        ->disabled(fn (Get $get): bool => self::rowClosed($get, $editable))
                         ->extraInputAttributes(fn (Get $get): array => self::flag($get('done')) ? ['class' => 'line-through'] : []),
-                    // The value stays, without a checkbox, so Save does not reopen a completed subtask.
-                    Hidden::make('done')
-                        ->default(false)
-                        ->dehydrated(fn (Get $get): bool => ! (bool) $get('recurring')),
-                    self::dueLine(function (Field $field) use ($editable): void {
+                    self::dueLine(function (Field $field): void {
                         $field
-                            ->disabled(fn (Get $get): bool => self::rowClosed($get, $editable) || (bool) $get('recurring'))
+                            ->disabled(fn (Get $get): bool => (bool) $get('recurring'))
                             ->dehydrated(fn (Get $get): bool => ! (bool) $get('recurring'));
                     }),
-                    Textarea::make('description')->label(__('Description'))->rows(1)->maxLength(10000)
-                        ->disabled(fn (Get $get): bool => self::rowClosed($get, $editable)),
+                    Textarea::make('description')->label(__('Description'))->rows(1)->maxLength(10000),
                     Hidden::make('uid')->default(''),
                     Hidden::make('uri')->default(''),
                     Hidden::make('etag')->default(''),
@@ -139,12 +142,6 @@ final class SubtaskList
                                 : trans_choice('The task and its :count subtask are deleted on every device.|The task and its :count subtasks are deleted on every device.', $count, ['count' => $count]);
                         });
                 }),
-            // A new note can be switched to a calendar that does not take tasks
-            // after rows were typed. Say so; those rows are not saved.
-            Placeholder::make('subtasks_calendar')
-                ->hiddenLabel()
-                ->content(__('This calendar does not take tasks.'))
-                ->visible(fn (Get $get): bool => ! (bool) ($get('subtasks_writable') ?? true) && self::unsavedRows($get('subtasks'))),
             Placeholder::make('subtasks_cap')
                 ->hiddenLabel()
                 ->content(fn (): string => __('Only the first :count subtasks are shown.', ['count' => Number::format(self::MAX_ROWS)]))
@@ -156,11 +153,11 @@ final class SubtaskList
      * The dialog's subtask rows for this parent, at most MAX_ROWS, in the
      * order children() gives. The snapshot is what Save may delete from.
      *
-     * @return array{subtasks: list<array<string, mixed>>, subtask_snapshot: list<array{uri: string, etag: string}>, subtasks_capped: bool, subtasks_writable: bool}
+     * @return array{subtasks: list<array<string, mixed>>, subtask_snapshot: list<array{uri: string, etag: string}>, subtasks_capped: bool}
      */
     public static function fill(User $user, int $calendarId, string $parentUid, string $timezone): array
     {
-        $empty = ['subtasks' => [], 'subtask_snapshot' => [], 'subtasks_capped' => false, 'subtasks_writable' => true];
+        $empty = ['subtasks' => [], 'subtask_snapshot' => [], 'subtasks_capped' => false];
 
         if ($parentUid === '') {
             return $empty;
@@ -201,26 +198,16 @@ final class SubtaskList
             'subtasks' => $rows,
             'subtask_snapshot' => $snapshot,
             'subtasks_capped' => count($children) > self::MAX_ROWS,
-            'subtasks_writable' => true,
         ];
     }
 
     /**
      * What saveTree should write. A URI that was not loaded is ignored.
-     * $writable false (tasks switched off, or the calendar does not take
-     * them) changes nothing, and does not carry the loaded ETags, so a
-     * child changed elsewhere does not refuse the parent's save.
      *
      * @return array{updates: list<array{uri: string, etag: string, data: string}>, creates: list<VCalendar>, deletes: list<array{uri: string, etag: string}>, loaded: list<array{uri: string, etag: string}>}
      */
-    public static function diff(User $user, int $calendarId, ?string $parentUid, mixed $rows, mixed $snapshot, string $timezone, bool $writable = true): array
+    public static function diff(User $user, int $calendarId, ?string $parentUid, mixed $rows, mixed $snapshot, string $timezone): array
     {
-        $none = ['updates' => [], 'creates' => [], 'deletes' => [], 'loaded' => []];
-
-        if (! $writable) {
-            return $none;
-        }
-
         $loaded = self::snapshot($snapshot);
         $byUri = [];
 
@@ -390,25 +377,6 @@ final class SubtaskList
     }
 
     /**
-     * A new row the user has started. Switching to a calendar that does not
-     * take tasks leaves it on screen and does not save it.
-     */
-    private static function unsavedRows(mixed $rows): bool
-    {
-        foreach (self::rows($rows) as $row) {
-            if (trim((string) ($row['uri'] ?? '')) !== '') {
-                continue;
-            }
-
-            if (trim((string) ($row['title'] ?? '')) !== '' || self::otherFilled($row)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Whether a new row sits ahead of an existing one. Left at the end, a
      * new row has no position of its own.
      *
@@ -432,17 +400,6 @@ final class SubtaskList
     private static function seriesLocked(Get $get): bool
     {
         return (bool) $get('recurring') && (string) $get('scope') !== RecurringSeries::ALL;
-    }
-
-    /**
-     * A row cannot be edited in a read-only dialog, or while the calendar
-     * does not take tasks. The repeater itself is also closed then.
-     */
-    private static function rowClosed(Get $get, bool $editable): bool
-    {
-        // The field sits in the row, under the repeater. One "../" is the
-        // repeater; the writable flag is on the form above it.
-        return ! $editable || ! (bool) ($get('../../subtasks_writable') ?? true);
     }
 
     /**
@@ -691,6 +648,13 @@ final class SubtaskList
         }
 
         return substr(trim($value), 0, 10);
+    }
+
+    private static function rowTitle(Get $get): string
+    {
+        $title = trim((string) $get('title'));
+
+        return $title !== '' ? $title : __('(No title)');
     }
 
     private static function flag(mixed $value): bool

@@ -347,6 +347,7 @@
     "Lucerne": "Люцерн",
     "Manitoba": "Манитоба",
     "Mark complete": "Отметить выполненной",
+    "Mark complete \":title\"": "Отметить выполненной «:title»",
     "Mecklenburg-Western Pomerania": "Мекленбург — Передняя Померания",
     "Melilla": "Мелилья",
     "Minutes without activity in the user portal before the user is signed out. One sign-in covers both the portal and the admin panel; each counts its own time, and running out of either signs out of both.": "Количество минут бездействия в портале до выхода пользователя. Один вход действует и в портале, и в панели администратора; у каждого свой отсчёт времени, и истечение любого из них завершает сеанс в обоих.",
@@ -1498,8 +1499,6 @@
     "Subtasks belong to the whole series.": "Подзадачи относятся ко всей серии.",
     ":count subtask|:count subtasks": ":count подзадача|:count подзадачи|:count подзадач",
     "A subtask needs a title.": "Подзадаче нужно название.",
-    "A subtask moves with its parent.": "Подзадача переносится вместе с родителем.",
-    "The note and its :count subtask are deleted on every device.|The note and its :count subtasks are deleted on every device.": "Заметка и её :count подзадача будут удалены на всех устройствах.|Заметка и её :count подзадачи будут удалены на всех устройствах.|Заметка и её :count подзадач будут удалены на всех устройствах.",
     "Subtasks are deleted only with all occurrences.": "Подзадачи удаляются только вместе со всеми повторениями.",
     "These tasks are still being indexed. Try again once that has finished.": "Эти задачи ещё индексируются. Повторите, когда индексация закончится."
 }

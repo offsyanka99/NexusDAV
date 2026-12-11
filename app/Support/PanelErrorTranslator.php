@@ -64,7 +64,6 @@ final class PanelErrorTranslator
             'This series has no main item. Change it in another app.' => __('This series has no main item. Change it in another app.'),
             'Give the item a date to repeat it.' => __('Give the item a date to repeat it.'),
             'A subtask moves with its parent task.' => __('A subtask moves with its parent task.'),
-            'A subtask moves with its parent.' => __('A subtask moves with its parent.'),
             'A subtask needs a title.' => __('A subtask needs a title.'),
             'These tasks are still being indexed. Try again once that has finished.' => __('These tasks are still being indexed. Try again once that has finished.'),
             'Give the contact a name, an organisation or an email.' => __('Give the contact a name, an organisation or an email.'),

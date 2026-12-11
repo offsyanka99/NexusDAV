@@ -5,7 +5,7 @@ namespace App\Services\Portal;
 use Carbon\CarbonImmutable;
 
 /**
- * One direct subtask of a task or a note, as the editor lists it: the
+ * One direct subtask of a task, as the editor lists it: the
  * stored object, its sort, and how many subtasks of its own it has. The
  * ETag is quoted, as a form keeps it.
  */

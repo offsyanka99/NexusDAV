@@ -16,7 +16,7 @@
 
 ## Status
 
-The current release is **2.4.5**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
+The current release is **2.4.6**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
@@ -43,7 +43,7 @@ Each person signs in at the server's address, in English or Russian, and works w
 
 - **Calendar** with Day, Week, Workweek and Month views, repeating events (this occurrence, the following ones, or all), drag and drop, a color per event, holiday calendars, birthday calendars built from contacts, and `.ics` import and export.
 - **Contacts** with photos, groups and categories, search, duplicate detection and merge, and `.vcf` import and export.
-- **Tasks** with subtasks edited in the same dialog, filters and overdue marks, and **Notes** with those subtasks and a markdown toolbar.
+- **Tasks** with subtasks edited in the same dialog, filters and overdue marks, and **Notes** with a markdown toolbar.
 - **Files** with resumable upload, folders, move, copy, zip download, a quota, and a read-only view of images, PDFs, video and text files.
 - **Trash** for files, events, tasks, notes and contacts, with restore.
 - Sharing, app passwords, two-factor sign-in with an authenticator app, and search across events and contacts.
@@ -70,7 +70,7 @@ Setup, configuration, backup and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.4.5`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.4.6`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git

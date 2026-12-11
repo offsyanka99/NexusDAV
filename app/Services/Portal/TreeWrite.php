@@ -6,7 +6,7 @@ use InvalidArgumentException;
 use Sabre\VObject\Component\VCalendar;
 
 /**
- * One save of a task or a note and the subtasks edited with it.
+ * One save of a task and the subtasks edited with it.
  * CalendarItemStore::saveTree writes the whole tree or nothing.
  *
  * The parent is an update or a create, not both. A create has no UID yet:

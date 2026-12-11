@@ -112,8 +112,6 @@ Hand checks for the user portal, one section per app, added by each PR from PR 5
 | N7 | Search a word from a note's text; **Calendar** filter on bob's calendar | The note is found; only bob's notes are listed |
 | N8 | **Delete** "Ideas" | "Note deleted"; gone from the phone after a sync |
 | N9 | Settings → Notes off | Notes is gone from the navigation and `/notes` answers 404 |
-| N10 | In jtx Board, add two subtasks to a note. Sync. **Edit note** in the portal shows both. Add a third, **Save**, sync | jtx Board shows them under the note |
-| N11 | Delete the note in the portal | After a sync, the note and its subtasks are gone from the phone, and they are in the portal Trash |
 
 ## Notes: markdown toolbar (PR 106)
 

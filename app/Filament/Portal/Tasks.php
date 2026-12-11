@@ -2,7 +2,6 @@
 
 namespace App\Filament\Portal;
 
-use App\Models\ItemIndex;
 use App\Portal\Calendar\EditsSeries;
 use App\Portal\Calendar\ListsItems;
 use App\Portal\Calendar\RepeatForm;
@@ -171,7 +170,6 @@ class Tasks extends PortalPage implements HasTable
                 'subtasks' => [],
                 'subtask_snapshot' => [],
                 'subtasks_capped' => false,
-                'subtasks_writable' => true,
             ])
             ->schema(fn (): array => [...$this->taskSchema(true, withSubtasks: true), ...RepeatForm::fields()])
             ->action(function (array $data): void {
@@ -243,11 +241,8 @@ class Tasks extends PortalPage implements HasTable
                 $task = TaskFields::task($item->calendar());
                 $uid = $task !== null && isset($task->UID) ? (string) $task->UID : '';
 
-                $kind = app(PortalTasks::class)->parentKind($item->collection->id, $item->uri);
-
                 return [
-                    'subtask' => $kind !== null,
-                    'parent_kind' => $kind ?? '',
+                    'subtask' => app(PortalTasks::class)->hasParent($item->collection->id, $item->uri),
                     ...SubtaskList::fill($this->user(), $item->collection->id, $uid, PortalTime::timezone($this->user())),
                 ];
             }))
@@ -257,7 +252,6 @@ class Tasks extends PortalPage implements HasTable
                 RepeatForm::scope(),
                 ...RepeatForm::fields(),
                 Hidden::make('subtask'),
-                Hidden::make('parent_kind')->dehydrated(false),
                 Hidden::make('etag'),
             ])
             ->action(function (array $data, array $record): void {
@@ -435,16 +429,7 @@ class Tasks extends PortalPage implements HasTable
             Select::make('list')->label(__('List'))->options(fn (): array => $this->listOptions($this->writableLists()))
                 ->required(fn (Get $get): bool => ! $subtask($get))->selectablePlaceholder(false)->visible($withList)
                 ->disabled($subtask)
-                ->helperText(function (Get $get) use ($subtask): ?string {
-                    if (! $subtask($get)) {
-                        return null;
-                    }
-
-                    return match ((string) $get('parent_kind')) {
-                        ItemIndex::NOTE => __('A subtask moves with its parent.'),
-                        default => __('A subtask moves with its parent task.'),
-                    };
-                }),
+                ->helperText(fn (Get $get): ?string => $subtask($get) ? __('A subtask moves with its parent task.') : null),
         ];
     }
 
