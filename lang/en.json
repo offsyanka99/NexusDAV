@@ -487,6 +487,7 @@
     "Rename \":name\"": "Rename \":name\"",
     "Renamed": "Renamed",
     "Reopen": "Reopen",
+    "Reopen \":title\"": "Reopen \":title\"",
     "Repeat": "Repeat",
     "Repeats": "Repeats",
     "Replace": "Replace",

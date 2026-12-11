@@ -270,10 +270,12 @@ class PortalTasksTest extends TestCase
 
         $this->assertSame(['Already' => true, 'Later' => false], $done);
         $html = $page->getMountedActionModalHtml();
-        $this->assertStringContainsString('aria-label="Mark complete \\"Already\\""', $html);
-        $this->assertStringNotContainsString('Reopen', $html);
-        $this->assertStringContainsString('aria-label="Mark complete \\"Later\\""', $html);
+        $this->assertStringContainsString('aria-label="Reopen &quot;Already&quot;"', $html);
+        $this->assertStringContainsString('aria-label="Mark complete &quot;Later&quot;"', $html);
+        $this->assertStringNotContainsString('type="checkbox"', $html);
+        $this->assertSame(1, substr_count($html, 'fi-color-success'));
         $this->assertSame(1, substr_count($html, 'line-through'));
+        $this->assertHeaderIconBeforeDelete($html);
     }
 
     public function test_due_sits_beside_due_at_a_time_and_a_subtask_title_is_required(): void
@@ -298,9 +300,49 @@ class PortalTasksTest extends TestCase
         $this->assertStringContainsString('rows="1"', $edit);
         $this->assertStringContainsString('height: 2.25rem', $edit);
         $this->assertMatchesRegularExpression('/subtasks\.[^"]+\.title"[^>]*required="required"/', $edit);
-        $this->assertStringContainsString('Mark complete', $edit);
-        $this->assertSame(1, substr_count($edit, 'type="checkbox"'));
+        $this->assertStringContainsString('aria-label="Mark complete &quot;Child&quot;"', $edit);
+        $this->assertStringContainsString('fi-color-success', $edit);
+        $this->assertStringNotContainsString('type="checkbox"', $edit);
         $this->assertStringNotContainsString('line-through', $edit);
+        $this->assertHeaderIconBeforeDelete($edit);
+    }
+
+    public function test_the_subtask_header_marks_complete_and_save_writes_it(): void
+    {
+        $this->putDav(self::LIST.'p.ics', $this->ada, $this->token, $this->todo('p', 'Shop'))->assertCreated();
+        $this->putChild('c', 'Child');
+        $parent = $this->body($this->dav('GET', self::LIST.'p.ics', 'ada', $this->token));
+
+        $page = Livewire::test(Tasks::class)->mountAction(TestAction::make('editTask')->table($this->recordKey('p.ics')));
+        $item = $this->subtaskKey($page, 'Child');
+        $before = $this->body($this->dav('GET', self::LIST.'c.ics', 'ada', $this->token));
+        $page->callAction(
+            TestAction::make('toggleComplete')->schemaComponent('subtasks', 'mountedActionSchema0'),
+            arguments: ['item' => $item],
+        );
+
+        $this->assertTrue((bool) $page->instance()->mountedActions[0]['data']['subtasks'][$item]['done']);
+        $this->assertSame($before, $this->body($this->dav('GET', self::LIST.'c.ics', 'ada', $this->token)));
+
+        $page->callMountedAction()->assertHasNoActionErrors()->assertNotified('Task saved');
+        $child = $this->body($this->dav('GET', self::LIST.'c.ics', 'ada', $this->token));
+        $this->assertStringContainsString('STATUS:COMPLETED', $child);
+        $this->assertStringContainsString('PERCENT-COMPLETE:100', $child);
+        $this->assertStringContainsString('COMPLETED:20261104T090000Z', $child);
+        $this->assertSame($parent, $this->body($this->dav('GET', self::LIST.'p.ics', 'ada', $this->token)));
+
+        $page = Livewire::test(Tasks::class)->mountAction(TestAction::make('editTask')->table($this->recordKey('p.ics')));
+        $item = $this->subtaskKey($page, 'Child');
+        $page->callAction(
+            TestAction::make('toggleComplete')->schemaComponent('subtasks', 'mountedActionSchema0'),
+            arguments: ['item' => $item],
+        )->callMountedAction()->assertHasNoActionErrors()->assertNotified('Task saved');
+
+        $reopened = $this->body($this->dav('GET', self::LIST.'c.ics', 'ada', $this->token));
+        $this->assertStringContainsString('STATUS:NEEDS-ACTION', $reopened);
+        $this->assertStringNotContainsString('PERCENT-COMPLETE', $reopened);
+        $this->assertStringNotContainsString('COMPLETED:', $reopened);
+        $this->assertSame($parent, $this->body($this->dav('GET', self::LIST.'p.ics', 'ada', $this->token)));
     }
 
     public function test_saving_a_subtask_changes_only_that_child(): void
@@ -601,6 +643,13 @@ class PortalTasksTest extends TestCase
         $page->assertFormFieldDisabled('subtasks.'.$item.'.due_date');
         $page->assertFormFieldDisabled('subtasks.'.$item.'.done');
         $page->assertFormFieldEnabled('subtasks.'.$item.'.title');
+        $locked = $page->getMountedActionModalHtml();
+        $this->assertMatchesRegularExpression('/aria-label="Mark complete &quot;Weekly chore&quot;"[^>]*disabled="disabled"/s', $locked);
+        $page->callAction(
+            TestAction::make('toggleComplete')->schemaComponent('subtasks', 'mountedActionSchema0'),
+            arguments: ['item' => $item],
+        );
+        $this->assertFalse((bool) $page->instance()->mountedActions[0]['data']['subtasks'][$item]['done']);
         $page->fillForm([
             'subtasks' => $this->rows($page, 'Weekly chore', ['title' => 'Renamed chore', 'done' => true]),
         ])->callMountedAction()->assertHasNoActionErrors();
@@ -840,6 +889,21 @@ class PortalTasksTest extends TestCase
         }
 
         $this->fail('No subtask named '.$title);
+    }
+
+    private function assertHeaderIconBeforeDelete(string $html): void
+    {
+        preg_match_all('/<ul class="fi-fo-repeater-item-header-end-actions">.*?<\/ul>/s', $html, $headers);
+        $this->assertNotEmpty($headers[0]);
+
+        foreach ($headers[0] as $header) {
+            $icon = strpos($header, 'Mark complete');
+            $icon = $icon === false ? strpos($header, 'Reopen') : $icon;
+            $delete = strpos($header, 'aria-label="Delete"');
+            $this->assertNotFalse($icon);
+            $this->assertNotFalse($delete);
+            $this->assertLessThan($delete, $icon);
+        }
     }
 
     private function subtaskKey(mixed $page, string $title): string

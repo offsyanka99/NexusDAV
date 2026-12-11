@@ -10,7 +10,6 @@ use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
@@ -92,17 +91,6 @@ final class SubtaskList
                 ->disabled(fn (Get $get): bool => ! $open($get))
                 ->dehydrated($open)
                 ->schema([
-                    // Checked means completed. A recurring subtask leaves it as stored.
-                    Checkbox::make('done')
-                        ->label(__('Mark complete'))
-                        ->live()
-                        ->default(false)
-                        ->disabled(fn (Get $get): bool => (bool) $get('recurring'))
-                        ->dehydrated(fn (Get $get): bool => ! (bool) $get('recurring'))
-                        // The name keeps the visible label (WCAG 2.5.3); the checkbox itself says checked.
-                        ->extraInputAttributes(fn (Get $get): array => [
-                            'aria-label' => __('Mark complete ":title"', ['title' => self::rowTitle($get)]),
-                        ]),
                     TextInput::make('title')
                         ->label(__('Title'))
                         ->required()
@@ -115,6 +103,11 @@ final class SubtaskList
                             ->dehydrated(fn (Get $get): bool => ! (bool) $get('recurring'));
                     }),
                     Textarea::make('description')->label(__('Description'))->rows(1)->maxLength(10000),
+                    // The header icon toggles this. Save writes it. A recurring subtask leaves it as stored.
+                    Hidden::make('done')
+                        ->default(false)
+                        ->disabled(fn (Get $get): bool => (bool) $get('recurring'))
+                        ->dehydrated(fn (Get $get): bool => ! (bool) $get('recurring')),
                     Hidden::make('uid')->default(''),
                     Hidden::make('uri')->default(''),
                     Hidden::make('etag')->default(''),
@@ -124,6 +117,9 @@ final class SubtaskList
                         ->hiddenLabel()
                         ->visible(fn (Get $get): bool => (int) $get('descendants') > 0)
                         ->content(fn (Get $get): string => trans_choice(':count subtask|:count subtasks', (int) $get('descendants'), ['count' => (int) $get('descendants')])),
+                ])
+                ->extraItemActions([
+                    self::markCompleteAction(),
                 ])
                 ->deleteAction(function (Action $action): Action {
                     return $action
@@ -403,6 +399,53 @@ final class SubtaskList
     }
 
     /**
+     * The same green check as the tasks table, in the item header before Delete.
+     * Clicking it only changes this row. Save writes the task.
+     */
+    private static function markCompleteAction(): Action
+    {
+        return Action::make('toggleComplete')
+            ->label(function (array $arguments, Repeater $component): string {
+                $state = self::itemState($component, $arguments['item'] ?? null);
+                $title = trim((string) ($state['title'] ?? ''));
+                $name = $title !== '' ? $title : __('(No title)');
+
+                return self::flag($state['done'] ?? false)
+                    ? __('Reopen ":title"', ['title' => $name])
+                    : __('Mark complete ":title"', ['title' => $name]);
+            })
+            ->icon(function (array $arguments, Repeater $component): string {
+                return self::itemDone($component, $arguments['item'] ?? null)
+                    ? 'heroicon-o-arrow-uturn-left'
+                    : 'heroicon-o-check-circle';
+            })
+            ->color(function (array $arguments, Repeater $component): string {
+                return self::itemDone($component, $arguments['item'] ?? null) ? 'gray' : 'success';
+            })
+            ->visible(fn (Repeater $component): bool => ! $component->isDisabled())
+            ->disabled(function (array $arguments, Repeater $component): bool {
+                return self::flag(self::itemState($component, $arguments['item'] ?? null)['recurring'] ?? false);
+            })
+            ->action(function (array $arguments, Repeater $component): void {
+                $key = $arguments['item'] ?? null;
+                $items = $component->getRawState();
+
+                if (! is_string($key) || ! is_array($items) || ! isset($items[$key]) || ! is_array($items[$key])) {
+                    return;
+                }
+
+                if (self::flag($items[$key]['recurring'] ?? false)) {
+                    return;
+                }
+
+                $items[$key]['done'] = ! self::flag($items[$key]['done'] ?? false);
+                $component->rawState($items);
+                $component->callAfterStateUpdated();
+                $component->shouldPartiallyRenderAfterActionsCalled() ? $component->partiallyRender() : null;
+            });
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private static function itemState(Repeater $component, mixed $key): array
@@ -650,11 +693,9 @@ final class SubtaskList
         return substr(trim($value), 0, 10);
     }
 
-    private static function rowTitle(Get $get): string
+    private static function itemDone(Repeater $component, mixed $key): bool
     {
-        $title = trim((string) $get('title'));
-
-        return $title !== '' ? $title : __('(No title)');
+        return self::flag(self::itemState($component, $key)['done'] ?? false);
     }
 
     private static function flag(mixed $value): bool
