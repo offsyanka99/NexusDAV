@@ -83,6 +83,10 @@ class BruteForceProtectionTest extends TestCase
 
     public function test_admin_failures_are_logged_and_collapsed_without_the_password(): void
     {
+        // Collapse uses epoch buckets. Two attempts that cross a boundary are
+        // two rows, so the clock stays inside one bucket.
+        $this->travelTo(Carbon::parse('2026-06-15 12:00:30', 'UTC'));
+
         $admin = User::factory()->create([
             'username' => 'ada',
             'email' => 'ada@example.com',
@@ -199,6 +203,9 @@ class BruteForceProtectionTest extends TestCase
 
     public function test_dav_bad_password_is_recorded_once_and_repeats_collapse(): void
     {
+        // Same epoch-bucket rule as the admin failure collapse.
+        $this->travelTo(Carbon::parse('2026-06-15 12:00:30', 'UTC'));
+
         $user = $this->makeUser('ada', 'ada@example.com');
         $issued = app(AppPasswordService::class)->issue($user, 'phone');
         [$publicId, $secret] = explode('.', $issued['token'], 2);
@@ -269,6 +276,9 @@ class BruteForceProtectionTest extends TestCase
 
         $ada = $this->makeUser('ada', 'ada@example.com');
         $bob = $this->makeUser('bob', 'bob@example.com');
+        // The three failures must share one collapse bucket.
+        $this->travelTo(Carbon::parse('2026-06-15 12:00:30', 'UTC'));
+
         $adaToken = app(AppPasswordService::class)->issue($ada, 'phone')['token'];
         $bobToken = app(AppPasswordService::class)->issue($bob, 'phone')['token'];
         [$publicId, $secret] = explode('.', $adaToken, 2);
