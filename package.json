@@ -15,7 +15,7 @@
         "vite": "^8.4.6"
     },
     "optionalDependencies": {
-        "@laravel/multiplex": "^0.4.1"
+        "@laravel/multiplex": "^0.4.6"
     },
     "dependencies": {
         "docx-preview": "^0.4.1",
