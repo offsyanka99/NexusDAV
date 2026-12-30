@@ -7,6 +7,7 @@
 ![PHP 8.4](https://img.shields.io/badge/PHP-8.4-777BB4?logo=php&logoColor=white)
 ![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
 [![License: MIT](https://img.shields.io/github/license/offsyanka99/NexusDAV)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-offsyanka99-FFDD00?logo=buymeacoffee&logoColor=black)](buymeacoffee.com/hummersoft)
 
 ![NexusDAV logo](docs/images/NexusDAV_new_logo.jpg)
 
