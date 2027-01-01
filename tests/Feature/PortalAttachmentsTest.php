@@ -8,6 +8,7 @@ use App\Filament\Portal\Notes;
 use App\Filament\Portal\Tasks;
 use App\Models\User;
 use App\Portal\AttachmentForm;
+use App\Services\Dav\BinaryValue;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\FileStorage;
 use App\Services\Dav\SharingService;
@@ -192,7 +193,7 @@ class PortalAttachmentsTest extends TestCase
             ->callMountedAction()
             ->assertHasNoActionErrors()
             ->assertNotified('Contact saved');
-        $stored = str_replace("\r\n ", '', (string) DB::table('cards')->where('uri', 'four.vcf')->value('carddata'));
+        $stored = str_replace("\r\n ", '', BinaryValue::toString(DB::table('cards')->where('uri', 'four.vcf')->value('carddata')));
         $this->assertStringContainsString('X-NEXUSDAV-ATTACHMENT;VALUE=URI;FILENAME=note.txt:data:text/plain;base64,'.base64_encode('Four'), $stored);
         $card = Reader::read($stored);
         $this->assertInstanceOf(VCard::class, $card);

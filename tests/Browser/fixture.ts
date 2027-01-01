@@ -16,5 +16,5 @@ export const signIn = async (page: import('@playwright/test').Page, email: strin
     await page.waitForFunction(() => ((window as any).Livewire?.all?.() ?? []).length > 0);
     await page.getByLabel('Email or username').fill(email);
     await page.getByRole('textbox', {name: 'Password'}).fill(password);
-    await page.getByRole('button', {name: 'Sign in'}).click();
+    await page.getByRole('button', {name: 'Sign in', exact: true}).click();
 };

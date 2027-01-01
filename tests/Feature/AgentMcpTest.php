@@ -6,6 +6,7 @@ use App\Models\AppPassword;
 use App\Models\DiagnosticEvent;
 use App\Models\User;
 use App\Services\AppPasswordService;
+use App\Services\Dav\BinaryValue;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\DavAuthBackend;
 use App\Services\Dav\FileStorage;
@@ -214,7 +215,7 @@ class AgentMcpTest extends TestCase
         $this->assertSame('Main St', $created['location']);
         $this->assertIndexed(true, $calendarId, $created['uri'], ['title' => 'Dentist']);
 
-        $stored = (string) DB::table('calendarobjects')->where('calendarid', $calendarId)->where('uri', $created['uri'])->value('calendardata');
+        $stored = BinaryValue::toString(DB::table('calendarobjects')->where('calendarid', $calendarId)->where('uri', $created['uri'])->value('calendardata'));
         $this->assertStringContainsString('DTSTART;TZID=Europe/Berlin:20270115T093000', $stored);
 
         $listed = $this->ok('list_events', $token, ['start' => '2027-01-15', 'end' => '2027-01-16']);

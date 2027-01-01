@@ -6,6 +6,7 @@ use App\Models\ItemIndex;
 use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\DB;
+use PDO;
 use Sabre\DAV\Auth\Plugin as AuthPlugin;
 use Sabre\DAV\Server;
 use Throwable;
@@ -144,7 +145,7 @@ final class ItemTrash
             return;
         }
 
-        DB::table(self::TABLE)->insert([
+        $row = [
             'user_id' => (int) $ownerId,
             'actor_id' => $this->actorId,
             'kind' => $kind,
@@ -155,6 +156,34 @@ final class ItemTrash
             'body' => BinaryValue::toString($body),
             'etag' => is_string($etag) ? $etag : null,
             'deleted_at' => now(),
-        ]);
+        ];
+
+        // PostgreSQL rejects a text binding for bytea when the body has an
+        // iCalendar escape such as \n. A large-object binding sends the bytes.
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            DB::table(self::TABLE)->insert($row);
+
+            return;
+        }
+
+        $columns = array_keys($row);
+        $statement = DB::connection()->getPdo()->prepare(
+            'insert into '.self::TABLE.' ('.implode(', ', $columns).') values ('.implode(', ', array_fill(0, count($columns), '?')).')',
+        );
+        $index = 1;
+
+        foreach ($row as $column => $value) {
+            if ($column === 'body') {
+                $statement->bindValue($index, $value, PDO::PARAM_LOB);
+            } elseif ($value === null) {
+                $statement->bindValue($index, null, PDO::PARAM_NULL);
+            } else {
+                $statement->bindValue($index, $value);
+            }
+
+            $index++;
+        }
+
+        $statement->execute();
     }
 }

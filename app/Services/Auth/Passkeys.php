@@ -6,6 +6,7 @@ use App\Models\Passkey;
 use App\Models\User;
 use Cose\Algorithms;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Symfony\Component\Serializer\Encoder\JsonEncode;
@@ -135,12 +136,14 @@ final class Passkeys
         $name = trim($name);
 
         try {
-            return $user->passkeys()->create([
+            // A savepoint, so a duplicate on PostgreSQL does not abort the
+            // caller's transaction.
+            return DB::transaction(fn () => $user->passkeys()->create([
                 'name' => mb_substr($name === '' ? __('Passkey') : $name, 0, self::NAME_MAX_LENGTH),
                 'credential_hash' => self::hash($record->publicKeyCredentialId),
                 'user_handle' => self::encode($record->userHandle),
                 'credential' => $this->json($record),
-            ]);
+            ]));
         } catch (UniqueConstraintViolationException) {
             throw new PasskeyRejected(__('This passkey is already added.'));
         }

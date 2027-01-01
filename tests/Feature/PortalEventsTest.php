@@ -6,6 +6,7 @@ use App\Filament\Portal\Calendar;
 use App\Models\User;
 use App\Portal\Cards\UpcomingEventsCard;
 use App\Portal\PortalState;
+use App\Services\Dav\BinaryValue;
 use App\Services\Dav\SharingService;
 use App\Services\Holidays\HolidayCalendarService;
 use App\Services\Holidays\HolidayEvents;
@@ -212,7 +213,7 @@ class PortalEventsTest extends TestCase
             ->setActionData(['timezone' => 'America/New_York'])
             ->callMountedAction()
             ->assertHasNoActionErrors();
-        $moved = (string) DB::table('calendarobjects')->where('uri', $call)->value('calendardata');
+        $moved = BinaryValue::toString(DB::table('calendarobjects')->where('uri', $call)->value('calendardata'));
         $this->assertStringContainsString('DTSTART;TZID=America/New_York:20261104T200000', $moved);
         $this->assertStringContainsString('TZID:America/New_York', $moved);
         $this->assertStringNotContainsString('Asia/Tokyo', $moved, 'The zone the event left is dropped.');

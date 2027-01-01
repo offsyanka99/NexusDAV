@@ -7,6 +7,7 @@ use App\Filament\Portal\Notes;
 use App\Filament\Portal\Tasks;
 use App\Jobs\SendMail;
 use App\Models\User;
+use App\Services\Dav\BinaryValue;
 use App\Services\Dav\SharingService;
 use App\Services\Mail\ItemMail;
 use App\Services\Portal\ContactReader;
@@ -83,7 +84,7 @@ class PortalItemMailTest extends TestCase
         $this->assertSame('ada@example.com', $message->replyTo);
         $this->assertSame('Ada Lovelace sent you the contact "Grace Hopper"', $message->subject);
         $this->assertSame("Ada Lovelace sent you the contact \"Grace Hopper\".\n\nHer card.\nCall her.\n\nThe contact is attached as a vCard file (.vcf). Open it to add it to your contacts.", $message->text);
-        $this->assertSame((string) DB::table('cards')->where('uri', 'grace.vcf')->value('carddata'), $message->attachment);
+        $this->assertSame(BinaryValue::toString(DB::table('cards')->where('uri', 'grace.vcf')->value('carddata')), $message->attachment);
         $this->assertSame('Grace Hopper.vcf', $message->attachmentName);
 
         $email = $message->toEmail(new Address('dav@example.com'));
