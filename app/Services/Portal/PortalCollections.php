@@ -29,7 +29,11 @@ final class PortalCollections
 
     public const BIRTHDAY = CalendarBackend::BIRTHDAY;
 
+    public const EXTERNAL = CalendarBackend::EXTERNAL;
+
     private const COMPONENTS = '{urn:ietf:params:xml:ns:caldav}supported-calendar-component-set';
+
+    private const TIMEZONE = '{urn:ietf:params:xml:ns:caldav}calendar-timezone';
 
     /**
      * @return list<CollectionRef>
@@ -53,6 +57,7 @@ final class PortalCollections
             $access = (int) ($info['share-access'] ?? CollectionRef::OWNER);
             $holiday = ($info[self::HOLIDAY] ?? false) === true;
             $birthday = ($info[self::BIRTHDAY] ?? false) === true;
+            $external = ($info[self::EXTERNAL] ?? false) === true;
 
             $refs[] = new CollectionRef(
                 type: CollectionRef::CALENDAR,
@@ -68,13 +73,29 @@ final class PortalCollections
                     : ['VEVENT'],
                 access: $access,
                 holiday: $holiday,
-                readOnlyReasons: self::reasons($access, $holiday, $birthday),
+                readOnlyReasons: self::reasons($access, $holiday, $birthday, $external),
                 ownerName: $access === CollectionRef::OWNER ? null : ($owners[(int) $info['id'][0]] ?? null),
                 birthday: $birthday,
+                timezone: self::timezone($info[self::TIMEZONE] ?? null),
+                external: $external,
             );
         }
 
         return $refs;
+    }
+
+    /**
+     * The TZID of a calendar-timezone VCALENDAR, when PHP knows the zone.
+     */
+    public static function timezone(mixed $value): ?string
+    {
+        if (! is_string($value) || preg_match('/^TZID:([^\r\n]+)/m', $value, $match) !== 1) {
+            return null;
+        }
+
+        $tzid = trim($match[1]);
+
+        return in_array($tzid, timezone_identifiers_list(), true) ? $tzid : null;
     }
 
     /**
@@ -155,13 +176,13 @@ final class PortalCollections
      */
     public function readOnlyReasons(CollectionRef $ref): array
     {
-        return self::reasons($ref->access, $ref->holiday, $ref->birthday);
+        return self::reasons($ref->access, $ref->holiday, $ref->birthday, $ref->external);
     }
 
     /**
      * @return list<string>
      */
-    private static function reasons(int $access, bool $holiday, bool $birthday = false): array
+    private static function reasons(int $access, bool $holiday, bool $birthday = false, bool $external = false): array
     {
         $reasons = [];
 
@@ -177,6 +198,10 @@ final class PortalCollections
 
         if ($birthday) {
             $reasons[] = CollectionRef::REASON_BIRTHDAY;
+        }
+
+        if ($external) {
+            $reasons[] = CollectionRef::REASON_EXTERNAL;
         }
 
         return $reasons;

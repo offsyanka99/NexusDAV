@@ -51,6 +51,11 @@ class CalendarBackend extends SabreCalendarBackend
     public const BIRTHDAY = 'nexusdav-birthday';
 
     /**
+     * The same for an external calendar, a read-only copy of a feed.
+     */
+    public const EXTERNAL = 'nexusdav-external';
+
+    /**
      * The most objects one calendar-query may load and check (PR 124). sabre
      * reads every candidate and walks its recurrences in PHP, so a wide
      * query over a large calendar would hold a worker for a long time.
@@ -141,6 +146,7 @@ class CalendarBackend extends SabreCalendarBackend
             $calendar[self::CTAG] = SyncPlugin::SYNCTOKEN_PREFIX.$token;
             $calendar[self::HOLIDAY] = false;
             $calendar[self::BIRTHDAY] = false;
+            $calendar[self::EXTERNAL] = false;
 
             $calendars[] = $calendar;
         }
@@ -154,10 +160,12 @@ class CalendarBackend extends SabreCalendarBackend
                 ->all();
             $holidays = $flagged('holiday_calendars');
             $birthdays = $flagged('birthday_calendars');
+            $externals = $flagged('external_calendars');
 
             foreach ($calendars as $index => $calendar) {
                 $calendars[$index][self::HOLIDAY] = in_array((int) $calendar['id'][0], $holidays, true);
                 $calendars[$index][self::BIRTHDAY] = in_array((int) $calendar['id'][0], $birthdays, true);
+                $calendars[$index][self::EXTERNAL] = in_array((int) $calendar['id'][0], $externals, true);
             }
         }
 
@@ -511,6 +519,20 @@ class CalendarBackend extends SabreCalendarBackend
             'description' => $description,
             'calendarcolor' => $color,
         ], true));
+        $this->updateCalendar([$calendarId, $instanceId], $patch);
+
+        if ($patch->commit() !== true) {
+            throw new RuntimeException('The calendar could not be saved.');
+        }
+    }
+
+    /**
+     * The instance's calendar-timezone: a VCALENDAR with the zone's
+     * VTIMEZONE, as a client's PROPPATCH would set it.
+     */
+    public function setTimezone(int $calendarId, int $instanceId, string $tzid): void
+    {
+        $patch = new PropPatch(['{urn:ietf:params:xml:ns:caldav}calendar-timezone' => CalendarTimezone::vcalendar($tzid)]);
         $this->updateCalendar([$calendarId, $instanceId], $patch);
 
         if ($patch->commit() !== true) {

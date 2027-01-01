@@ -73,6 +73,32 @@ final class PushEndpointGuard
     }
 
     /**
+     * The feed of an external calendar, or one of its redirects: https only,
+     * and every address of the host public. "Allow private networks" of
+     * push does not apply.
+     */
+    public function checkFeed(string $url): PushEndpoint
+    {
+        $parts = parse_url($url);
+        $scheme = strtolower((string) (is_array($parts) ? ($parts['scheme'] ?? '') : ''));
+        $host = strtolower(trim((string) (is_array($parts) ? ($parts['host'] ?? '') : ''), '[]'));
+
+        if (! is_array($parts) || $host === '' || isset($parts['user']) || isset($parts['pass']) || $scheme !== 'https') {
+            throw new PushEndpointRefused('The address is not an https URL.');
+        }
+
+        $addresses = $this->addresses($host);
+
+        foreach ($addresses as $address) {
+            if (! self::isPublic($address)) {
+                throw new PushEndpointRefused('The address is on a private or reserved network.');
+            }
+        }
+
+        return new PushEndpoint('https', $host, (int) ($parts['port'] ?? 443), $addresses[0]);
+    }
+
+    /**
      * Loopback, link-local, multicast, unspecified or reserved for the future.
      */
     public static function isLocal(string $address): bool

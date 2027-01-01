@@ -6,7 +6,7 @@ Rules for AI coding agents working on NexusDAV. Procedures (setup, PostgreSQL te
 
 Self-hosted CalDAV / CardDAV / WebDAV server with a Filament admin panel, MIT licensed. PHP 8.4, Laravel 13, Filament 5, sabre/dav 4.7, minishlink/web-push. PostgreSQL and SQLite are both fully supported. Target clients: DAVx5 + jtx Board, Thunderbird, Apple Calendar / Contacts / Reminders.
 
-Laravel 13 and Filament 5 are newer than most training data: when unsure about an API, read the installed source in `vendor/` instead of guessing.
+When unsure about an API, read the installed source in `vendor/` instead of guessing.
 
 ## Commands
 
@@ -16,6 +16,8 @@ Laravel 13 and Filament 5 are newer than most training data: when unsure about a
 
 - DAV: `app/Http/Controllers/DavController.php` (entry), `app/Services/Dav/` (`DavServerFactory`, backends, nodes, `SharingService`, `CollectionService`, `FileStorage`, `DavWriteLock`, `DavDataCleaner`)
 - WebDAV-Push: `app/Services/Push/`, `app/Services/Dav/Push/`
+- AI agents (MCP at `/mcp`): `app/Http/Controllers/McpController.php`, `app/Services/Agents/`
+- External calendars: `app/Services/External/`
 - Admin panel: `app/Filament/`; app logic: `app/Services/`
 - User portal (Version 2, on by default since 2.0.0): a second Filament panel at `/`. See `docs/design/user-portal.md` and `docs/architecture.md`
 
@@ -24,9 +26,9 @@ Laravel 13 and Filament 5 are newer than most training data: when unsure about a
 1. **Data isolation.** Every query on calendars, address books, files or app passwords is scoped to the owner or an explicit share, enforced in backends, services and queries, never by hiding UI.
 2. **Other users' paths answer 404, never 403** (`OwnerOnlyPrincipalBackend`): a 403 would show the user exists.
 3. **One permission layer.** Sharing and ACL go through `SharingService` and the DAV node ACLs (`CalendarNode`, address book nodes); never reimplement them in Filament, Livewire or a controller.
-4. **App passwords only on `/dav`.** The main password is refused there. App passwords are stored hashed. Keep `AuthThrottle` in every auth path.
+4. **App passwords only on `/dav`, agent tokens only on `/mcp`.** The main password is refused on both, and each kind is refused on the other endpoint. App passwords and agent tokens are stored hashed. Keep `AuthThrottle` in every auth path.
 5. **Never log or store** passwords, app password secrets, push keys or push service addresses, request headers (`Authorization` included), query strings or request bodies. What a log line may carry about a request: method, path without the query string (`RequestLog::safePath()`: the part after the collection is `(…)` under `/dav/files` and for calendar and address book objects), status, username, client address, duration, request ID, and for a refused DAV request a `reason` — the error message only, with every value from the request replaced by `(…)` or `"…"` (`DavController::reason()`). Example: `"reason":"Validation error in vCard: The supplied value (…) is not a correct DATE-AND-OR-TIME property"`. Never put a field value, a file name or item content in a log line or a Diagnostics row.
-6. **Outbound calls** to user-supplied URLs go through `PushEndpointGuard` / `PushHttpClient` (SSRF).
+6. **Outbound calls** to user-supplied URLs go through `PushEndpointGuard` / `PushHttpClient` (SSRF); external calendar feeds through `PushEndpointGuard::checkFeed()` and `FeedFetcher`.
 7. **Every DAV write reports WebDAV-Push** through `PushChanges` (the backends do; server-side writes must go through them). Deleting a collection clears its push subscriptions (`DavDataCleaner::deletePath()`).
 8. **Server-side writes** to a calendar or address book run in a transaction with the DAV write lock (`DavWriteLock`).
 9. **Both databases.** No database-specific SQL without both branches tested. New migrations, never edits to released ones.

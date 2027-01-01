@@ -26,6 +26,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
@@ -199,6 +200,14 @@ class UserResource extends Resource
                                     $fail(PanelErrorTranslator::translate(UserService::EMAIL_TAKEN));
                                 }
                             }),
+                        Select::make('timezone')
+                            ->label(__('Time zone'))
+                            ->options(fn (): array => array_combine(timezone_identifiers_list(), timezone_identifiers_list()))
+                            ->searchable()
+                            ->nullable()
+                            ->in(timezone_identifiers_list())
+                            ->placeholder(fn (): string => __('Server default (:zone)', ['zone' => (string) config('nexusdav.default_timezone', 'UTC')]))
+                            ->helperText(__('The zone the portal, email reminders and new calendars use for this user. The user can change it on their Account page.')),
                         Grid::make()
                             ->columns(self::fieldColumns(...))
                             ->columnSpanFull()

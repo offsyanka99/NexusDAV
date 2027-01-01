@@ -23,6 +23,8 @@ Few clients do. Apple Notes and Thunderbird do not use `VJOURNAL`, so notes stor
 | Move a note to another calendar | Depends on the client | No | Version 2.x (built: PR 77), from the edit |
 | Show the note | The client, when it supports `VJOURNAL` | No | Version 2 (built: PR 57) |
 | Format the note text with markdown | The client shows the stored description, marks included | No | Version 2.x (built: PR 106, released in 2.1.2), a toolbar at the top of the Text field. The description stores the source |
+| Attach files to a note | Depends on the client; jtx Board shows them | No | Version 2.x (released in 2.5.0): from the computer or a copy from Files, kept in the note as `ATTACH` |
+| Send a note by email | Depends on the client | No | Version 2.x (released in 2.5.0): **Send by email**, the note as an `.ics` attachment, while outbound email is on |
 
 The client that is expected to show notes is DAVx⁵ together with jtx Board. Other clients are best effort. Automated tests with vdirsyncer and the python caldav client pass, and DAVx⁵ with jtx Board passed the [client checklist](../testing/client-checklist.md) by hand on 0.1.3 and 0.1.4. See [Client compatibility](../guide.md#client-compatibility).
 

@@ -28,10 +28,13 @@ final class CollectionRef
 
     public const REASON_BIRTHDAY = 'birthday calendar';
 
+    public const REASON_EXTERNAL = 'external calendar';
+
     /**
      * @param  list<string>  $components  VEVENT, VTODO, VJOURNAL the calendar takes now (switches applied); empty for an address book
      * @param  list<string>  $readOnlyReasons  empty when the user may write
      * @param  ?string  $ownerName  the owner's display name (else username) of a collection shared with the user; null for the user's own
+     * @param  ?string  $timezone  a calendar's time zone (CalDAV calendar-timezone), an IANA name, or null
      */
     public function __construct(
         public readonly string $type,
@@ -48,6 +51,8 @@ final class CollectionRef
         public readonly array $readOnlyReasons,
         public readonly ?string $ownerName = null,
         public readonly bool $birthday = false,
+        public readonly ?string $timezone = null,
+        public readonly bool $external = false,
     ) {}
 
     public function isCalendar(): bool

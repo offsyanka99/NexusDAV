@@ -6,6 +6,7 @@ use App\Exceptions\LastActiveAdminException;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\DiagnosticEvent;
 use App\Models\User;
+use App\Services\Auth\Passkeys;
 use App\Services\DiagnosticEventWriter;
 use App\Services\Portal\CurrentPassword;
 use App\Services\UserService;
@@ -85,6 +86,7 @@ class EditUser extends EditRecord
     {
         return [
             $this->clearTwoFactorAction(),
+            $this->removePasskeysAction(),
             UserResource::deleteAction(),
         ];
     }
@@ -136,6 +138,57 @@ class EditUser extends EditRecord
                 Notification::make()
                     ->success()
                     ->title(__('Two-factor sign-in turned off'))
+                    ->send();
+            });
+    }
+
+    /**
+     * For a user who lost a device or whose passkey may be in other hands.
+     * The admin's own passkeys are on the Sign-in security page.
+     */
+    private function removePasskeysAction(): Action
+    {
+        return Action::make('removePasskeys')
+            ->label(__('Remove passkeys'))
+            ->icon(Heroicon::OutlinedFingerPrint)
+            ->color('danger')
+            ->visible(fn (): bool => $this->record instanceof User
+                && $this->record->getKey() !== Filament::auth()->id()
+                && $this->record->passkeys()->exists())
+            ->requiresConfirmation()
+            ->modalHeading(fn (): string => __('Remove the passkeys of :user?', ['user' => $this->userRecord()->username]))
+            ->modalDescription(__('None of their passkeys signs in any more. They sign in with the password and can add passkeys again.'))
+            ->schema([
+                TextInput::make('admin_password')
+                    ->label(__('Your password'))
+                    ->password()
+                    ->revealable()
+                    ->required()
+                    ->autocomplete('current-password')
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        $admin = Filament::auth()->user();
+
+                        if (! $admin instanceof User || ! app(CurrentPassword::class)->matches($admin, is_string($value) ? $value : '', DiagnosticEvent::SOURCE_ADMIN)) {
+                            $fail(__('The current password is not correct.'));
+                        }
+                    }),
+            ])
+            ->modalSubmitActionLabel(__('Remove'))
+            ->action(function (): void {
+                $user = $this->userRecord();
+                $admin = Filament::auth()->user();
+
+                app(Passkeys::class)->deleteAll($user);
+
+                app(DiagnosticEventWriter::class)->recordAccountChange(
+                    $admin instanceof User ? $admin->username : '',
+                    $user->username,
+                    DiagnosticEvent::REASON_PASSKEYS_REMOVED,
+                );
+
+                Notification::make()
+                    ->success()
+                    ->title(__('Passkeys removed'))
                     ->send();
             });
     }

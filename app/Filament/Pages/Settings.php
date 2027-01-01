@@ -57,7 +57,7 @@ class Settings extends SettingsPage
      */
     protected function settingKeys(): array
     {
-        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'calendar_links', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days', 'backup', 'backup_keep', 'backup_files', 'backup_target', 'backup_target_path', 'backup_target_url', 'backup_target_username', 'backup_target_password', 'backup_target_host_key', 'backup_target_keep'];
+        return ['caldav', 'carddav', 'tasks', 'notes', 'sharing', 'calendar_links', 'external_calendars', 'ai_agents', 'files', 'files_max_upload_mb', 'files_min_free_mb', 'trash_days', 'push', 'push_files', 'push_max_subscriptions', 'push_allow_private', 'push_log_level', 'portal', 'portal_log_level', 'log_level', 'sync_history_days', 'backup', 'backup_keep', 'backup_files', 'backup_target', 'backup_target_path', 'backup_target_url', 'backup_target_username', 'backup_target_password', 'backup_target_host_key', 'backup_target_keep'];
     }
 
     public function form(Schema $schema): Schema
@@ -102,6 +102,18 @@ class Settings extends SettingsPage
                                 ->label(__('Calendar links'))
                                 ->helperText(__('Lets an owner publish a calendar at a secret address that any calendar app can subscribe to without a password. The link shows the events of the calendar, read-only. When off, every link answers 404; the links are kept and work again when this is turned on.')),
                             'calendar_links',
+                        ),
+                        $this->lockable(
+                            Toggle::make('external_calendars')
+                                ->label(__('External calendars'))
+                                ->helperText(__('Lets a user add a calendar published elsewhere by its https or webcal address. The server fetches the feed, only from public addresses, and keeps a read-only copy of its events. When off, no calendar can be added or refreshed; the copies stay.')),
+                            'external_calendars',
+                        ),
+                        $this->lockable(
+                            Toggle::make('ai_agents')
+                                ->label(__('AI agents'))
+                                ->helperText(__('Lets a user give an AI assistant (an MCP client) access to their calendars, tasks, notes, contacts and files at /mcp, with an agent token from the portal. A token can be read-only and limited to some of them. When off, /mcp answers 404; the tokens are kept.')),
+                            'ai_agents',
                         ),
                     ]),
                 Section::make(__('Files'))

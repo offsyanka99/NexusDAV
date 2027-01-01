@@ -13,7 +13,7 @@ use Sabre\DAV\Sharing\Plugin as SharingPlugin;
  * the instance access, never from that owner property: a read-only sharee
  * must not receive write. No share privilege and no calendar-proxy principal.
  *
- * A holiday or birthday calendar's events are written by the server only: its owner may
+ * A holiday, birthday or external calendar's events are written by the server only: its owner may
  * rename it, recolour it and delete it, but gets read on its events, like a
  * read-only sharee. sabre then refuses PUT, DELETE, COPY and MOVE into or out
  * of it (bind, unbind, write-content) and PROPPATCH of an event.
@@ -64,7 +64,8 @@ final class CalendarNode extends SharedCalendar
     private function serverFilled(): bool
     {
         return ($this->calendarInfo[CalendarBackend::HOLIDAY] ?? false) === true
-            || ($this->calendarInfo[CalendarBackend::BIRTHDAY] ?? false) === true;
+            || ($this->calendarInfo[CalendarBackend::BIRTHDAY] ?? false) === true
+            || ($this->calendarInfo[CalendarBackend::EXTERNAL] ?? false) === true;
     }
 
     /**

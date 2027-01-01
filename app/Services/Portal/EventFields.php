@@ -68,9 +68,11 @@ final class EventFields
 
     /**
      * The form's values for an event. The zone is the user's: it places
-     * floating times and all-day dates.
+     * floating times and all-day dates. `timezone` is the zone the event's
+     * times are kept in: an IANA name, "UTC", or null for floating times and
+     * all-day events.
      *
-     * @return array{title: string, all_day: bool, start: ?string, end: ?string, start_date: ?string, end_date: ?string, location: string, description: string, color: string, color_initial: string, use_calendar_color: bool, use_calendar_color_initial: bool, color_custom: bool}
+     * @return array{title: string, all_day: bool, start: ?string, end: ?string, start_date: ?string, end_date: ?string, location: string, description: string, color: string, color_initial: string, use_calendar_color: bool, use_calendar_color_initial: bool, color_custom: bool, timezone: ?string}
      */
     public static function read(Component $event, string $timezone): array
     {
@@ -97,7 +99,36 @@ final class EventFields
             // calendar color in the picker; saving that same choice leaves
             // the stored value.
             'color_custom' => $raw !== null && $shown === null,
+            'timezone' => self::zoneName($event->DTSTART ?? null),
         ];
+    }
+
+    /**
+     * The zone a stored time is kept in: its TZID when that is an IANA zone
+     * PHP knows, "UTC" for a UTC time, null for a floating time, a date or
+     * no time at all.
+     */
+    public static function zoneName(mixed $property): ?string
+    {
+        $style = self::timeStyle($property);
+
+        if ($style['floating'] || ! $property instanceof DateTimeProperty || ! $property->hasTime()) {
+            return null;
+        }
+
+        if ($style['tzid'] === null) {
+            return 'UTC';
+        }
+
+        $name = $style['zone']?->getName();
+
+        foreach ([$style['tzid'], $name] as $candidate) {
+            if (is_string($candidate) && in_array($candidate, timezone_identifiers_list(), true)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -190,7 +221,9 @@ final class EventFields
     /**
      * Writes the form's fields on the event. A time zone the event already
      * uses (TZID) is kept, so its VTIMEZONE still applies; a floating time
-     * stays floating; anything else is written in UTC.
+     * stays floating; anything else is written in UTC. A `timezone` in the
+     * form (an IANA name) that differs from the stored one writes the times
+     * in that zone, with its VTIMEZONE; "UTC" writes them in UTC.
      *
      * @param  array<string, mixed>  $data
      */
@@ -205,21 +238,71 @@ final class EventFields
         $editor->set('DESCRIPTION', trim((string) ($data['description'] ?? '')));
 
         if ((bool) ($data['all_day'] ?? false)) {
+            $old = self::timeStyle($event->DTSTART ?? null)['tzid'];
             $start = CarbonImmutable::parse((string) $data['start_date'], $zone)->startOfDay();
             $last = CarbonImmutable::parse((string) ($data['end_date'] ?? $data['start_date']), $zone)->startOfDay()->max($start);
             $editor->remove('DURATION');
             $editor->set('DTSTART', $start->format('Ymd'), ['VALUE' => 'DATE']);
             $editor->set('DTEND', $last->addDay()->format('Ymd'), ['VALUE' => 'DATE']);
+            self::dropZone($editor, $old);
 
             return;
         }
 
-        $style = self::timeStyle($event->DTSTART ?? null);
+        $stored = self::timeStyle($event->DTSTART ?? null);
+        $style = self::chosenStyle($editor, $stored, $data['timezone'] ?? null);
         $start = CarbonImmutable::parse((string) $data['start'], 'UTC')->setTimezone($zone);
         $end = CarbonImmutable::parse((string) ($data['end'] ?? $data['start']), 'UTC')->setTimezone($zone)->max($start);
         $editor->remove('DURATION');
         $editor->set('DTSTART', ...self::timeValue($start, $style));
         $editor->set('DTEND', ...self::timeValue($end, $style));
+
+        if ($stored['tzid'] !== $style['tzid']) {
+            self::dropZone($editor, $stored['tzid']);
+        }
+    }
+
+    /**
+     * Removes the VTIMEZONE of a zone the object no longer uses after an edit
+     * moved its times to another zone.
+     */
+    public static function dropZone(ItemEditor $editor, ?string $tzid): void
+    {
+        $document = $editor->document();
+
+        if ($tzid !== null && $document instanceof VCalendar) {
+            TimezoneDefinition::dropUnused($document, $tzid);
+        }
+    }
+
+    /**
+     * The stored style, or the zone the form chose when it is another one.
+     * A chosen zone gets its VTIMEZONE in the object.
+     *
+     * @param  array{tzid: ?string, zone: ?DateTimeZone, floating: bool}  $style
+     * @return array{tzid: ?string, zone: ?DateTimeZone, floating: bool}
+     */
+    public static function chosenStyle(ItemEditor $editor, array $style, mixed $chosen): array
+    {
+        if (! is_string($chosen) || ! in_array($chosen, timezone_identifiers_list(), true)) {
+            return $style;
+        }
+
+        if (in_array($chosen, ['UTC', 'Etc/UTC', 'Universal', 'Etc/Universal', 'Zulu', 'Etc/Zulu'], true)) {
+            return ['tzid' => null, 'zone' => null, 'floating' => false];
+        }
+
+        if ($style['tzid'] === $chosen) {
+            return $style;
+        }
+
+        $document = $editor->document();
+
+        if ($document instanceof VCalendar) {
+            TimezoneDefinition::ensure($document, $chosen);
+        }
+
+        return ['tzid' => $chosen, 'zone' => new DateTimeZone($chosen), 'floating' => false];
     }
 
     /**

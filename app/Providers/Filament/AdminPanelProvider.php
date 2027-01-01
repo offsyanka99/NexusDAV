@@ -40,7 +40,7 @@ class AdminPanelProvider extends PanelProvider
             })
             ->userMenuItems([
                 Action::make('twoFactor')
-                    ->label(fn (): string => __('Two-factor sign-in'))
+                    ->label(fn (): string => __('Sign-in security'))
                     ->icon(Heroicon::OutlinedShieldCheck)
                     ->url(fn (): string => TwoFactor::getUrl()),
                 PanelSetup::languageAction(),

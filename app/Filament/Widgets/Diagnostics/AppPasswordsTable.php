@@ -32,6 +32,8 @@ class AppPasswordsTable extends TableWidget
                 TextColumn::make('user.username')->label(__('User'))->searchable(),
                 TextColumn::make('name')->label(__('Device'))->searchable(),
                 TextColumn::make('public_id')->label(__('Public id'))->toggleable(isToggledHiddenByDefault: true),
+                AppPasswordParts::accessColumn(),
+                AppPasswordParts::kindColumn(),
                 TextColumn::make('created_at')->label(__('Created'))->dateTime()->sortable(),
                 TextColumn::make('last_used_at')->label(__('Last used'))->dateTime()->sortable()->placeholder(__('Never')),
                 TextColumn::make('status')

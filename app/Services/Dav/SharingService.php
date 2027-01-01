@@ -6,6 +6,7 @@ use App\Models\AddressBook;
 use App\Models\AddressBookInstance;
 use App\Models\BirthdayCalendar;
 use App\Models\CalendarInstance;
+use App\Models\ExternalCalendar;
 use App\Models\HolidayCalendar;
 use App\Models\User;
 use App\Services\Push\PushChanges;
@@ -392,7 +393,7 @@ final class SharingService
     }
 
     /**
-     * A holiday or birthday calendar's events are written by the server only, so its
+     * A holiday, birthday or external calendar's events are written by the server only, so its
      * sharees read them like its owner does.
      */
     private function assertAccess(int $access, CalendarInstance|AddressBook $collection): void
@@ -409,6 +410,11 @@ final class SharingService
         if ($access === self::READ_WRITE && $collection instanceof CalendarInstance
             && BirthdayCalendar::query()->where('calendar_id', $collection->calendarid)->exists()) {
             throw new InvalidArgumentException('A birthday calendar can only be shared read only.');
+        }
+
+        if ($access === self::READ_WRITE && $collection instanceof CalendarInstance
+            && ExternalCalendar::query()->where('calendar_id', $collection->calendarid)->exists()) {
+            throw new InvalidArgumentException('An external calendar can only be shared read only.');
         }
     }
 }

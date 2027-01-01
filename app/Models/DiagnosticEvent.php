@@ -48,6 +48,11 @@ class DiagnosticEvent extends Model
 
     public const SOURCE_MAIL = 'mail';
 
+    /**
+     * The AI agent endpoint, /mcp.
+     */
+    public const SOURCE_AGENT = 'agent';
+
     public const KIND_AUTH_FAILED = 'auth_failed';
 
     public const KIND_HTTP_ERROR = 'http_error';
@@ -65,6 +70,8 @@ class DiagnosticEvent extends Model
     public const KIND_ACCOUNT_CHANGE = 'account_change';
 
     public const REASON_TWO_FACTOR_CLEARED = 'two-factor cleared';
+
+    public const REASON_PASSKEYS_REMOVED = 'passkeys removed';
 
     public const REASON_INVITATIONS_MAIL_OFF = 'invitations: email off';
 

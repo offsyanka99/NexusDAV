@@ -105,6 +105,7 @@ class FactoryResetTest extends TestCase
         }
 
         $this->assertSame(['keep-me'], DB::table('sessions')->pluck('id')->all());
+        $this->assertSame(['root key'], DB::table('passkeys')->pluck('name')->all());
         $this->assertSame(1, DB::table('worker_heartbeats')->count());
         $this->assertFalse(app(ResetFlag::class)->active());
 
@@ -397,6 +398,11 @@ class FactoryResetTest extends TestCase
         DB::table('push_outbox')->insert(['topic' => 't', 'created_at' => $now, 'updated_at' => $now]);
         DB::table('worker_heartbeats')->insert(['worker' => 'w', 'started_at' => $now, 'beat_at' => $now]);
         DB::table('password_reset_tokens')->insert(['email' => 'ada@example.com', 'token' => 'hashed', 'created_at' => $now]);
+
+        foreach (['root', 'ada'] as $username) {
+            DB::table('passkeys')->insert(['user_id' => User::query()->where('username', $username)->value('id'), 'name' => $username.' key', 'credential_hash' => hash('sha256', $username),
+                'user_handle' => $username, 'credential' => '{}', 'created_at' => $now, 'updated_at' => $now]);
+        }
 
         foreach (['keep-me' => $this->root_admin, 'admin-phone' => $this->root_admin, 'ada-1' => $this->ada] as $id => $user) {
             DB::table('sessions')->insert(['id' => $id, 'user_id' => $user->getKey(), 'payload' => '', 'last_activity' => time()]);

@@ -45,9 +45,27 @@ Decisions:
 | public_id | string | unique, short, used for lookup |
 | token_hash | string | SHA-256 hex of the secret only. The plaintext token is not stored |
 | scopes | string(64) | nullable. A sorted comma list of `calendars`, `contacts` and `files`, set when the password is created and never changed. Null (every row from before the column was added) means all three |
+| read_only | boolean | default false. Set when the password is created and never changed: a read-only password reads, syncs and registers for push; every other write is refused |
+| kind | string(16) | default `dav`. `dav` works only on `/dav/`, `agent` (an agent token) only on `/mcp`. Both count toward the 100 in use per user |
 | revoked_at | timestamp | nullable. Set on revoke; the row is kept |
 | expires_at | timestamp | nullable |
 | last_used_at | timestamp | nullable. Updated at most once per 60 seconds |
+| created_at | timestamp | |
+| updated_at | timestamp | |
+
+### passkeys
+
+Passkeys (WebAuthn credentials) for the panel and portal sign-in (released in 2.5.0). Reset by a factory reset except the admin's rows; in backups.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| user_id | bigint | FK → users, cascade delete, indexed |
+| name | string(100) | the user's label, "Passkey" when none is given |
+| credential_hash | string(64) | unique. SHA-256 hex of the credential ID, for the lookup at sign-in |
+| user_handle | string(100) | base64url of the random 32-byte user handle the passkey carries; one per user, shared by the user's passkeys |
+| credential | text | the credential record as JSON (web-auth/webauthn-lib `CredentialRecord`): the public key, the signature counter, transports. No secret |
+| last_used_at | timestamp | nullable. Set at each sign-in |
 | created_at | timestamp | |
 | updated_at | timestamp | |
 
@@ -139,7 +157,7 @@ One queued import of a calendar or an address book (PR 83). A file larger than 2
 
 ### diagnostic_events
 
-Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher other than 401 (`kind` `http_error`, source `dav`, reason the HTTP status text). A DAV request with no `Authorization` header is not stored. Mail that was not sent because email is off (`kind` `mail_not_sent`, source `mail`, one row per user, reason and hour, `repeat_count` the number of messages; `ip`, `path` and `method` empty, status 0). A change an admin made to another user's account (`kind` `account_change`, source `admin`, PR 107): one row per change, `username` the user, `actor` the admin, reason `two-factor cleared`; `path` and `method` empty, status 0, `bucket` the epoch second. There is no foreign key: the username may not match an account.
+Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher other than 401 (`kind` `http_error`, source `dav`, reason the HTTP status text). A DAV request with no `Authorization` header is not stored. Mail that was not sent because email is off (`kind` `mail_not_sent`, source `mail`, one row per user, reason and hour, `repeat_count` the number of messages; `ip`, `path` and `method` empty, status 0). A change an admin made to another user's account (`kind` `account_change`, source `admin`, PR 107): one row per change, `username` the user, `actor` the admin, reason `two-factor cleared` or `passkeys removed`; `path` and `method` empty, status 0, `bucket` the epoch second. There is no foreign key: the username may not match an account.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -155,7 +173,7 @@ Rejected logins (`kind` `auth_failed`) and DAV answers with status 400 or higher
 | method | string | HTTP method |
 | path | string | Path without the query string |
 | status | smallint | 401 for a rejected DAV login, 422 for a rejected admin login, the answer's status for `http_error` |
-| reason | string | DAV: unknown user, bad secret, revoked, expired, user disabled, or main password used. Admin: unknown user, bad password, bad code (a wrong two-factor or recovery code), or panel refused. Portal: the same, plus user disabled and no password. `many usernames` on the summary row (see below). Not returned to the client |
+| reason | string | DAV: unknown user, bad secret, revoked, expired, user disabled, or main password used. Admin: unknown user, bad password, bad code (a wrong two-factor or recovery code), bad passkey (a refused passkey; the username is empty when the passkey is unknown), or panel refused. Portal: the same, plus user disabled and no password. `many usernames` on the summary row (see below). Not returned to the client |
 | repeat_count | integer | How many matching failures share this row |
 | bucket | integer | Epoch time divided by 60. The same source, kind, IP, username, path, reason, and bucket are one row |
 
@@ -276,6 +294,27 @@ The settings of a calendar whose events the server makes from contacts' birthday
 
 Each contact with a birthday is one all-day yearly event. Its UID is `birthday-<address book id>-<contact UID>@nexusdav`, and its object URI is the SHA-1 of the UID with `.ics`.
 
+### external_calendars
+
+The feed of an external calendar: a calendar whose events the server copies from an iCalendar feed at an `https` address (`ExternalCalendarService`, while **External calendars** is on, `NEXUSDAV_EXTERNAL_CALENDARS`). As for `birthday_calendars`, the calendar is a normal `calendars` row with its owner's instance, offering `VEVENT` only, read only for every client, and its events are `calendarobjects` written through the calendar backend under the DAV write lock. Nothing in this row is logged.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK |
+| calendar_id | bigint | unique, FK to `calendars.id`, deleted with the calendar |
+| url | text | the feed's address (`webcal` stored as `https`), encrypted with the app key; unreadable after a change of key, and then the refresh fails until the owner enters it again |
+| etag | string(255) | nullable, the feed's last `ETag`, sent as `If-None-Match` |
+| last_modified | string(100) | nullable, the feed's last `Last-Modified`, sent as `If-Modified-Since` |
+| refresh_minutes | unsigned int | nullable (then 360): 60, 360, 1440 or 10080 |
+| last_attempt_at | timestamp | nullable, the last fetch |
+| last_success_at | timestamp | nullable, the last fetch that succeeded (a 304 included) |
+| next_refresh_at | timestamp | nullable, indexed; when the scheduled task fetches it next. After a failure, the interval or 60 minutes doubled per failure in a row, whichever is longer, at most a day |
+| last_error | string(100) | nullable, a fixed reason code (`status 404`, `too large`, `not a calendar`, …), never text from the remote server; null after a success |
+| failures | unsigned int | failures in a row, 0 after a success |
+| created_at, updated_at | timestamp | |
+
+Each event of the feed (one UID, with its exceptions) is one object. Its object URI is the SHA-1 of the UID with `.ics`, so a refresh writes only the events that differ.
+
 ### calendar_reminders
 
 The next email reminder of each `ACTION:EMAIL` alarm of an event (PR 99 of the Version 2.x.x plan). The calendar backend replaces an event's rows after each write; each row has a delayed `SendReminder` job in `jobs`. The job deletes its row before it mails the calendar's owner, then adds the row of the alarm's next send in a series. A job whose row is gone or has another `fire_at` does nothing. No title, address or event text is stored here.
@@ -343,6 +382,22 @@ The space each user's files take, for the storage quota (PR 122). `FileUsage` fi
 
 A count that does not finish in its time budget leaves the row as it was.
 
+### file_shares
+
+A file or a folder of one user's file home shared with another user in the portal (`FileShares`, while Files and Sharing are on; released in 2.5.0). The sharee opens it on **Shared with me** only, never through WebDAV or an agent. In a backup; emptied by a factory reset.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | bigint | PK, the share's id in the portal's addresses |
+| owner_id | bigint | FK to `users.id`, deleted with the user |
+| sharee_id | bigint | FK to `users.id`, deleted with the user |
+| path | text | the entry's path in the owner's home, in NFC |
+| path_hash | string(64) | SHA-256 of `path`, for the unique key (`owner_id`, `path_hash`, `sharee_id`), since a path can be longer than an index allows |
+| access | smallint | 2 read only, 3 read and write (a folder only), as `SharingService` |
+| created_at, updated_at | timestamp | |
+
+The path follows a rename or a move of the entry or a folder above it, from the portal, an agent or a WebDAV `MOVE`; deleting the entry deletes its shares and those of everything in it, and a restore from the Trash does not bring them back.
+
 ## sabre/dav storage tables
 
 Laravel migrations create these tables. sabre/dav 4.7.1 only ships SQL examples and creates nothing itself. The standard PDO backends read and write them through Laravel's PDO connection.
@@ -355,7 +410,7 @@ sabre's own `principals`, `groupmembers` and `users` tables are **not** created.
 | `calendarinstances` | A user's view of a calendar. `principaluri` is `principals/{username}`. `access` 1 is the owner; 2 (read) and 3 (read and write) are a calendar shared with that user, with `share_href` the same principal and `share_invitestatus` 2 (accepted) |
 | `calendarobjects` | Events, tasks and notes. `calendardata` is the iCalendar body |
 | `calendarchanges` | Sync-collection change log for a calendar |
-| `calendarsubscriptions` | Subscribed calendar feeds |
+| `calendarsubscriptions` | A URL a CalDAV client stored as a subscription. The server does not fetch it, and it holds no events. [External calendars](apps/calendar.md#external-calendars) are normal calendars with a row in `external_calendars` |
 | `schedulingobjects` | Scheduling inbox objects. Unused in Version 1, present so the PDO backend can load |
 | `addressbooks` | One row per address book. `principaluri` is `principals/{username}`, the owner |
 | `addressbookinstances` | An address book shared with a user, one row per sharee (not a sabre table). `addressbookid` is the owner's book, `principaluri` and `share_href` the sharee, `access` 2 or 3, `uri` and `displayname` the sharee's own. Cards and the change log stay on the book. |
@@ -390,6 +445,7 @@ The calendar home (`calendars/{username}`) and the address book home (`addressbo
 ```
 users 1—— 1 principals
 users 1—— * app_passwords
+users 1—— * passkeys
 principals 1—— * calendarinstances   (principaluri)
 principals 1—— * addressbooks        (principaluri, the owner)
 principals 1—— * addressbookinstances (principaluri, the sharee)
@@ -398,6 +454,7 @@ calendars 1—— * calendarobjects
 calendars 1—— * calendarchanges
 calendars 1—— 0..1 holiday_calendars
 calendars 1—— 0..1 birthday_calendars
+calendars 1—— 0..1 external_calendars
 calendars 1—— * calendar_reminders
 calendars 1—— 0..1 calendar_links
 calendars 1—— * deleted_objects
@@ -407,6 +464,7 @@ addressbooks 1—— * addressbookinstances
 addressbooks 1—— * deleted_objects
 users 1—— * deleted_objects       (user_id, the owner)
 users 1—— 0..1 file_usage
+users 1—— * file_shares           (owner_id, and sharee_id)
 ```
 
 ## Notes
@@ -416,4 +474,5 @@ users 1—— 0..1 file_usage
 - Quota, timezone and locale are present from Version 1 so later features do not require schema changes.
 - The sabre table names and columns match sabre/dav 4.7.1 except for the differences listed above.
 - New calendars include `VTODO` when tasks are on and `VJOURNAL` when notes are on (`config/nexusdav.php`). Both are on by default. `VEVENT` is always included.
+- Attachments added in the portal are stored inside the item, not in a table: an event, task or note gets `ATTACH;VALUE=BINARY;ENCODING=BASE64;FMTTYPE=…;FILENAME=…` (RFC 5545), a contact `X-NEXUSDAV-ATTACHMENT` (vCard has no attachment property): `VALUE=BINARY;ENCODING=b;MEDIATYPE=…` in vCard 3.0, a `data:` URI with `VALUE=URI` in vCard 4.0. An `ATTACH` with a URI is listed as a link and kept. Limits: 5 MB per file, 10 MB and 20 files per item (`ItemAttachments`), so an item stays under the 16 MB import limit.
 - Automatic backups write the tables in `Backups::TABLES` as JSON Lines into an archive under `/data/backups` (see the guide's [Automatic backups](guide.md#automatic-backups)); the tables in `Backups::SKIPPED` (sessions, queues, caches, locks, imports in progress, diagnostics, the task history) are not saved. A guard test fails when a new table is in neither list, and every saved table needs an `id` column.

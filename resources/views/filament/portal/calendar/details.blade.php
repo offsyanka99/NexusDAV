@@ -14,6 +14,9 @@
                     <span class="h-3 w-3 shrink-0 rounded-full" style="background-color: {{ $details['color'] }}" title="{{ __('Color') }}"></span>
                     {{ $details['when'] }}
                 </dd>
+                @if (filled($details['zone'] ?? null))
+                    <dd class="text-gray-500 dark:text-gray-400">{{ $details['zone'] }}</dd>
+                @endif
             </div>
             <div>
                 <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Calendar') }}</dt>
@@ -39,6 +42,14 @@
                 <div>
                     <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Description') }}</dt>
                     <dd class="whitespace-pre-line text-gray-950 dark:text-white">{{ $details['description'] }}</dd>
+                </div>
+            @endif
+            @if ($details['attachments'] !== [])
+                <div>
+                    <dt class="font-medium text-gray-500 dark:text-gray-400">{{ __('Attachments') }}</dt>
+                    <dd class="mt-1">
+                        @include('filament.portal.attachments.list', ['entries' => $details['attachments'], 'download' => $details['download'], 'path' => null])
+                    </dd>
                 </div>
             @endif
         </dl>

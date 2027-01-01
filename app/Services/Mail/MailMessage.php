@@ -11,7 +11,8 @@ use Symfony\Component\Mime\Part\TextPart;
 /**
  * One mail, as the queue keeps it until the worker sends it. Plain text,
  * an HTML part when an email template filled it (PR 114), and for an
- * invitation (PR 98) an iCalendar part with its iTIP method beside it.
+ * invitation (PR 98) an iCalendar part with its iTIP method beside it, or
+ * one attached file (a contact, task or note sent from the portal).
  * `type` names the kind of mail for the log and Diagnostics, which show it
  * with the recipient's domain and never the address or the text.
  */
@@ -19,6 +20,13 @@ final class MailMessage
 {
     // Not promoted, so a job queued before PR 114 still unserializes.
     public ?string $html = null;
+
+    // The same for the attachment. Not sent with an invitation's iCalendar part.
+    public ?string $attachment = null;
+
+    public string $attachmentName = '';
+
+    public string $attachmentType = 'application/octet-stream';
 
     public function __construct(
         public string $type,
@@ -56,6 +64,10 @@ final class MailMessage
 
         if ($this->html !== null && $this->calendar === null) {
             $email->html($this->html);
+        }
+
+        if ($this->attachment !== null && $this->calendar === null) {
+            $email->attach($this->attachment, $this->attachmentName, $this->attachmentType);
         }
 
         if ($this->calendar !== null) {

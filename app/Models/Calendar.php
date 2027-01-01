@@ -31,4 +31,14 @@ class Calendar extends Model
     {
         return $this->hasOne(BirthdayCalendar::class, 'calendar_id');
     }
+
+    /**
+     * The feed, when this calendar is a copy of an external calendar.
+     *
+     * @return HasOne<ExternalCalendar, $this>
+     */
+    public function external(): HasOne
+    {
+        return $this->hasOne(ExternalCalendar::class, 'calendar_id');
+    }
 }

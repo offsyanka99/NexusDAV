@@ -14,6 +14,8 @@ use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\DavAuthBackend;
 use App\Services\Dav\ItemTrash;
 use App\Services\DiagnosticEventWriter;
+use App\Services\External\CurlFeedTransport;
+use App\Services\External\FeedTransport;
 use App\Services\Mail\AccountMail;
 use App\Services\Mail\Invitations;
 use App\Services\Portal\PortalLog;
@@ -63,6 +65,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(ItemTrash::class);
         $this->app->bind(PushSender::class, WebPushSender::class);
         $this->app->bind(PushResolver::class, SystemPushResolver::class);
+        $this->app->bind(FeedTransport::class, CurlFeedTransport::class);
     }
 
     /**

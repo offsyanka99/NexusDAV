@@ -6,6 +6,8 @@ use App\Models\User;
 use App\Services\DavUsage;
 use App\Services\FileQuota;
 use App\Services\FileUsage;
+use App\Services\Portal\ChunkedUploads;
+use App\Services\Portal\FileStore;
 use App\Services\SettingsService;
 use Illuminate\Support\Number;
 use Symfony\Component\Mime\MimeTypes;
@@ -19,6 +21,42 @@ final class FileDisplay
      * The first Storage count on a page load stops after this.
      */
     public const FIRST_COUNT_SECONDS = 2.0;
+
+    /**
+     * The settings of the page's uploader (files/uploader.blade.php). With
+     * $share, uploads go into that folder shared with the user; the
+     * uploads it remembers for a reload are kept apart from the user's own.
+     *
+     * @return array<string, mixed>
+     */
+    public static function uploader(User $user, ?int $share = null): array
+    {
+        return [
+            'start' => route('filament.portal.files.uploads.start', $share === null ? [] : ['share' => $share]),
+            'upload' => route('filament.portal.files.uploads.chunk', ['upload' => '__UPLOAD__']),
+            'token' => csrf_token(),
+            'user' => (int) $user->getKey(),
+            'scope' => $share === null ? '' : 'share:'.$share,
+            'chunk' => ChunkedUploads::chunkSize(),
+            'limit' => FileStore::uploadLimit(),
+            'folderLimit' => FileStore::FOLDER_UPLOAD_LIMIT,
+            'text' => [
+                'tooMany' => __('A folder upload takes at most :count files. Choose a smaller folder.', ['count' => Number::format(FileStore::FOLDER_UPLOAD_LIMIT)]),
+                'queued' => __('Waiting'),
+                'done' => __('Uploaded'),
+                'failedShort' => __('Failed'),
+                'summary' => __(':done of :total files uploaded'),
+                'failedCount' => __(':count failed'),
+                'exists' => __('Already there'),
+                'cancelled' => __('Cancelled'),
+                'skipped' => __('Skipped'),
+                'tooLarge' => __('The file is larger than the maximum upload size of :size MB.', ['size' => intdiv(FileStore::uploadLimit(), 1048576)]),
+                'network' => __('The connection was lost. Retry to go on where it stopped.'),
+                'failed' => __('The upload failed.'),
+                'unreadable' => __('The dropped files could not be read. Open New and choose Upload file or Upload folder.'),
+            ],
+        ];
+    }
 
     /**
      * "2 files, 1 folder", leaving out a kind there is none of.

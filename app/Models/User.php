@@ -169,6 +169,14 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     }
 
     /**
+     * @return HasMany<Passkey, $this>
+     */
+    public function passkeys(): HasMany
+    {
+        return $this->hasMany(Passkey::class);
+    }
+
+    /**
      * calendarinstances and addressbooks store principals/{username}, not users.id.
      */
     protected function principalUri(): Attribute

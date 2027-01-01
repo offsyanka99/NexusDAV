@@ -185,7 +185,7 @@ trait ManagesShares
     {
         $options = [SharingService::READ => __('Read only')];
 
-        if (! $ref->holiday && ! $ref->birthday) {
+        if (! $ref->holiday && ! $ref->birthday && ! $ref->external) {
             $options[SharingService::READ_WRITE] = __('Read and write');
         }
 

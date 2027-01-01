@@ -4,6 +4,8 @@ namespace App\Filament\Auth;
 
 use App\Models\DiagnosticEvent;
 use App\Models\User;
+use App\Services\Auth\PasskeyRejected;
+use App\Services\Auth\Passkeys;
 use App\Services\AuthThrottle;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
@@ -12,7 +14,10 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\RenderHook;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -54,6 +59,118 @@ class Login extends BaseLogin
                 $this->getEmailFormComponent(),
                 $this->getPasswordFormComponent(),
             ]);
+    }
+
+    /**
+     * Filament's sign-in, with "Sign in with a passkey" under the form.
+     */
+    public function content(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                RenderHook::make(PanelsRenderHook::AUTH_LOGIN_FORM_BEFORE),
+                $this->getFormContentComponent(),
+                $this->getMultiFactorChallengeFormContentComponent(),
+                View::make('filament.auth.passkey-sign-in')
+                    ->viewData(fn (): array => ['origin' => app(Passkeys::class)->origin()])
+                    ->visible(fn (): bool => blank($this->userUndertakingMultiFactorAuthentication)),
+                RenderHook::make(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER),
+            ]);
+    }
+
+    /**
+     * The options for navigator.credentials.get(), or null when this
+     * address is over its sign-in limit.
+     */
+    public function passkeyOptions(): ?string
+    {
+        if ($this->passkeyRateLimited()) {
+            return null;
+        }
+
+        return app(Passkeys::class)->requestOptions();
+    }
+
+    /**
+     * What navigator.credentials.get() returned, as JSON. A passkey needs
+     * user verification, so it stands for the password and the code: there
+     * is no authenticator-app step. The account's own sign-in limit (a
+     * password being guessed) does not stop a passkey; the address limit does.
+     */
+    public function passkeySignIn(string $credential): ?LoginResponse
+    {
+        if ($this->passkeyRateLimited()) {
+            return null;
+        }
+
+        $throttle = app(AuthThrottle::class);
+        $throttle->hit($this->passkeySource(), '');
+
+        try {
+            $user = app(Passkeys::class)->verify($credential);
+        } catch (PasskeyRejected $exception) {
+            if ($exception->failure) {
+                request()->attributes->set('nexusdav.panel_auth_failure', 'passkey');
+                parent::fireFailedEvent(Filament::auth(), $exception->userId === null ? null : User::query()->find($exception->userId), []);
+            }
+
+            $this->passkeyRefused($exception->getMessage());
+
+            return null;
+        }
+
+        if (! $this->isUserAllowedToAccessPanel($user)) {
+            request()->attributes->set('nexusdav.panel_auth_failure', 'panel');
+            parent::fireFailedEvent(Filament::auth(), $user, []);
+
+            $this->passkeyRefused(__('This account cannot sign in here.'));
+
+            return null;
+        }
+
+        Filament::auth()->login($user);
+        session()->regenerate();
+
+        return app(LoginResponse::class);
+    }
+
+    /**
+     * The browser could not use a passkey (not cancelled: an error).
+     */
+    public function passkeyNotUsed(): void
+    {
+        $this->passkeyRefused(__('The browser could not use a passkey. Sign in with the password.'));
+    }
+
+    private function passkeyRateLimited(): bool
+    {
+        $throttle = app(AuthThrottle::class);
+
+        if ($throttle->tooManyFromAddress()) {
+            $seconds = $throttle->secondsUntilAddressAvailable();
+        } elseif ($throttle->tooMany($this->passkeySource(), '')) {
+            $seconds = RateLimiter::availableIn($throttle->key($this->passkeySource(), ''));
+        } else {
+            return false;
+        }
+
+        $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'passkeySignIn', request()->ip(), $seconds))?->send();
+
+        return true;
+    }
+
+    private function passkeySource(): string
+    {
+        return 'passkey-'.$this->throttleSource();
+    }
+
+    private function passkeyRefused(string $message): void
+    {
+        Notification::make()
+            ->danger()
+            ->title(__('Not signed in'))
+            ->body($message)
+            ->send();
     }
 
     protected function getEmailFormComponent(): Component

@@ -70,6 +70,14 @@ final class ItemEditor
         return $this->component;
     }
 
+    /**
+     * The whole object: the VCALENDAR (for its VTIMEZONEs) or the vCard.
+     */
+    public function document(): Document
+    {
+        return $this->document;
+    }
+
     public function value(string $name): ?string
     {
         $property = $this->component->select($name);

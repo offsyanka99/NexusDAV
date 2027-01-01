@@ -55,6 +55,7 @@ final class PanelSetup
                 'gray' => Color::Gray,
             ])
             ->renderHook(PanelsRenderHook::BODY_END, fn (): string => self::sessionTimeout())
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): string => view('filament.auth.passkey-script')->render())
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

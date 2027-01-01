@@ -4,9 +4,14 @@ namespace App\Portal\Calendar;
 
 use App\Models\CalendarLink;
 use App\Models\User;
+use App\Portal\PortalTime;
 use App\Services\Birthdays\BirthdayCalendarService;
 use App\Services\Birthdays\BirthdayChanges;
 use App\Services\Dav\CollectionService;
+use App\Services\External\ExternalCalendarService;
+use App\Services\External\ExternalChanges;
+use App\Services\External\FeedFailed;
+use App\Services\External\FeedFetcher;
 use App\Services\Holidays\HolidayCatalog;
 use App\Services\Holidays\HolidayChanges;
 use App\Services\Holidays\HolidayEvents;
@@ -51,13 +56,13 @@ trait ManagesCalendars
             ->link()
             ->modalHeading(__('New calendar'))
             ->modalSubmitActionLabel(__('Create'))
-            ->fillForm(['color' => '#3B82F6', 'tasks' => false, 'notes' => false])
+            ->fillForm(fn (): array => ['color' => '#3B82F6', 'tasks' => false, 'notes' => false, 'timezone' => PortalTime::timezone($this->calendarUser())])
             ->schema(fn (): array => $this->calendarSchema(true))
             ->action(function (array $data): void {
                 $user = $this->calendarUser();
 
                 try {
-                    app(PortalCalendars::class)->create($user, (string) $data['name'], (string) $data['color'], $this->text($data['description'] ?? null), (bool) ($data['tasks'] ?? false), (bool) ($data['notes'] ?? false));
+                    app(PortalCalendars::class)->create($user, (string) $data['name'], (string) $data['color'], $this->text($data['description'] ?? null), (bool) ($data['tasks'] ?? false), (bool) ($data['notes'] ?? false), $this->zone($data));
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
 
@@ -124,6 +129,35 @@ trait ManagesCalendars
             });
     }
 
+    public function addExternalCalendarAction(): Action
+    {
+        return Action::make('addExternalCalendar')
+            ->label(__('Add external calendar'))
+            ->icon('heroicon-o-globe-alt')
+            ->link()
+            ->visible(fn (): bool => ExternalCalendarService::enabled())
+            ->modalHeading(__('Add external calendar'))
+            ->modalDescription(__('A calendar published elsewhere, by its https or webcal address. The server keeps a read-only copy of its events and refreshes it.'))
+            ->modalSubmitActionLabel(__('Add'))
+            ->fillForm(['color' => PortalCalendars::EXTERNAL_COLOR, 'minutes' => ExternalCalendarService::DEFAULT_MINUTES])
+            ->schema(fn (): array => $this->externalSchema())
+            ->action(function (array $data): void {
+                $user = $this->calendarUser();
+
+                try {
+                    $external = app(PortalCalendars::class)->createExternal($user, (string) $data['name'], (string) $data['color'], (string) $data['url'], (int) $data['minutes']);
+                } catch (Throwable $exception) {
+                    $this->notifyFailure($exception);
+
+                    throw new Halt;
+                }
+
+                $count = DB::table('calendarobjects')->where('calendarid', $external->calendar_id)->count();
+                PortalLog::info('Portal external calendar created', ['username' => $user->username]);
+                Notification::make()->success()->title(trans_choice('Created with :count event|Created with :count events', $count, ['count' => $count]))->send();
+            });
+    }
+
     public function editCalendarAction(): Action
     {
         return Action::make('editCalendar')
@@ -139,6 +173,7 @@ trait ManagesCalendars
                     $ref === null => [],
                     $ref->holiday && $ref->isOwner() => $this->holidaySchema(),
                     $ref->birthday && $ref->isOwner() => $this->birthdaySchema(),
+                    $ref->external && $ref->isOwner() => $this->externalSchema($ref),
                     default => $this->calendarSchema($ref->isOwner()),
                 };
             })
@@ -155,8 +190,10 @@ trait ManagesCalendars
                         $changes = app(PortalCalendars::class)->updateHoliday($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->region($data), (string) $data['locale'], array_values((array) ($data['types'] ?? [])));
                     } elseif ($ref->birthday && $ref->isOwner()) {
                         $changes = app(PortalCalendars::class)->updateBirthday($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->bookIds($data));
+                    } elseif ($ref->external && $ref->isOwner()) {
+                        $changes = app(PortalCalendars::class)->updateExternal($user, $ref->id, (string) $data['name'], (string) $data['color'], (string) $data['url'], (int) $data['minutes']);
                     } else {
-                        app(PortalCalendars::class)->update($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->text($data['description'] ?? null), (bool) ($data['tasks'] ?? false), (bool) ($data['notes'] ?? false));
+                        app(PortalCalendars::class)->update($user, $ref->id, (string) $data['name'], (string) $data['color'], $this->text($data['description'] ?? null), (bool) ($data['tasks'] ?? false), (bool) ($data['notes'] ?? false), $this->zone($data));
                     }
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
@@ -212,6 +249,26 @@ trait ManagesCalendars
                 }
 
                 Notification::make()->success()->title(__('Birthdays refreshed'))->body($this->changesText($changes))->send();
+            });
+    }
+
+    public function refreshExternalAction(): Action
+    {
+        return Action::make('refreshExternal')
+            ->label(__('Refresh'))
+            ->icon('heroicon-o-arrow-path')
+            ->action(function (array $arguments): void {
+                $user = $this->calendarUser();
+
+                try {
+                    $changes = app(PortalCalendars::class)->refreshExternal($user, (int) ($arguments['calendar'] ?? 0));
+                } catch (Throwable $exception) {
+                    $this->notifyFailure($exception);
+
+                    return;
+                }
+
+                Notification::make()->success()->title(__('Calendar refreshed'))->body($this->changesText($changes))->send();
             });
     }
 
@@ -354,6 +411,10 @@ trait ManagesCalendars
             $items[] = ['action' => 'refreshBirthdays', 'arguments' => $calendar, 'label' => __('Refresh'), 'icon' => 'heroicon-m-arrow-path', 'danger' => false];
         }
 
+        if ($ref->external && ExternalCalendarService::enabled()) {
+            $items[] = ['action' => 'refreshExternal', 'arguments' => $calendar, 'label' => __('Refresh'), 'icon' => 'heroicon-m-arrow-path', 'danger' => false];
+        }
+
         if (PortalSharing::enabled()) {
             $items[] = ['action' => 'shareCollection', 'arguments' => $collection, 'label' => __('Share'), 'icon' => 'heroicon-m-share', 'danger' => false];
         }
@@ -372,9 +433,16 @@ trait ManagesCalendars
      */
     private function calendarSchema(bool $owner): array
     {
+        $zones = timezone_identifiers_list();
         $fields = [
             TextInput::make('name')->label(__('Name'))->required()->maxLength(255)->autofocus(),
             ColorPicker::make('color')->label(__('Color'))->required()->regex(CollectionService::COLOR_PATTERN),
+            Select::make('timezone')->label(__('Time zone'))
+                ->options(array_combine($zones, $zones))
+                ->searchable()
+                ->in($zones)
+                ->placeholder(__('Not set'))
+                ->helperText(__('Calendar apps use it for times without a zone of their own.')),
         ];
 
         if (! $owner) {
@@ -460,6 +528,47 @@ trait ManagesCalendars
     }
 
     /**
+     * The address of the feed, the name, the color and how often it is
+     * fetched; when editing, how the last refresh went.
+     *
+     * @return list<Component>
+     */
+    private function externalSchema(?CollectionRef $ref = null): array
+    {
+        $fields = [
+            TextInput::make('url')->label(__('Address'))->required()->maxLength(FeedFetcher::MAX_URL_LENGTH)
+                ->helperText(__('An https or webcal address of an iCalendar (.ics) feed, on the internet. A feed that needs a password cannot be added.')),
+            TextInput::make('name')->label(__('Name'))->required()->maxLength(255),
+            ColorPicker::make('color')->label(__('Color'))->required()->regex(CollectionService::COLOR_PATTERN),
+            Select::make('minutes')->label(__('Refresh'))->required()->selectablePlaceholder(false)
+                ->options([60 => __('Every hour'), 360 => __('Every 6 hours'), 1440 => __('Every day'), 10080 => __('Every week')]),
+        ];
+
+        if ($ref !== null) {
+            $fields[] = TextEntry::make('status')->label(__('Last refresh'))->state(fn (): string => $this->externalStatus($ref));
+        }
+
+        return $fields;
+    }
+
+    private function externalStatus(CollectionRef $ref): string
+    {
+        try {
+            $external = app(PortalCalendars::class)->external($this->calendarUser(), $ref->id);
+        } catch (Throwable) {
+            return '';
+        }
+
+        $success = $external->last_success_at === null ? __('Never') : PortalTime::dateTime($external->last_success_at);
+
+        if ($external->last_error === null) {
+            return __('Succeeded: :when.', ['when' => $success]);
+        }
+
+        return __('Failed: :reason Last success: :when.', ['reason' => FeedFailed::describe($external->last_error), 'when' => $success]);
+    }
+
+    /**
      * @return array<int, string>
      */
     private function birthdayBooks(): array
@@ -496,7 +605,7 @@ trait ManagesCalendars
             return [];
         }
 
-        $values = ['name' => $ref->name, 'color' => self::formColor($ref->color), 'description' => $ref->description, 'tasks' => $ref->takes('VTODO'), 'notes' => $ref->takes('VJOURNAL')];
+        $values = ['name' => $ref->name, 'color' => self::formColor($ref->color), 'description' => $ref->description, 'tasks' => $ref->takes('VTODO'), 'notes' => $ref->takes('VJOURNAL'), 'timezone' => $ref->timezone];
 
         if ($ref->holiday && $ref->isOwner()) {
             try {
@@ -520,6 +629,17 @@ trait ManagesCalendars
             } catch (Throwable) {
                 return $values;
             }
+        }
+
+        if ($ref->external && $ref->isOwner()) {
+            try {
+                $external = app(PortalCalendars::class)->external($this->calendarUser(), $ref->id);
+            } catch (Throwable) {
+                return $values;
+            }
+
+            $values['url'] = app(ExternalCalendarService::class)->address($external) ?? '';
+            $values['minutes'] = $external->refresh_minutes ?? ExternalCalendarService::DEFAULT_MINUTES;
         }
 
         return $values;
@@ -581,9 +701,13 @@ trait ManagesCalendars
         return is_string($region) && $region !== '' ? $region : (is_string($data['country'] ?? null) ? $data['country'] : '');
     }
 
-    private function changesText(HolidayChanges|BirthdayChanges $changes): string
+    private function changesText(HolidayChanges|BirthdayChanges|ExternalChanges|null $changes): string
     {
-        if ($changes->none()) {
+        if ($changes instanceof ExternalChanges && $changes->notModified) {
+            return __('The feed has not changed.');
+        }
+
+        if ($changes === null || $changes->none()) {
             return __('Nothing changed.');
         }
 
@@ -642,6 +766,16 @@ trait ManagesCalendars
     private function text(mixed $value): ?string
     {
         return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function zone(array $data): ?string
+    {
+        $zone = $data['timezone'] ?? null;
+
+        return is_string($zone) && in_array($zone, timezone_identifiers_list(), true) ? $zone : null;
     }
 
     private function calendarUser(): User

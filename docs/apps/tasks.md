@@ -20,6 +20,8 @@ A task is a CalDAV `VTODO`. Tasks are not a separate server and not a separate p
 | Create and edit tasks | Version 1, if the client supports `VTODO` | No | Version 2 (built: PR 56), with subtasks, in lists the person may change; editing a task includes its subtasks (released in 2.4.5); recurring ones since PR 78 (completed in a client) |
 | Move a task to another list | Depends on the client | No | Version 2.x (built: PR 77), from **Edit**, with its subtasks; a subtask moves only with its parent |
 | Show the task list | The client, or a companion app | No | Version 2 (built: PR 56), with subtasks, a list filter, completed ones on request and overdue marks |
+| Attach files to a task | Depends on the client; jtx Board shows them | No | Version 2.x (released in 2.5.0): from the computer or a copy from Files, kept in the task as `ATTACH` |
+| Send a task by email | Depends on the client | No | Version 2.x (released in 2.5.0): **Send by email**, the task as an `.ics` attachment, while outbound email is on |
 
 How clients show tasks:
 

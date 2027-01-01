@@ -7,6 +7,8 @@
     a reload goes on from the bytes the server kept. A folder upload (PR 103)
     sends each file with its folder in the chosen folder; the server makes
     the folders. Files and folders dropped on the page are uploaded the same way.
+    The Shared with me page uses it for a folder shared read and write
+    (config.scope keeps its remembered uploads apart).
     Defined before Alpine starts.
 --}}
 <script>
@@ -62,6 +64,7 @@
 
             records.push({
                 user: config.user,
+                scope: config.scope || '',
                 id: item.id,
                 folder: folder ?? '',
                 path: item.path || '',
@@ -222,7 +225,7 @@
             const item = { key: ++this.counter, file, name, path, size: file.size, sent: 0, state: 'queued', message: null, id: null, chunk: config.chunk, replace: false, retry: false, controller: null };
             const folder = this.$wire.folder ?? '';
             const match = this.remembered()
-                .filter((record) => record.user === config.user && record.folder === folder && (record.path || '') === (path || '') && record.name === file.name && record.size === file.size && record.modified === file.lastModified)
+                .filter((record) => record.user === config.user && (record.scope || '') === (config.scope || '') && record.folder === folder && (record.path || '') === (path || '') && record.name === file.name && record.size === file.size && record.modified === file.lastModified)
                 .sort((left, right) => (right.at ?? 0) - (left.at ?? 0))[0];
 
             if (match) {

@@ -37,6 +37,8 @@ The Settings page holds system-level controls for services and related options.
 **Version 2.x.**
 - Enable or disable Managed Attachments.
 - **Calendar links** (Services, `NEXUSDAV_CALENDAR_LINKS`, off; built): lets owners publish a calendar at a secret read-only `/ical/` address. Off answers 404 on every link and keeps them.
+- **External calendars** (Services, `NEXUSDAV_EXTERNAL_CALENDARS`, off; released in 2.5.0): lets users add a read-only copy of an iCalendar feed at an `https` address ([External calendars](calendar.md#external-calendars)). Off hides **Add external calendar** and stops the refreshes; the calendars stay.
+- **AI agents** (Services, `NEXUSDAV_AI_AGENTS`, off; released in 2.5.0): lets users create agent tokens for an AI assistant on `/mcp` ([AI agents](../guide.md#ai-agents)). Off answers 404 on `/mcp` and hides the portal page; the tokens are kept.
 - **Keep deleted items for** also covers deleted events, tasks, notes and contacts (PR 87).
 
 ### Configuration
@@ -89,7 +91,7 @@ The Diagnostics page shows operational status and recent problems. Its heading g
 - Recent failed login attempts to the admin panel and the DAV endpoint (time, IP, user, reason). From Version 2, also to the user portal (source **User portal**, with the reasons unknown user, bad password, user disabled and no password). Passwords and app password secrets are never stored or shown
 - Latest DAV errors (4xx/5xx responses on `/dav/*`, with method, path, status, user and, for rejected logins, the reason such as revoked app password or main password used). An (i) button in the table header opens a list of the status codes the server returns, with what each means here and what to check (in English and Russian). A request without credentials is not an error and is not listed
 - A Request ID on each row (shown for DAV errors, optional for failed logins). Searching the container log for it shows that request's log lines, including any error detail
-- App passwords across all users (user, device, created, last used, revoked or expired; can be revoked)
+- App passwords across all users (user, device, created, last used, revoked or expired; can be revoked). Since the read-only passwords and agent tokens (released in 2.5.0), also **Access** (Full access or Read only) and **Used by** (Devices (DAV) or AI agent)
 - Reasons are stored in English, so log searches work in any language. Since 0.1.2 the page shows them in the admin's language
 
 **Version 1.x**
@@ -114,7 +116,7 @@ The **Scheduled tasks** page lists the server's maintenance tasks: each one's sc
 
 - Sign in, and reset a lost admin password from the container shell. The reset is logged. It signs out existing sessions and can revoke app passwords. It does not send email.
 - Create and disable users. Passwords are stored with Argon2id.
-- Create an app password for a user, one per device, for calendars, contacts, files or a mix of them (built in 2.2.0, PR 110). The main password is not accepted on the DAV endpoint.
+- Create an app password for a user, one per device, for calendars, contacts, files or a mix of them (built in 2.2.0, PR 110), with full access or read only (released in 2.5.0). The main password is not accepted on the DAV endpoint.
 - Rate limiting and brute-force protection on the login form and on DAV Basic authentication.
 - A simple Diagnostics page: recent failed logins, latest DAV errors and an overview of app passwords. Failed logins and DAV errors are kept for a limited time and then pruned.
 - Create collections: calendars and address books, including collections that hold [tasks](tasks.md) or [notes](notes.md).
@@ -137,10 +139,11 @@ The **Scheduled tasks** page lists the server's maintenance tasks: each one's sc
 
 **Version 2.x.**
 
-- Outbound email settings for the external SMTP server: invitations to people without an account, reminders, share notices, account notices, and reports. Login notifications and account-lockout emails can each be switched off. The panel does not read incoming mail.
+- Outbound email settings for the external SMTP server: invitations to people without an account, reminders, share notices, account notices, reports, and the contacts, tasks and notes users send from the portal (Diagnostics lists them as "Contact, task or note"). Login notifications and account-lockout emails can each be switched off. The panel does not read incoming mail.
 - A password reset can also email a link, once SMTP is configured. The shell command from Version 1 still works without mail. Built (PR 96): **Forgot password?** on both sign-in pages, and **Email a sign-in link** when a user is created without a password (see the guide's [Email](../guide.md#email)).
 - Storage statistics, an audit log of logins and admin actions, and fuller health checks. (The file quota per user is built. Calendar and contact bytes are built: PR 89, on the Dashboard's Calendars and Contacts cards and the user's page.)
-- Optional two-factor authentication for the panel. Built in 2.2.0 (PR 107): each user turns it on for the panel and the portal (**Two-factor sign-in** in the user menu); an admin can turn it off for another user from the user's page, recorded on Diagnostics under **Account changes** (see the guide's [Two-factor sign-in](../guide.md#two-factor-sign-in)).
+- Optional two-factor authentication for the panel. Built in 2.2.0 (PR 107): each user turns it on for the panel and the portal (**Sign-in security** in the user menu, formerly **Two-factor sign-in**); an admin can turn it off for another user from the user's page, recorded on Diagnostics under **Account changes** (see the guide's [Two-factor sign-in](../guide.md#two-factor-sign-in)).
+- Passkeys for the panel and the portal (released in 2.5.0): each user adds them on **Sign-in security** or the portal's Account page and signs in with **Sign in with a passkey**; an admin can remove another user's passkeys from the user's page (**Remove passkeys**, under **Account changes** on Diagnostics). See the guide's [Passkeys](../guide.md#passkeys).
 - A layout optimised for mobile. Filament's layout is already responsive, and its light, dark and system theme switcher is already on.
 
 ## Who does what

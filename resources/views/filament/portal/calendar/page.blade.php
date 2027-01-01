@@ -91,6 +91,7 @@
                                 {{ $this->newCalendarAction }}
                                 {{ $this->addHolidayCalendarAction }}
                                 {{ $this->addBirthdayCalendarAction }}
+                                {{ $this->addExternalCalendarAction }}
                             </div>
                         @endif
                         <ul class="space-y-1">
@@ -115,6 +116,11 @@
                                         <span title="{{ __('Birthday calendar: read only') }}" class="shrink-0 text-gray-400">
                                             <x-filament::icon icon="heroicon-m-cake" class="h-4 w-4" />
                                             <span class="sr-only">{{ __('Birthday calendar: read only') }}</span>
+                                        </span>
+                                    @elseif ($calendar->external)
+                                        <span title="{{ __('External calendar: read only') }}" class="shrink-0 text-gray-400">
+                                            <x-filament::icon icon="heroicon-m-globe-alt" class="h-4 w-4" />
+                                            <span class="sr-only">{{ __('External calendar: read only') }}</span>
                                         </span>
                                     @elseif (! $calendar->isWritable())
                                         <span title="{{ __('Read only') }}" class="shrink-0 text-gray-400">

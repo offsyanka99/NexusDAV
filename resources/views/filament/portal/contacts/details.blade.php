@@ -47,6 +47,12 @@
             <dt class="text-gray-500 dark:text-gray-400">{{ __('Note') }}</dt>
             <dd class="whitespace-pre-line">{{ $contact['note'] }}</dd>
         @endif
+        @if (($attachments ?? []) !== [])
+            <dt class="text-gray-500 dark:text-gray-400">{{ __('Attachments') }}</dt>
+            <dd>
+                @include('filament.portal.attachments.list', ['entries' => $attachments, 'download' => $download ?? null, 'path' => null])
+            </dd>
+        @endif
     </dl>
 
     <div class="flex flex-wrap gap-2">
@@ -61,5 +67,10 @@
         <x-filament::button size="sm" color="gray" icon="heroicon-m-arrow-down-tray" tag="a" :href="$exportUrl">
             {{ __('Export') }}
         </x-filament::button>
+        @if ($mail ?? false)
+            <x-filament::button size="sm" color="gray" icon="heroicon-m-envelope" wire:click="mountTableAction('emailContact', '{{ $recordKey }}')">
+                {{ __('Send by email') }}
+            </x-filament::button>
+        @endif
     </div>
 </div>

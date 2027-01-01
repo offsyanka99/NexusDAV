@@ -44,7 +44,7 @@ class CalendarsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['calendar.holiday', 'calendar.birthday'])->withCount([
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['calendar.holiday', 'calendar.birthday', 'calendar.external'])->withCount([
                 'objects as events_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VEVENT'),
                 'objects as tasks_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VTODO'),
                 'objects as notes_count' => fn (Builder $objects): Builder => $objects->where('componenttype', 'VJOURNAL'),
@@ -54,6 +54,10 @@ class CalendarsRelationManager extends RelationManager
                 $this->wrappedColumn('displayname', __('Name'))
                     ->description(function (CalendarInstance $record): ?string {
                         $holiday = $record->calendar?->holiday;
+
+                        if ($record->calendar?->external !== null) {
+                            return __('External calendar');
+                        }
 
                         if ($holiday === null) {
                             return $record->calendar?->birthday === null ? null : __('Birthdays from contacts');

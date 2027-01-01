@@ -74,8 +74,22 @@ final class PortalSharing
      */
     public function search(User $user, string $type, int $id, string $term): Collection
     {
-        $term = trim($term);
         $owned = $this->owned($user, $type, $id);
+        $taken = array_map(static fn (array $share): int => (int) $share['user']->getKey(), $this->shares($owned));
+
+        return $this->findUsers($user, $type.':'.$id, $taken, $term);
+    }
+
+    /**
+     * The search of every Share dialog, for what $scope names (a collection,
+     * or a file in FileShares), leaving out the people in $taken.
+     *
+     * @param  list<int>  $taken
+     * @return Collection<int, User>
+     */
+    public function findUsers(User $user, string $scope, array $taken, string $term): Collection
+    {
+        $term = trim($term);
 
         if (mb_strlen($term) < self::SEARCH_MIN) {
             return new Collection;
@@ -83,7 +97,6 @@ final class PortalSharing
 
         $this->throttle($user);
         $needle = mb_strtolower($term);
-        $taken = array_map(static fn (array $share): int => (int) $share['user']->getKey(), $this->shares($owned));
         $found = new Collection;
 
         // Compared in PHP: SQLite's lower() and LIKE fold ASCII only, and a
@@ -102,7 +115,7 @@ final class PortalSharing
             }
         }
 
-        $offerKey = $this->offerKey($user, $type, $id);
+        $offerKey = $this->offerKey($user, $scope);
         $offered = Cache::get($offerKey, []);
         $ids = [...(is_array($offered) ? $offered : []), ...$found->map(static fn (User $found): int => (int) $found->getKey())->all()];
         Cache::put($offerKey, array_values(array_unique(array_slice($ids, -200))), self::OFFER_SECONDS);
@@ -120,7 +133,16 @@ final class PortalSharing
      */
     public function offered(User $user, string $type, int $id, array $userIds): Collection
     {
-        $offered = Cache::get($this->offerKey($user, $type, $id), []);
+        return $this->offeredUsers($user, $type.':'.$id, $userIds);
+    }
+
+    /**
+     * @param  list<int>  $userIds
+     * @return Collection<int, User>
+     */
+    public function offeredUsers(User $user, string $scope, array $userIds): Collection
+    {
+        $offered = Cache::get($this->offerKey($user, $scope), []);
         $allowed = array_values(array_intersect(array_map('intval', $userIds), is_array($offered) ? array_map('intval', $offered) : []));
 
         return $allowed === [] ? new Collection : User::query()->whereKey($allowed)->where('is_active', true)->get();
@@ -278,13 +300,9 @@ final class PortalSharing
     }
 
     /**
-     * A new sharee must be active; an existing one may have been disabled
-     * since, and can still be changed or removed.
-     */
-    /**
      * Searches and Share actions count toward one limit per user.
      */
-    private function throttle(User $user): void
+    public function throttle(User $user): void
     {
         $key = 'portal-share-search:'.$user->getKey();
 
@@ -295,11 +313,15 @@ final class PortalSharing
         RateLimiter::hit($key, 60);
     }
 
-    private function offerKey(User $user, string $type, int $id): string
+    private function offerKey(User $user, string $scope): string
     {
-        return 'portal-share-offered:'.$user->getKey().':'.$type.':'.$id;
+        return 'portal-share-offered:'.$user->getKey().':'.$scope;
     }
 
+    /**
+     * A new sharee must be active; an existing one may have been disabled
+     * since, and can still be changed or removed.
+     */
     private function sharee(User $user, int $userId, bool $mustBeActive = true): User
     {
         $sharee = User::query()->find($userId);

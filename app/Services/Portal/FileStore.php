@@ -264,6 +264,12 @@ final class FileStore
 
         $names = [];
 
+        // Longer than PATH_MAX, or deeper than any real folder: refused
+        // before a folder is made, so one request cannot make thousands.
+        if (strlen($path) > 4096 || substr_count($path, '/') >= 255) {
+            throw new InvalidItem('The folder of the upload is not valid.');
+        }
+
         foreach (explode('/', $path) as $segment) {
             if ($segment === '') {
                 throw new InvalidItem('The folder of the upload is not valid.');
@@ -490,6 +496,7 @@ final class FileStore
 
         app(PushChanges::class)->fileChanged($source['dav'], true);
         $this->properties()->delete($source['dav']);
+        app(FileShares::class)->deleted($user, $source['relative']);
     }
 
     /**
@@ -601,11 +608,13 @@ final class FileStore
         });
 
         // As a WebDAV MOVE: the old path is removed, the new one changed, and
-        // the dead properties go with the entry. A later trash path and
-        // version history (PR 86, PR 88) follow this same path pair.
+        // the dead properties and the portal's shares go with the entry. A
+        // later trash path and version history (PR 86, PR 88) follow this
+        // same path pair.
         app(PushChanges::class)->fileChanged($source['dav'], true);
         app(PushChanges::class)->fileChanged($target['dav'], false);
         $this->properties()->move($source['dav'], $target['dav']);
+        app(FileShares::class)->moved($user, $source['relative'], $target['relative']);
 
         return $this->entry($user, $target['absolute'], $target['relative']);
     }

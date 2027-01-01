@@ -4,6 +4,7 @@ namespace App\Services\Dav;
 
 use App\Models\AppPassword;
 use App\Services\Dav\Push\PushPlugin;
+use App\Services\Portal\FileShares;
 use App\Services\Push\PushChanges;
 use Closure;
 use DateTimeImmutable;
@@ -52,6 +53,12 @@ final class DavServerFactory
      * The longest time range a calendar report may expand (PR 124).
      */
     public const MAX_EXPAND_YEARS = 10;
+
+    /**
+     * What a read-only app password may send. POST is only a push
+     * registration here: no other plugin that takes POST is loaded.
+     */
+    private const READ_METHODS = ['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT', 'POST'];
 
     public function __construct(private DavAuthBackend $auth) {}
 
@@ -148,6 +155,18 @@ final class DavServerFactory
         $server->on('afterMove', function (string $source, string $destination) use ($server, $propertyPlugin): void {
             $this->keepFileWithProperties($source, fn () => $propertyPlugin->afterMove($source, $destination), fn () => $server->tree->move($destination, $source));
         });
+        // A file or folder shared in the portal follows a MOVE and goes with
+        // a DELETE (FileShares). After the properties: a failed move is undone there.
+        $server->on('afterMove', function (string $source, string $destination): void {
+            if (self::underFiles($source)) {
+                app(FileShares::class)->davMoved($source, $destination);
+            }
+        });
+        $server->on('afterUnbind', function (string $path): void {
+            if (self::underFiles($path)) {
+                app(FileShares::class)->davDeleted($path);
+            }
+        });
 
         // PROPFIND and REPORT are not privilege-checked by sabre's ACL plugin.
         // A calendar-query would otherwise return another user's events.
@@ -164,6 +183,7 @@ final class DavServerFactory
             $this->refuseDisabledService($request);
             $this->refuseOutsideScopes($server, $request);
             $this->refuseOtherHomes($server, $request);
+            $this->refuseWriteWhenReadOnly($request);
             $this->refuseCopyAcrossFiles($server, $request);
             $this->limitUpload($files, $request);
         });
@@ -298,6 +318,30 @@ final class DavServerFactory
             'addressbooks' => 'This app password cannot access contacts.',
             default => 'This app password cannot access files.',
         });
+    }
+
+    /**
+     * A read-only app password reads, syncs and registers for push; every
+     * method that changes data or takes a lock is refused. Leaving a push
+     * subscription (DELETE /dav/push/<id>) is allowed.
+     */
+    private function refuseWriteWhenReadOnly(RequestInterface $request): void
+    {
+        if (! $this->auth->readOnly()) {
+            return;
+        }
+
+        $method = strtoupper($request->getMethod());
+
+        if (in_array($method, self::READ_METHODS, true)) {
+            return;
+        }
+
+        if ($method === 'DELETE' && str_starts_with(trim($request->getPath(), '/').'/', 'push/')) {
+            return;
+        }
+
+        throw new Forbidden('This app password can only read.');
     }
 
     private function inScope(string $path): bool

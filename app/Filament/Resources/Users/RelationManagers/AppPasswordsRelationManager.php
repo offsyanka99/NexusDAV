@@ -52,6 +52,8 @@ class AppPasswordsRelationManager extends RelationManager
                 TextColumn::make('public_id')
                     ->label(__('Public id')),
                 AppPasswordParts::scopesColumn(),
+                AppPasswordParts::accessColumn(),
+                AppPasswordParts::kindColumn(),
                 TextColumn::make('expires_at')
                     ->label(__('Expires'))
                     ->dateTime()

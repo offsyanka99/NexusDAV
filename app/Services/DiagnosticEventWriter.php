@@ -33,7 +33,10 @@ final class DiagnosticEventWriter
         $panel = Filament::getCurrentOrDefaultPanel();
         $portal = $panel->getId() === 'portal';
 
-        if (! $user instanceof User) {
+        if ($branch === 'passkey') {
+            $username = $user instanceof User ? $user->username : '';
+            $reason = 'bad passkey';
+        } elseif (! $user instanceof User) {
             $username = $typed;
             $reason = 'unknown user';
         } elseif ($branch === 'panel') {

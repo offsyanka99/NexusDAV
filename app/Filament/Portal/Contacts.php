@@ -4,11 +4,14 @@ namespace App\Filament\Portal;
 
 use App\Models\ItemIndex;
 use App\Models\User;
+use App\Portal\AttachmentForm;
 use App\Portal\Contacts\ManagesAddressBooks;
+use App\Portal\EmailsItems;
 use App\Portal\Import\ManagesImports;
 use App\Portal\PortalPage;
 use App\Portal\PortalState;
 use App\Portal\Sharing\ManagesShares;
+use App\Services\Mail\ItemMail;
 use App\Services\Portal\CollectionRef;
 use App\Services\Portal\ContactFields;
 use App\Services\Portal\ContactPhoto;
@@ -62,6 +65,7 @@ use Throwable;
  */
 class Contacts extends PortalPage implements HasTable
 {
+    use EmailsItems;
     use InteractsWithTable;
     use ManagesAddressBooks;
     use ManagesImports;
@@ -133,6 +137,7 @@ class Contacts extends PortalPage implements HasTable
             })
             ->recordActions([
                 $this->editContactAction(),
+                $this->emailItemAction('emailContact', ItemMail::CONTACT, 'name'),
                 $this->deleteContactAction(),
             ]);
     }
@@ -215,7 +220,9 @@ class Contacts extends PortalPage implements HasTable
                 $user = $this->user();
 
                 try {
-                    app(ContactStore::class)->createFromForm($user, (int) $data['book'], ContactFields::create($this->withPhoto($data)));
+                    $card = ContactFields::create($this->withPhoto($data));
+                    AttachmentForm::apply($user, ItemEditor::forCard($card), $data);
+                    app(ContactStore::class)->createFromForm($user, (int) $data['book'], $card);
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
 
@@ -250,12 +257,13 @@ class Contacts extends PortalPage implements HasTable
 
                 return [
                     ...ContactFields::read($card),
+                    ...AttachmentForm::values($card),
                     'etag' => $item->etag,
                     'has_photo' => isset($card->PHOTO),
                     'photo_url' => isset($card->PHOTO) ? self::photoUrl($item->collection->id, $item->uri) : null,
                 ];
             })
-            ->schema(fn (): array => [...$this->contactSchema(false), Hidden::make('etag')])
+            ->schema(fn (array $record): array => [...$this->contactSchema(false, AttachmentForm::downloadUrl(AttachmentForm::CONTACT, (int) $record['book']->id, (string) $record['uri'])), Hidden::make('etag')])
             ->action(function (array $data, array $record): void {
                 $user = $this->user();
 
@@ -263,6 +271,7 @@ class Contacts extends PortalPage implements HasTable
                     $item = $this->item($record);
                     $editor = ItemEditor::forCard($item->card());
                     ContactFields::apply($editor, $this->withPhoto($data));
+                    AttachmentForm::apply($user, $editor, $data);
                     $editor->touch();
                     app(ContactStore::class)->update($user, $item->collection->id, $item->uri, $editor->serialize(), (string) ($data['etag'] ?? ''));
                 } catch (Throwable $exception) {
@@ -481,11 +490,14 @@ class Contacts extends PortalPage implements HasTable
 
         return [
             'contact' => ContactFields::read($card),
+            'attachments' => AttachmentForm::values($card)['attachments'],
+            'download' => AttachmentForm::downloadUrl(AttachmentForm::CONTACT, $item->collection->id, $item->uri),
             'photoUrl' => isset($card->PHOTO) ? self::photoUrl($item->collection->id, $item->uri) : null,
             'book' => $item->collection,
             'recordKey' => (string) ($record['__key'] ?? $record['id']),
             'exportUrl' => self::cardUrl($item->collection->id, $item->uri),
             'writable' => $item->collection->isWritable(),
+            'mail' => app(ItemMail::class)->enabled(),
             'listName' => (string) ($record['name'] ?? ''),
         ];
     }
@@ -523,7 +535,7 @@ class Contacts extends PortalPage implements HasTable
     /**
      * @return list<Component>
      */
-    private function contactSchema(bool $creating): array
+    private function contactSchema(bool $creating, ?string $download = null): array
     {
         $types = fn (array $keys): array => array_intersect_key([
             'home' => __('Home'),
@@ -617,6 +629,7 @@ class Contacts extends PortalPage implements HasTable
                 ])
                 ->columns(2)->defaultItems(0)->reorderable(false)->addActionLabel(__('Add address')),
             Textarea::make('note')->label(__('Note'))->rows(3)->maxLength(10000),
+            ...AttachmentForm::fields($download),
             // Moving a contact to another address book is done in a contacts app.
             Select::make('book')->label(__('Address book'))->options(fn (): array => $this->bookOptions())
                 ->required()->selectablePlaceholder(false)->visible($creating),

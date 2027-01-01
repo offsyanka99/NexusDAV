@@ -75,12 +75,13 @@ final class UserService
                 : true;
             $password = $this->password($attributes['password'] ?? null);
             $quota = $this->quota($attributes['quota_bytes'] ?? null);
+            $timezone = $this->timezone($attributes['timezone'] ?? null);
 
             if ($isAdmin && $password === null) {
                 throw new InvalidArgumentException('An admin must have a password.');
             }
 
-            $user = User::withoutEvents(function () use ($username, $displayName, $email, $password, $isAdmin, $isActive, $quota): User {
+            $user = User::withoutEvents(function () use ($username, $displayName, $email, $password, $isAdmin, $isActive, $quota, $timezone): User {
                 return User::query()->forceCreate([
                     'username' => $username,
                     'display_name' => $displayName,
@@ -89,6 +90,7 @@ final class UserService
                     'is_admin' => $isAdmin,
                     'is_active' => $isActive,
                     'quota_bytes' => $quota,
+                    'timezone' => $timezone,
                 ]);
             });
 
@@ -150,6 +152,10 @@ final class UserService
 
                 if (array_key_exists('quota_bytes', $attributes)) {
                     $attributes['quota_bytes'] = $this->quota($attributes['quota_bytes']);
+                }
+
+                if (array_key_exists('timezone', $attributes)) {
+                    $attributes['timezone'] = $this->timezone($attributes['timezone']);
                 }
 
                 if (array_key_exists('display_name', $attributes)) {
@@ -403,6 +409,22 @@ final class UserService
         }
 
         return $bytes === 0 ? null : $bytes;
+    }
+
+    /**
+     * An IANA zone, or null for the server's.
+     */
+    private function timezone(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (! is_string($value) || ! in_array($value, timezone_identifiers_list(), true)) {
+            throw new InvalidArgumentException('Choose a valid time zone.');
+        }
+
+        return $value;
     }
 
     /**

@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Filament\Portal\Files;
+use App\Filament\Portal\SharedFiles;
 use App\Models\User;
 use App\Services\Dav\FilesUnavailable;
 use App\Services\FilesVolume;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\FileEntry;
+use App\Services\Portal\FileShares;
 use App\Services\Portal\FileStore;
 use App\Services\Portal\FolderArchive;
 use Filament\Facades\Filament;
@@ -26,7 +28,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Any file is sent as an attachment of type application/octet-stream, so a
  * browser never renders it. A folder is sent as a zip (PR 103, FolderArchive) made in the
  * uploads directory and removed once sent; a refusal returns to the folder
- * with a notification.
+ * with a notification. With the query `share`, the path is inside a file or
+ * folder shared with the user (FileShares), "" for the shared entry itself.
  */
 final class FileDownloadController
 {
@@ -34,15 +37,26 @@ final class FileDownloadController
     {
         $user = Filament::auth()->user();
         abort_unless($user instanceof User, 403);
-        $path = $request->query('path');
-        abort_unless(is_string($path) && $path !== '', 404);
+        $path = $request->query('path', '');
+        $share = $request->query('share');
+        abort_unless(is_string($path) && ($path !== '' || $share !== null), 404);
         abort_unless(app(FilesVolume::class)->available(), 503, '', ['Retry-After' => (string) FilesUnavailable::RETRY_SECONDS]);
+        $back = null;
 
         try {
+            if ($share !== null) {
+                $shareId = filter_var($share, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                abort_if($shareId === false, 404);
+                $space = app(FileShares::class)->resolve($user, $shareId, $path, false);
+                $user = $space['owner'];
+                $path = $space['path'];
+                $back = SharedFiles::getUrl(['share' => $shareId], panel: 'portal');
+            }
+
             $entry = $files->entryAt($user, $path);
 
             if ($entry->folder) {
-                return $this->archive($user, $entry);
+                return $this->archive($user, $entry, $back);
             }
 
             $stream = $files->read($user, $path);
@@ -62,7 +76,7 @@ final class FileDownloadController
         ]);
     }
 
-    private function archive(User $user, FileEntry $entry): Response
+    private function archive(User $user, FileEntry $entry, ?string $back): Response
     {
         @set_time_limit(0);
 
@@ -78,7 +92,7 @@ final class FileDownloadController
                 ->send();
             $slash = strrpos($entry->path, '/');
 
-            return redirect()->to(Files::getUrl($slash === false ? [] : ['folder' => substr($entry->path, 0, $slash)], panel: 'portal'));
+            return redirect()->to($back ?? Files::getUrl($slash === false ? [] : ['folder' => substr($entry->path, 0, $slash)], panel: 'portal'));
         }
 
         $name = $entry->name.'.zip';

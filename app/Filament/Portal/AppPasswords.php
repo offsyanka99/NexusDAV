@@ -48,11 +48,12 @@ class AppPasswords extends PortalPage implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn () => AppPassword::query()->where('user_id', $this->user()->getKey()))
+            ->query(fn () => AppPassword::query()->where('user_id', $this->user()->getKey())->where('kind', AppPassword::KIND_DAV))
             ->description(__('Calendar, contacts and files apps on your devices sign in with an app password, never with your main password. Create one per device, and revoke it when the device is lost or replaced.'))
             ->columns([
                 TextColumn::make('name')->label(__('Name')),
                 AppPasswordParts::scopesColumn(),
+                AppPasswordParts::accessColumn(),
                 TextColumn::make('created_at')
                     ->label(__('Created'))
                     ->dateTime()

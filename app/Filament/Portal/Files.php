@@ -7,14 +7,15 @@ use App\Portal\Files\ChecksFiles;
 use App\Portal\Files\FileDisplay;
 use App\Portal\Files\PlacesFiles;
 use App\Portal\Files\PreviewsFiles;
+use App\Portal\Files\SharesFiles;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
 use App\Services\FilesVolume;
 use App\Services\FileUsage;
-use App\Services\Portal\ChunkedUploads;
 use App\Services\Portal\Exceptions\NotFound;
 use App\Services\Portal\Exceptions\PortalException;
 use App\Services\Portal\FileEntry;
+use App\Services\Portal\FileShares;
 use App\Services\Portal\FileStore;
 use App\Services\Portal\PortalLog;
 use Carbon\CarbonImmutable;
@@ -52,7 +53,7 @@ use Throwable;
  * each with the same rules; a refused one stays checked (ChecksFiles). View
  * (PR 104 and 105) shows an image, a PDF, a video or a text file in a
  * dialog and never writes it (PreviewsFiles). Move to… and Copy to… are in
- * PlacesFiles.
+ * PlacesFiles, Share (with other users, FileShares) in SharesFiles.
  */
 class Files extends PortalPage implements HasTable
 {
@@ -60,6 +61,7 @@ class Files extends PortalPage implements HasTable
     use InteractsWithTable;
     use PlacesFiles;
     use PreviewsFiles;
+    use SharesFiles;
 
     /**
      * Entries the delete confirmation counts before it says "more than".
@@ -279,11 +281,12 @@ class Files extends PortalPage implements HasTable
     }
 
     /**
-     * Move to…, Copy to…, Rename and Delete of the selected entry, under ⋯.
+     * Share, Move to…, Copy to…, Rename and Delete of the selected entry, under ⋯.
      */
     public function moreActions(): ActionGroup
     {
         return ActionGroup::make([
+            $this->shareEntryAction(),
             $this->moveToAction(),
             $this->copyToAction(),
             $this->renameAction(),
@@ -429,33 +432,12 @@ class Files extends PortalPage implements HasTable
             'storage' => $storage,
             'trash' => FileDisplay::trashText(app(FileStore::class)->trashSize($this->user())),
             'trashUrl' => FilesTrash::getUrl(),
+            'sharedUrl' => FileShares::enabled() ? SharedFiles::getUrl() : null,
+            'shareCount' => $entry === null ? 0 : app(FileShares::class)->count($this->user(), $entry->path),
             'davUsage' => FileDisplay::davUsage($this->user()),
             'quota' => $storage === null ? null : FileDisplay::quota($this->user(), $storage),
             'storageCounting' => app(FileUsage::class)->isCountingUser($this->user()),
-            'uploader' => [
-                'start' => route('filament.portal.files.uploads.start'),
-                'upload' => route('filament.portal.files.uploads.chunk', ['upload' => '__UPLOAD__']),
-                'token' => csrf_token(),
-                'user' => (int) $this->user()->getKey(),
-                'chunk' => ChunkedUploads::chunkSize(),
-                'limit' => FileStore::uploadLimit(),
-                'folderLimit' => FileStore::FOLDER_UPLOAD_LIMIT,
-                'text' => [
-                    'tooMany' => __('A folder upload takes at most :count files. Choose a smaller folder.', ['count' => Number::format(FileStore::FOLDER_UPLOAD_LIMIT)]),
-                    'queued' => __('Waiting'),
-                    'done' => __('Uploaded'),
-                    'failedShort' => __('Failed'),
-                    'summary' => __(':done of :total files uploaded'),
-                    'failedCount' => __(':count failed'),
-                    'exists' => __('Already there'),
-                    'cancelled' => __('Cancelled'),
-                    'skipped' => __('Skipped'),
-                    'tooLarge' => __('The file is larger than the maximum upload size of :size MB.', ['size' => intdiv(FileStore::uploadLimit(), 1048576)]),
-                    'network' => __('The connection was lost. Retry to go on where it stopped.'),
-                    'failed' => __('The upload failed.'),
-                    'unreadable' => __('The dropped files could not be read. Open New and choose Upload file or Upload folder.'),
-                ],
-            ],
+            'uploader' => FileDisplay::uploader($this->user()),
         ];
     }
 

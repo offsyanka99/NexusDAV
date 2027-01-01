@@ -4,6 +4,7 @@ namespace App\Services\Portal;
 
 use App\Models\BirthdayCalendar;
 use App\Models\CalendarInstance;
+use App\Models\ExternalCalendar;
 use App\Models\HolidayCalendar;
 use App\Models\User;
 use App\Services\Birthdays\BirthdayCalendarService;
@@ -11,6 +12,8 @@ use App\Services\Birthdays\BirthdayChanges;
 use App\Services\Dav\CalendarBackend;
 use App\Services\Dav\CollectionService;
 use App\Services\Dav\DavWriteLock;
+use App\Services\External\ExternalCalendarService;
+use App\Services\External\ExternalChanges;
 use App\Services\Holidays\HolidayCalendarService;
 use App\Services\Holidays\HolidayChanges;
 use App\Services\Portal\Exceptions\InvalidItem;
@@ -34,6 +37,8 @@ final class PortalCalendars
 
     public const BIRTHDAY_COLOR = '#DB2777';
 
+    public const EXTERNAL_COLOR = '#0D9488';
+
     public function __construct(
         private PortalCollections $collections,
         private CollectionService $service,
@@ -43,22 +48,33 @@ final class PortalCalendars
      * A new calendar with events, and tasks and notes when asked for while
      * their switches are on. Its URI comes from the name (see uri()).
      */
-    public function create(User $user, string $name, string $color, ?string $description, bool $tasks, bool $notes): CollectionRef
+    public function create(User $user, string $name, string $color, ?string $description, bool $tasks, bool $notes, ?string $timezone = null): CollectionRef
     {
         $uri = $this->uri($user, $name);
         $this->call(fn () => $this->service->createCalendar($user, $uri, $name, $description, $color, $tasks, $notes));
+        $ref = $this->byUri($user, $uri);
 
-        return $this->byUri($user, $uri);
+        if ($timezone !== null && $timezone !== $ref->timezone) {
+            $this->call(fn () => $this->service->setCalendarTimezone($user, $this->instance($ref), $timezone));
+            $ref = $this->byUri($user, $uri);
+        }
+
+        return $ref;
     }
 
     /**
      * The owner changes the calendar itself; a sharee changes only their own
-     * name and color for it.
+     * name and color for it. The time zone is the user's own instance's.
      */
-    public function update(User $user, int $calendarId, string $name, string $color, ?string $description, bool $tasks, bool $notes): void
+    public function update(User $user, int $calendarId, string $name, string $color, ?string $description, bool $tasks, bool $notes, ?string $timezone = null): void
     {
         $ref = $this->collections->find($user, CollectionRef::CALENDAR, $calendarId);
         $instance = $this->instance($ref);
+
+        if ($timezone !== null && $timezone !== $ref->timezone) {
+            $this->call(fn () => $this->service->setCalendarTimezone($user, $instance, $timezone));
+            $instance->refresh();
+        }
 
         if ($ref->isOwner()) {
             $this->call(fn () => $this->service->updateCalendar($user, $instance, $name, $description, $color, $tasks, $notes));
@@ -190,6 +206,60 @@ final class PortalCalendars
     public function refreshHoliday(User $user, int $calendarId): HolidayChanges
     {
         return app(HolidayCalendarService::class)->refresh($this->holiday($user, $calendarId));
+    }
+
+    /**
+     * A calendar that copies the feed at $url (docs/apps/calendar.md,
+     * External calendars). The feed is fetched before anything is created.
+     */
+    public function createExternal(User $user, string $name, string $color, string $url, int $minutes): ExternalCalendar
+    {
+        $uri = $this->uri($user, $name, 'external');
+
+        try {
+            return app(ExternalCalendarService::class)->create($user, $uri, $name, $color, $url, $minutes);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidItem($exception->getMessage());
+        }
+    }
+
+    /**
+     * A new address (fetched first: a feed that fails changes nothing), a
+     * new interval, and the name and color of the user's own external
+     * calendar.
+     */
+    public function updateExternal(User $user, int $calendarId, string $name, string $color, string $url, int $minutes): ?ExternalChanges
+    {
+        $external = $this->external($user, $calendarId);
+
+        try {
+            $changes = app(ExternalCalendarService::class)->update($external, $url, $minutes);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidItem($exception->getMessage());
+        }
+
+        $this->update($user, $calendarId, $name, $color, $this->instance($this->owned($user, $calendarId))->description, false, false);
+
+        return $changes;
+    }
+
+    public function refreshExternal(User $user, int $calendarId): ExternalChanges
+    {
+        try {
+            return app(ExternalCalendarService::class)->refresh($this->external($user, $calendarId), true);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidItem($exception->getMessage());
+        }
+    }
+
+    /**
+     * The feed of the user's own external calendar.
+     */
+    public function external(User $user, int $calendarId): ExternalCalendar
+    {
+        $ref = $this->owned($user, $calendarId);
+
+        return ExternalCalendar::query()->where('calendar_id', $ref->id)->first() ?? throw new NotFound;
     }
 
     /**

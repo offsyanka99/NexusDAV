@@ -12,6 +12,7 @@ use App\Filament\Portal\Files;
 use App\Filament\Portal\FilesTrash;
 use App\Filament\Portal\Notes;
 use App\Filament\Portal\NotesTrash;
+use App\Filament\Portal\SharedFiles;
 use App\Filament\Portal\Tasks;
 use App\Filament\Portal\TasksTrash;
 use App\Models\User;
@@ -60,7 +61,7 @@ class PortalShellTest extends TestCase
             [[], ['caldav'], ['carddav'], ['caldav', 'tasks'], ['caldav', 'notes'], ['files']],
             array_map(fn ($app) => $app->switches(), $apps),
         );
-        $this->assertSame([Dashboard::class, Calendar::class, CalendarTrash::class, Contacts::class, ContactsDuplicates::class, ContactsTrash::class, Tasks::class, TasksTrash::class, Notes::class, NotesTrash::class, Files::class, FilesTrash::class], app(PortalApps::class)->pages());
+        $this->assertSame([Dashboard::class, Calendar::class, CalendarTrash::class, Contacts::class, ContactsDuplicates::class, ContactsTrash::class, Tasks::class, TasksTrash::class, Notes::class, NotesTrash::class, Files::class, FilesTrash::class, SharedFiles::class], app(PortalApps::class)->pages());
     }
 
     public function test_the_navigation_shows_every_visible_app_in_order(): void

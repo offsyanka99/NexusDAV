@@ -232,6 +232,8 @@ final class SettingsTransfer
             'notes' => __('Notes (VJOURNAL)'),
             'sharing' => __('Sharing'),
             'calendar_links' => __('Calendar links'),
+            'external_calendars' => __('External calendars'),
+            'ai_agents' => __('AI agents'),
             'files' => __('Files'),
             'files_max_upload_mb' => __('Maximum upload size'),
             'files_min_free_mb' => __('Keep this much free space'),

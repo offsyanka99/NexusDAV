@@ -2,11 +2,14 @@
 
 namespace App\Filament\Portal;
 
+use App\Portal\AttachmentForm;
 use App\Portal\Calendar\EditsSeries;
 use App\Portal\Calendar\ListsItems;
 use App\Portal\Calendar\RepeatForm;
+use App\Portal\EmailsItems;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
+use App\Services\Mail\ItemMail;
 use App\Services\Portal\CalendarItemReader;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CollectionRef;
@@ -59,6 +62,7 @@ use Throwable;
 class Tasks extends PortalPage implements HasTable
 {
     use EditsSeries;
+    use EmailsItems;
     use InteractsWithTable;
     use ListsItems;
 
@@ -93,6 +97,7 @@ class Tasks extends PortalPage implements HasTable
             ->description(fn (): ?string => $this->capped ? __('Only the first :count tasks are shown.', ['count' => Number::format(PortalTasks::MAX_ITEMS)]) : null)
             ->emptyStateHeading(fn (): string => $this->lists() === [] ? __('No task lists') : __('No tasks'))
             ->emptyStateDescription(fn (): ?string => $this->lists() === [] ? __('Create a calendar that holds tasks in Calendar, or let a task app create one.') : null)
+            ->recordAction(fn (array $record): string => $record['calendar']->isWritable() ? 'editTask' : 'viewTask')
             ->columns([
                 TextColumn::make('title')
                     ->label(__('Title'))
@@ -148,9 +153,40 @@ class Tasks extends PortalPage implements HasTable
             ->recordActions([
                 $this->toggleCompleteAction(),
                 $this->addSubtaskAction(),
+                $this->viewTaskAction(),
                 $this->editTaskAction(),
+                $this->emailItemAction('emailTask', ItemMail::TASK, 'title'),
                 $this->deleteTaskAction(),
             ]);
+    }
+
+    /**
+     * A task of a list the user may not change opens read only.
+     */
+    public function viewTaskAction(): Action
+    {
+        return Action::make('viewTask')
+            ->label(__('Open'))
+            ->icon('heroicon-o-eye')
+            ->iconButton()
+            ->visible(fn (array $record): bool => ! $record['calendar']->isWritable())
+            ->modalHeading(fn (array $record): string => $record['title'])
+            ->modalDescription(__('Read only'))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('Close'))
+            ->fillForm(function (array $record): array {
+                try {
+                    $task = TaskFields::task($this->item($record)->calendar());
+                } catch (Throwable $exception) {
+                    $this->notifyFailure($exception);
+
+                    return [];
+                }
+
+                return $task === null ? [] : [...TaskFields::read($task, PortalTime::timezone($this->user())), ...AttachmentForm::values($task)];
+            })
+            ->schema(fn (array $record): array => $this->taskSchema(false, download: $this->downloadUrl($record), editable: false))
+            ->disabledSchema();
     }
 
     public function createTaskAction(): Action
@@ -178,6 +214,7 @@ class Tasks extends PortalPage implements HasTable
 
                 try {
                     $calendar = TaskFields::create($data, $timezone);
+                    AttachmentForm::apply($user, ItemEditor::forCalendar($calendar), $data);
                     $task = TaskFields::task($calendar);
 
                     if ($task !== null) {
@@ -215,7 +252,9 @@ class Tasks extends PortalPage implements HasTable
                 try {
                     $parent = TaskFields::task($this->item($record)->calendar());
                     $uid = $parent !== null && isset($parent->UID) ? (string) $parent->UID : throw new NotFound;
-                    app(CalendarItemStore::class)->createFromForm($user, (int) $record['calendar']->id, TaskFields::create($data, PortalTime::timezone($user), $uid));
+                    $calendar = TaskFields::create($data, PortalTime::timezone($user), $uid);
+                    AttachmentForm::apply($user, ItemEditor::forCalendar($calendar), $data);
+                    app(CalendarItemStore::class)->createFromForm($user, (int) $record['calendar']->id, $calendar);
                 } catch (Throwable $exception) {
                     $this->notifyFailure($exception);
 
@@ -247,7 +286,7 @@ class Tasks extends PortalPage implements HasTable
                 ];
             }))
             ->schema(fn (array $record): array => [
-                ...$this->taskSchema(true, editing: true, withSubtasks: true),
+                ...$this->taskSchema(true, editing: true, withSubtasks: true, download: $this->downloadUrl($record)),
                 $this->occurrenceField($record),
                 RepeatForm::scope(),
                 ...RepeatForm::fields(),
@@ -268,7 +307,7 @@ class Tasks extends PortalPage implements HasTable
                 // scope as it is, so the subtask list is not submitted.
                 // Recurrence comes from the stored item, not the hidden field.
                 if ($recurring && (string) ($data['scope'] ?? RecurringSeries::ALL) !== RecurringSeries::ALL) {
-                    $this->saveSeriesEdit($record, $data, TaskFields::apply(...), $this->move(...), __('Task saved'), __('Task moved'), 'task');
+                    $this->saveSeriesEdit($record, $data, AttachmentForm::withFields($this->user(), TaskFields::apply(...)), $this->move(...), __('Task saved'), __('Task moved'), 'task');
 
                     return;
                 }
@@ -415,7 +454,7 @@ class Tasks extends PortalPage implements HasTable
     /**
      * @return list<Component>
      */
-    private function taskSchema(bool $withList, bool $editing = false, bool $withSubtasks = false): array
+    private function taskSchema(bool $withList, bool $editing = false, bool $withSubtasks = false, ?string $download = null, bool $editable = true): array
     {
         $subtask = fn (Get $get): bool => $editing && (bool) $get('subtask');
 
@@ -423,6 +462,7 @@ class Tasks extends PortalPage implements HasTable
             TextInput::make('title')->label(__('Title'))->required()->maxLength(255)->autofocus(),
             SubtaskList::dueLine(),
             Textarea::make('description')->label(__('Description'))->rows(4)->maxLength(10000),
+            ...AttachmentForm::fields($download, $editable),
             ...($withSubtasks ? SubtaskList::fields() : []),
             // A new subtask goes to its parent's list. Another list on edit
             // moves the task with its subtasks (PR 77); a subtask moves with its parent.
@@ -459,11 +499,12 @@ class Tasks extends PortalPage implements HasTable
                 $parentData = $item->data;
             } else {
                 $series = $this->series($item);
+                $apply = AttachmentForm::withFields($user, TaskFields::apply(...));
                 $change = SeriesEdit::edit(
                     $series,
                     (string) ($data['scope'] ?? RecurringSeries::ALL),
                     $this->chosenKey($series, $data),
-                    fn (ItemEditor $editor) => TaskFields::apply($editor, $data, $timezone),
+                    fn (ItemEditor $editor) => $apply($editor, $data, $timezone),
                     fn (VComponent $component, ?array $shown): bool => RepeatRule::apply($component, $data, $timezone, $shown),
                 );
 
@@ -540,6 +581,10 @@ class Tasks extends PortalPage implements HasTable
             return false;
         }
 
+        if (AttachmentForm::changes($data)) {
+            return false;
+        }
+
         if (array_key_exists('list', $data) && is_numeric($data['list']) && (int) $data['list'] !== $item->collection->id) {
             return false;
         }
@@ -607,7 +652,15 @@ class Tasks extends PortalPage implements HasTable
     {
         $task = $key !== null ? $series->instance($key) : TaskFields::task($series->calendar);
 
-        return $task === null ? [] : TaskFields::read($task, PortalTime::timezone($this->user()));
+        return $task === null ? [] : [...TaskFields::read($task, PortalTime::timezone($this->user())), ...AttachmentForm::values($task)];
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     */
+    private function downloadUrl(array $record): string
+    {
+        return AttachmentForm::downloadUrl(AttachmentForm::CALENDAR, (int) $record['calendar']->id, (string) $record['uri']);
     }
 
     /**

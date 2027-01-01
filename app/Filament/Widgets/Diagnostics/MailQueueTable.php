@@ -4,6 +4,7 @@ namespace App\Filament\Widgets\Diagnostics;
 
 use App\Services\Mail\AccountMail;
 use App\Services\Mail\Invitations;
+use App\Services\Mail\ItemMail;
 use App\Services\Mail\MailQueue;
 use App\Services\Mail\OutboundMail;
 use App\Services\Mail\Reminders;
@@ -105,6 +106,7 @@ class MailQueueTable extends TableWidget
             ShareMail::TYPE => __('Share notice'),
             Invitations::TYPE => __('Invitation'),
             Reminders::TYPE => __('Reminder'),
+            ItemMail::TYPE => __('Contact, task or note'),
             AdminReportTask::TYPE => __('Admin summary'),
             AgendaMailTask::TYPE => __('Agenda'),
             default => $type,

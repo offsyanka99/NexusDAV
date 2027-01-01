@@ -19,6 +19,7 @@ final class ScheduledTasks
     public const TASKS = [
         Tasks\HolidaysRefreshTask::class,
         Tasks\BirthdaysRefreshTask::class,
+        Tasks\ExternalCalendarsRefreshTask::class,
         Tasks\CleanTemporaryFilesTask::class,
         Tasks\PruneDiagnosticsTask::class,
         Tasks\PrunePushSubscriptionsTask::class,

@@ -54,11 +54,22 @@ final class ChunkedUploads
     /**
      * $path is the file's folder in a folder upload (PR 103), relative to
      * $folder; its folders are made once the size and free space allow it.
+     * With $share, $folder is inside a folder shared with the user read and
+     * write (FileShares), and the file goes to the owner's home, in the
+     * owner's quota; every chunk checks the share again.
      *
      * @return array{id: string, chunk: int}
      */
-    public function start(User $user, string $folder, string $name, int $size, bool $replace, string $path = ''): array
+    public function start(User $user, string $folder, string $name, int $size, bool $replace, string $path = '', ?int $share = null): array
     {
+        $owner = $user;
+
+        if ($share !== null) {
+            $space = app(FileShares::class)->resolve($user, $share, $folder, true);
+            $owner = $space['owner'];
+            $folder = $space['path'];
+        }
+
         if ($path !== '') {
             if ($size < 0 || $size > FileStore::uploadLimit()) {
                 throw FileStore::tooLarge();
@@ -66,11 +77,11 @@ final class ChunkedUploads
 
             $this->guard(fn () => $this->storage->ensureFreeSpace($size, true));
             // Before the folders are made; checkUpload() checks a replaced file.
-            $this->guard(fn () => app(FileQuota::class)->ensureRoom($user, $replace ? 0 : $size));
-            $folder = $this->files->uploadFolder($user, $folder, $path);
+            $this->guard(fn () => app(FileQuota::class)->ensureRoom($owner, $replace ? 0 : $size));
+            $folder = $this->files->uploadFolder($owner, $folder, $path);
         }
 
-        $target = $this->files->checkUpload($user, $folder, $name, $size, $replace);
+        $target = $this->files->checkUpload($owner, $folder, $name, $size, $replace);
         $this->guard(fn () => $this->storage->ensureFreeSpace($size, true));
         $id = bin2hex(random_bytes(16));
         $path = $this->guard(fn (): string => $this->storage->startChunkedUpload($id));
@@ -78,6 +89,7 @@ final class ChunkedUploads
         try {
             $this->saveMeta($path, [
                 'user' => (int) $user->getKey(),
+                'share' => $share,
                 'folder' => $target['folder'],
                 'name' => $target['name'],
                 'size' => $size,
@@ -106,6 +118,14 @@ final class ChunkedUploads
     {
         [$path, $meta] = $this->upload($user, $id);
 
+        try {
+            $owner = $this->owner($user, $meta);
+        } catch (Throwable $exception) {
+            $this->remove($path);
+
+            throw $exception;
+        }
+
         if ($replace) {
             $meta['replace'] = true;
             $this->saveMeta($path, $meta);
@@ -125,7 +145,7 @@ final class ChunkedUploads
         $number = $meta['chunks'] + 1;
 
         if ($replace || ($continuing && $number % 10 === 0)) {
-            $this->recheck($user, $path, $meta);
+            $this->recheck($owner, $path, $meta);
         }
 
         try {
@@ -157,8 +177,8 @@ final class ChunkedUploads
         }
 
         try {
-            $this->recheck($user, $path, $meta);
-            $entry = $this->files->placeUpload($user, $meta['folder'], $meta['name'], $path, $meta['replace']);
+            $this->recheck($owner, $path, $meta);
+            $entry = $this->files->placeUpload($owner, $meta['folder'], $meta['name'], $path, $meta['replace']);
         } catch (AlreadyExists $exception) {
             throw $exception;
         } catch (Throwable $exception) {
@@ -192,7 +212,7 @@ final class ChunkedUploads
     /**
      * The upload's file and what start() kept, for its owner only.
      *
-     * @return array{0: string, 1: array{user: int, folder: string, name: string, size: int, replace: bool, chunks: int}}
+     * @return array{0: string, 1: array{user: int, share: ?int, folder: string, name: string, size: int, replace: bool, chunks: int}}
      */
     private function upload(User $user, string $id): array
     {
@@ -210,6 +230,7 @@ final class ChunkedUploads
 
         return [$path, [
             'user' => (int) $meta['user'],
+            'share' => is_int($meta['share'] ?? null) ? $meta['share'] : null,
             'folder' => (string) ($meta['folder'] ?? ''),
             'name' => (string) ($meta['name'] ?? ''),
             'size' => (int) ($meta['size'] ?? 0),
@@ -219,10 +240,32 @@ final class ChunkedUploads
     }
 
     /**
+     * Whose home the upload goes to: the user's, or for an upload into a
+     * share the owner's, while the share still allows it and its folder is
+     * still the one the upload started in.
+     *
+     * @param  array{user: int, share: ?int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
+     */
+    private function owner(User $user, array $meta): User
+    {
+        if ($meta['share'] === null) {
+            return $user;
+        }
+
+        $space = app(FileShares::class)->resolve($user, $meta['share'], '', true);
+
+        if ($meta['folder'] !== $space['path'] && ! str_starts_with($meta['folder'], $space['path'].'/')) {
+            throw new NotFound;
+        }
+
+        return $space['owner'];
+    }
+
+    /**
      * The name, the lock, the quota and the free space for the bytes still
      * to come. A name that is now taken leaves the upload in place.
      *
-     * @param  array{user: int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
+     * @param  array{user: int, share: ?int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
      */
     private function recheck(User $user, string $path, array $meta): void
     {
@@ -241,12 +284,13 @@ final class ChunkedUploads
     }
 
     /**
-     * @param  array{user: int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
+     * @param  array{user: int, share: ?int, folder: string, name: string, size: int, replace: bool, chunks: int}  $meta
      */
     private function saveMeta(string $path, array $meta): void
     {
         $json = json_encode([
             'user' => $meta['user'],
+            'share' => $meta['share'],
             'folder' => $meta['folder'],
             'name' => $meta['name'],
             'size' => $meta['size'],

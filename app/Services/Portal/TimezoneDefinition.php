@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Sabre\VObject\Component;
 use Sabre\VObject\Component\VCalendar;
+use Sabre\VObject\Parameter;
 use Sabre\VObject\Property;
 
 /**
@@ -65,6 +66,44 @@ final class TimezoneDefinition
             ]));
             $previous = (int) $transition['offset'];
         }
+    }
+
+    /**
+     * Removes the VTIMEZONE of $tzid when no property of the object names it
+     * any more. Other VTIMEZONEs are left as stored.
+     */
+    public static function dropUnused(VCalendar $calendar, string $tzid): void
+    {
+        foreach ($calendar->getComponents() as $component) {
+            if ($component->name !== 'VTIMEZONE' && self::uses($component, $tzid)) {
+                return;
+            }
+        }
+
+        foreach ($calendar->select('VTIMEZONE') as $timezone) {
+            if ($timezone instanceof Component && isset($timezone->TZID) && (string) $timezone->TZID === $tzid) {
+                $calendar->remove($timezone);
+            }
+        }
+    }
+
+    private static function uses(Component $component, string $tzid): bool
+    {
+        foreach ($component->children() as $child) {
+            if ($child instanceof Component) {
+                if (self::uses($child, $tzid)) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if ($child instanceof Property && $child->offsetGet('TZID') instanceof Parameter && (string) $child->offsetGet('TZID') === $tzid) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function offset(int $seconds): string

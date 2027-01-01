@@ -38,6 +38,7 @@ class FailedLoginsTable extends TableWidget
                     ->badge()
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         DiagnosticEvent::SOURCE_DAV => 'DAV',
+                        DiagnosticEvent::SOURCE_AGENT => __('AI agent'),
                         DiagnosticEvent::SOURCE_PORTAL => __('User portal'),
                         default => __('Admin panel'),
                     }),
@@ -63,6 +64,7 @@ class FailedLoginsTable extends TableWidget
                         DiagnosticEvent::SOURCE_ADMIN => __('Admin panel'),
                         DiagnosticEvent::SOURCE_PORTAL => __('User portal'),
                         DiagnosticEvent::SOURCE_DAV => 'DAV',
+                        DiagnosticEvent::SOURCE_AGENT => __('AI agent'),
                     ]),
             ])
             ->emptyStateHeading(__('No failed logins'));

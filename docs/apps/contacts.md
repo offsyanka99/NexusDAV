@@ -24,6 +24,8 @@ The address book URL looks like `/dav/addressbooks/<username>/<addressbook-id>/`
 | Find duplicate contacts and merge them | No | No | Version 2.x (built: PR 91): contacts that share an email, or a phone and a name, in every address book the person can read; the merged card stays in its book, and copies the person cannot change stay |
 | Email the sharee about a new share | No | Version 2.x | Version 2.x |
 | Restore a deleted contact | No (a delete goes to the owner's Trash) | No | Version 2.x (built: PR 87), from **Trash**, for the person's own address books |
+| Attach files to a contact | No; a client usually keeps them but does not show them | No | Version 2.x (released in 2.5.0): from the computer or a copy from Files, kept in the card as `X-NEXUSDAV-ATTACHMENT` |
+| Send a contact by email | Depends on the client | No | Version 2.x (released in 2.5.0): **Send by email**, the card as a `.vcf` attachment, while outbound email is on |
 
 Target clients are DAVx⁵, Thunderbird, and Apple Contacts. Automated tests with vdirsyncer and the python caldav client pass, and the [client checklist](../testing/client-checklist.md) passed by hand on 0.1.3 and 0.1.4 with DAVx⁵ and Thunderbird, including contacts with a photo. The native Contacts app on an iPad synced 2,000 contacts on 0.1.4. In DAVx⁵ a first sync of a few thousand contacts takes minutes, on the phone side ([#1](https://github.com/offsyanka99/NexusDAV/issues/1)). See [Client compatibility](../guide.md#client-compatibility).
 

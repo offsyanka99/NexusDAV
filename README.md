@@ -17,7 +17,7 @@
 
 ## Status
 
-The current release is **2.4.7**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
+The current release is **2.5.0**. Images for amd64 and arm64 are published as `ghcr.io/offsyanka99/nexusdav`. NexusDAV is for a homelab or a small team that wants those collections in one place.
 
 A few limits matter before you install:
 
@@ -45,9 +45,10 @@ Each person signs in at the server's address, in English or Russian, and works w
 - **Calendar** with Day, Week, Workweek and Month views, repeating events (this occurrence, the following ones, or all), drag and drop, a color per event, holiday calendars, birthday calendars built from contacts, and `.ics` import and export.
 - **Contacts** with photos, groups and categories, search, duplicate detection and merge, and `.vcf` import and export.
 - **Tasks** with subtasks edited in the same dialog, filters and overdue marks, and **Notes** with a markdown toolbar.
-- **Files** with resumable upload, folders, move, copy, zip download, a quota, and a read-only view of images, PDFs, video and text files.
+- **Files** with resumable upload, folders, move, copy, zip download, a quota, a read-only view of images, PDFs, video and text files, and sharing a file or a folder with another account (read only, or read and write for a folder).
 - **Trash** for files, events, tasks, notes and contacts, with restore.
-- Sharing, app passwords, two-factor sign-in with an authenticator app, and search across events and contacts.
+- **Attachments** on events, tasks, notes and contacts, from the computer or copied from Files, kept in the item so synced apps get them too.
+- Sharing, app passwords, two-factor sign-in with an authenticator app, passkeys, and search across events and contacts.
 
 ### Admin panel
 
@@ -55,13 +56,13 @@ Each person signs in at the server's address, in English or Russian, and works w
 - A **Dashboard** with counts and health checks (database, disk, queue, email), and **Diagnostics** with push subscriptions, app passwords, account changes and **Not synced**, the collections no client has opened lately.
 - **Automatic backups** every night, with download and **Back up now**; restore from the container shell. Export and import of settings, and a factory reset.
 - **Scheduled tasks** with a history, run by the queue worker.
-- **Outbound email** through your SMTP account: invitations, reminders, share notices, account notices and reports.
+- **Outbound email** through your SMTP account: invitations, reminders, share notices, account notices, reports, and contacts, tasks and notes a user sends from the portal.
 - English and Russian.
 
 ### Security and operations
 
 - Every query is scoped to the owner or an explicit share; another user's path answers 404, never 403.
-- Optional two-factor sign-in; app-password clients are not affected.
+- Optional two-factor sign-in and passkeys; app-password clients are not affected.
 - A login throttle, and no passwords, secrets or request bodies in the logs.
 - Secrets from files (`*_FILE`) for Docker secrets, `GET /health` for container health, and a request log with an ID on every line.
 - **Prometheus metrics** at `GET /metrics`, off until a token is set.
@@ -71,7 +72,7 @@ Setup, configuration, backup and the roadmap are in the [guide](docs/guide.md).
 
 ## Quick start
 
-1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.4.7`:
+1. Get the Compose files and create your environment file. The Compose files pull the published image, `ghcr.io/offsyanka99/nexusdav:2.5.0`:
 
    ```bash
    git clone https://github.com/offsyanka99/NexusDAV.git

@@ -91,8 +91,11 @@ return [
     | sharee's copy is listed. Calendar links decides whether an owner may
     | publish a calendar at a secret /ical/ address. Files decides whether
     | /dav/files/ is served. Push decides whether WebDAV-Push is advertised
-    | and accepts registrations. All are on by default except Calendar
-    | links, Files and Push, which an admin switches on.
+    | and accepts registrations. AI agents decides whether /mcp answers agent
+    | tokens. External calendars decides whether a user may add a calendar
+    | that the server copies from an https feed. All are on by default except
+    | Calendar links, External calendars, Files, Push and AI agents, which an
+    | admin switches on.
     |
     */
 
@@ -103,8 +106,10 @@ return [
         'notes' => env('NEXUSDAV_NOTES', true),
         'sharing' => env('NEXUSDAV_SHARING', true),
         'calendar_links' => env('NEXUSDAV_CALENDAR_LINKS', false),
+        'external_calendars' => env('NEXUSDAV_EXTERNAL_CALENDARS', false),
         'files' => env('NEXUSDAV_FILES', false),
         'push' => env('NEXUSDAV_PUSH', false),
+        'ai_agents' => env('NEXUSDAV_AI_AGENTS', false),
     ],
 
     /*

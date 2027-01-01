@@ -3,6 +3,7 @@
 use App\Http\Controllers\CalendarFeedController;
 use App\Http\Controllers\DavController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\McpController;
 use App\Http\Controllers\MetricsController;
 use App\Http\Middleware\RefuseWhileResetting;
 use App\Http\Middleware\RequestLog;
@@ -55,6 +56,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
             // A read-only calendar link: no session, no sign-in; the token is the secret.
             Route::get('/ical/{token}.ics', CalendarFeedController::class)->where('token', '[A-Za-z0-9]{32,128}');
+
+            // The AI agent endpoint (MCP): no session; an agent token as a Bearer token.
+            Route::match(['GET', 'POST', 'DELETE'], '/mcp', McpController::class);
 
             // Built from APP_URL, so a forged X-Forwarded-Host cannot choose the target.
             $redirectToDav = function (): RedirectResponse {

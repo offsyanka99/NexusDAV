@@ -41,17 +41,21 @@ final class AppPasswordService
      * The plaintext is returned once and is not written to the database.
      * High-entropy tokens are looked up by public id, so a slow password hash is unnecessary.
      *
-     * The scopes are fixed for the life of the password.
+     * The scopes, the access and the kind are fixed for the life of the password.
      *
      * @param  array<array-key, mixed>  $scopes
      * @return array{app_password: AppPassword, token: string}
      */
-    public function issue(User $user, string $name, DateTimeInterface|string|null $expiresAt = null, array $scopes = AppPassword::SCOPES): array
+    public function issue(User $user, string $name, DateTimeInterface|string|null $expiresAt = null, array $scopes = AppPassword::SCOPES, bool $readOnly = false, string $kind = AppPassword::KIND_DAV): array
     {
         $name = trim($name);
 
         if ($name === '' || mb_strlen($name) > 255) {
             throw new InvalidArgumentException('App password name must be between 1 and 255 characters.');
+        }
+
+        if (! in_array($kind, [AppPassword::KIND_DAV, AppPassword::KIND_AGENT], true)) {
+            throw new InvalidArgumentException('Unknown app password kind.');
         }
 
         if ($scopes === []) {
@@ -66,7 +70,7 @@ final class AppPasswordService
         $secret = $this->newSecret();
 
         // The user row lock keeps two requests from both passing the limit.
-        $appPassword = DB::transaction(function () use ($user, $name, $scopes, $expiresAt, $publicId, $secret): AppPassword {
+        $appPassword = DB::transaction(function () use ($user, $name, $scopes, $expiresAt, $publicId, $secret, $readOnly, $kind): AppPassword {
             User::query()->whereKey($user->getKey())->lockForUpdate()->first();
 
             $usable = AppPassword::query()
@@ -85,6 +89,8 @@ final class AppPasswordService
                 'public_id' => $publicId,
                 'token_hash' => $this->hashSecret($secret),
                 'scopes' => implode(',', array_values(array_intersect(AppPassword::SCOPES, $scopes))),
+                'read_only' => $readOnly,
+                'kind' => $kind,
                 'expires_at' => $this->expiresAt($expiresAt),
             ]);
         });

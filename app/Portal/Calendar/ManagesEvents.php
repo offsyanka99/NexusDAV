@@ -2,6 +2,7 @@
 
 namespace App\Portal\Calendar;
 
+use App\Portal\AttachmentForm;
 use App\Portal\PortalTime;
 use App\Services\Dav\CollectionService;
 use App\Services\Mail\Invitations;
@@ -120,6 +121,7 @@ trait ManagesEvents
                     'use_calendar_color_initial' => true,
                     'color' => '',
                     'color_initial' => '',
+                    'timezone' => PortalTime::timezone($this->user()),
                 ];
             })
             ->schema(fn (): array => $this->eventSchema())
@@ -129,6 +131,7 @@ trait ManagesEvents
 
                 try {
                     $calendar = EventFields::create($data, $timezone);
+                    AttachmentForm::apply($user, ItemEditor::forCalendar($calendar), $data);
                     $event = EventFields::event($calendar);
 
                     if ($event !== null) {
@@ -170,13 +173,16 @@ trait ManagesEvents
                 $event = $key !== null ? $series->instance($key) : EventFields::event($item->calendar());
 
                 return [
-                    ...($event === null ? [] : $this->eventValues($event, $timezone, $item->collection->color)),
+                    ...($event === null ? [] : [...$this->eventValues($event, $timezone, $item->collection->color), ...AttachmentForm::values($event)]),
                     ...RepeatForm::values($series, $key, $timezone),
                     'calendar' => $item->collection->id,
                     'etag' => $item->etag,
                 ];
             })
-            ->schema(fn (array $arguments): array => $this->eventSchema(is_numeric($arguments['calendar'] ?? null) ? (int) $arguments['calendar'] : null))
+            ->schema(fn (array $arguments): array => $this->eventSchema(
+                is_numeric($arguments['calendar'] ?? null) ? (int) $arguments['calendar'] : null,
+                is_numeric($arguments['calendar'] ?? null) && is_string($arguments['uri'] ?? null) ? AttachmentForm::downloadUrl(AttachmentForm::CALENDAR, (int) $arguments['calendar'], $arguments['uri']) : null,
+            ))
             ->action(function (array $data, array $arguments): void {
                 $user = $this->user();
                 $timezone = PortalTime::timezone($user);
@@ -185,11 +191,12 @@ trait ManagesEvents
                 try {
                     $item = $this->item($arguments);
                     $series = $this->series($item);
+                    $apply = AttachmentForm::withFields($user, EventFields::apply(...));
                     $change = SeriesEdit::edit(
                         $series,
                         (string) ($data['scope'] ?? RecurringSeries::ALL),
                         $this->occurrenceKey($series, $arguments),
-                        fn (ItemEditor $editor) => EventFields::apply($editor, $data, $timezone),
+                        fn (ItemEditor $editor) => $apply($editor, $data, $timezone),
                         fn (VComponent $event, ?array $shown): bool => RepeatRule::apply($event, $data, $timezone, $shown),
                     );
                     $store = app(CalendarItemStore::class);
@@ -290,11 +297,11 @@ trait ManagesEvents
      * What the details panel shows, read again for the signed-in user.
      *
      * @param  array<string, mixed>  $arguments
-     * @return array{title: string, calendar: ?CollectionRef, when: string, location: string, description: string, recurring: bool, color: string, item: ?StoredItem, error: ?string}
+     * @return array{title: string, calendar: ?CollectionRef, when: string, location: string, description: string, recurring: bool, color: string, item: ?StoredItem, error: ?string, zone: ?string, attachments: array<string, array<string, mixed>>, download: ?string}
      */
     private function details(array $arguments): array
     {
-        $empty = ['title' => __('Event'), 'calendar' => null, 'when' => '', 'location' => '', 'description' => '', 'recurring' => false, 'color' => EventColors::color(null), 'item' => null, 'error' => null];
+        $empty = ['title' => __('Event'), 'calendar' => null, 'when' => '', 'location' => '', 'description' => '', 'recurring' => false, 'color' => EventColors::color(null), 'item' => null, 'error' => null, 'zone' => null, 'attachments' => [], 'download' => null];
 
         try {
             $item = $this->item($arguments);
@@ -329,6 +336,17 @@ trait ManagesEvents
         }
 
         $summary = isset($event->SUMMARY) ? trim((string) $event->SUMMARY) : '';
+        $eventZone = $allDay ? null : EventFields::zoneName($event->DTSTART ?? null);
+        $zoneNote = null;
+
+        if ($eventZone !== null && $start !== null && $end !== null && $eventZone !== $zone->getName()) {
+            $there = new DateTimeZone($eventZone);
+            $zoneNote = __('Time zone: :zone (:start – :end there)', [
+                'zone' => $eventZone,
+                'start' => PortalTime::time($start->setTimezone($there)),
+                'end' => PortalTime::time($end->setTimezone($there)),
+            ]);
+        }
 
         return [
             'title' => $summary !== '' ? $summary : __('(No title)'),
@@ -340,6 +358,9 @@ trait ManagesEvents
             'color' => EventColors::eventColor(EventFields::rawColor($event), $item->collection->color),
             'item' => $item,
             'error' => null,
+            'zone' => $zoneNote,
+            'attachments' => AttachmentForm::values($event)['attachments'],
+            'download' => AttachmentForm::downloadUrl(AttachmentForm::CALENDAR, $item->collection->id, $item->uri),
         ];
     }
 
@@ -375,7 +396,7 @@ trait ManagesEvents
     /**
      * @return list<Component>
      */
-    private function eventSchema(?int $current = null): array
+    private function eventSchema(?int $current = null, ?string $download = null): array
     {
         $calendars = [];
 
@@ -401,8 +422,15 @@ trait ManagesEvents
                 ->live()
                 ->afterStateUpdated(fn (DatePicker $component, mixed $old, mixed $state, Get $get, Set $set) => $set('end_date', EventFields::followStart($old, $state, $get('end_date'), 0, $component->getFormat()))),
             DatePicker::make('end_date')->label(__('Ends'))->required($allDay)->visible($allDay)->afterOrEqual('start_date'),
+            Select::make('timezone')->label(__('Time zone'))->visible($timed)
+                ->options(fn (): array => array_combine(timezone_identifiers_list(), timezone_identifiers_list()))
+                ->searchable()
+                ->placeholder(__('Floating time'))
+                ->selectablePlaceholder(false)
+                ->helperText(fn (): string => __('The times above are in your time zone (:zone). The event is kept in this zone, so it stays at the same clock time there when daylight saving time changes.', ['zone' => PortalTime::timezone($this->user())])),
             TextInput::make('location')->label(__('Location'))->maxLength(255),
             Textarea::make('description')->label(__('Description'))->rows(4)->maxLength(10000),
+            ...AttachmentForm::fields($download),
             Toggle::make('use_calendar_color')->label(__('Use the calendar color'))->live()->default(true),
             ColorPicker::make('color')->label(__('Color'))->regex(CollectionService::COLOR_PATTERN)
                 ->visible(fn (Get $get): bool => ! $get('use_calendar_color'))

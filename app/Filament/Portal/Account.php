@@ -2,6 +2,7 @@
 
 namespace App\Filament\Portal;
 
+use App\Filament\Auth\ManagesPasskeys;
 use App\Filament\Auth\TwoFactorAuthentication;
 use App\Models\User;
 use App\Portal\PortalPage;
@@ -32,13 +33,15 @@ use SensitiveParameter;
 
 /**
  * The signed-in user's own settings: time zone, week numbers, the daily
- * agenda mail, the main password and two-factor sign-in. Every action reads the user from the session again, never from
+ * agenda mail, the main password, two-factor sign-in and passkeys. Every action reads the user from the session again, never from
  * the page's state.
  *
  * @property-read Schema $form
  */
 class Account extends PortalPage
 {
+    use ManagesPasskeys;
+
     protected static ?string $slug = 'account';
 
     /**
@@ -131,6 +134,7 @@ class Account extends PortalPage
                     ]),
                 ]),
             TwoFactorAuthentication::section(),
+            $this->passkeysSection(),
         ]);
     }
 

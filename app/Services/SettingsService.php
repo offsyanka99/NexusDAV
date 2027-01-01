@@ -44,6 +44,8 @@ final class SettingsService
         'notes' => ['config' => 'nexusdav.features.notes', 'env' => 'NEXUSDAV_NOTES', 'type' => 'bool', 'default' => true],
         'sharing' => ['config' => 'nexusdav.features.sharing', 'env' => 'NEXUSDAV_SHARING', 'type' => 'bool', 'default' => true],
         'calendar_links' => ['config' => 'nexusdav.features.calendar_links', 'env' => 'NEXUSDAV_CALENDAR_LINKS', 'type' => 'bool', 'default' => false],
+        'external_calendars' => ['config' => 'nexusdav.features.external_calendars', 'env' => 'NEXUSDAV_EXTERNAL_CALENDARS', 'type' => 'bool', 'default' => false],
+        'ai_agents' => ['config' => 'nexusdav.features.ai_agents', 'env' => 'NEXUSDAV_AI_AGENTS', 'type' => 'bool', 'default' => false],
         'files' => ['config' => 'nexusdav.features.files', 'env' => 'NEXUSDAV_FILES', 'type' => 'bool', 'default' => false],
         'files_max_upload_mb' => ['config' => 'nexusdav.files.max_upload_mb', 'env' => 'NEXUSDAV_FILES_MAX_UPLOAD_MB', 'type' => 'int', 'min' => 1, 'max' => 102400, 'default' => 128],
         'push' => ['config' => 'nexusdav.features.push', 'env' => 'NEXUSDAV_PUSH', 'type' => 'bool', 'default' => false],

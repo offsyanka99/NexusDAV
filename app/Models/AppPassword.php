@@ -13,6 +13,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $expires_at
  * @property Carbon|null $last_used_at
  * @property string|null $scopes
+ * @property bool $read_only
+ * @property string $kind
  */
 #[Fillable([
     'user_id',
@@ -20,6 +22,8 @@ use Illuminate\Support\Carbon;
     'public_id',
     'token_hash',
     'scopes',
+    'read_only',
+    'kind',
     'revoked_at',
     'expires_at',
     'last_used_at',
@@ -34,6 +38,26 @@ class AppPassword extends Model
     public const SCOPE_FILES = 'files';
 
     public const SCOPES = [self::SCOPE_CALENDARS, self::SCOPE_CONTACTS, self::SCOPE_FILES];
+
+    /**
+     * Signs in to /dav only.
+     */
+    public const KIND_DAV = 'dav';
+
+    /**
+     * An AI agent's token: signs in to /mcp only.
+     */
+    public const KIND_AGENT = 'agent';
+
+    public function isAgent(): bool
+    {
+        return $this->kind === self::KIND_AGENT;
+    }
+
+    public function accessLabel(): string
+    {
+        return $this->read_only ? __('Read only') : __('Full access');
+    }
 
     /**
      * The scopes this password grants. A null column grants all three.
@@ -84,6 +108,7 @@ class AppPassword extends Model
             'revoked_at' => 'datetime',
             'expires_at' => 'datetime',
             'last_used_at' => 'datetime',
+            'read_only' => 'boolean',
         ];
     }
 }

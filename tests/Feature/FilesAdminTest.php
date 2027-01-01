@@ -163,10 +163,10 @@ class FilesAdminTest extends TestCase
             ->assertDontSee('Set by environment');
 
         $card = strip_tags(Livewire::test(ServicesWidget::class)->html());
-        $this->assertSame(3, substr_count($card, 'Off'), 'Only Calendar links, Files and WebDAV-Push are off by default.');
+        $this->assertSame(5, substr_count($card, 'Off'), 'Only Calendar links, External calendars, AI agents, Files and WebDAV-Push are off by default.');
 
         app(SettingsService::class)->save(['files' => true]);
-        $this->assertSame(2, substr_count(strip_tags(Livewire::test(ServicesWidget::class)->html()), 'Off'));
+        $this->assertSame(4, substr_count(strip_tags(Livewire::test(ServicesWidget::class)->html()), 'Off'));
 
         config(['nexusdav.env_set' => ['NEXUSDAV_FILES']]);
         Livewire::test(ServicesWidget::class)->assertSee('Set by environment');

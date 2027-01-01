@@ -30,6 +30,11 @@ final class DavAuthBackend extends AbstractBasic
 
     public const MAIN_PASSWORD = 'main password used';
 
+    /**
+     * An AI agent's token (kind agent) works on /mcp only.
+     */
+    public const AGENT_TOKEN = 'agent token used';
+
     private ?string $failureReason = null;
 
     private ?string $publicId = null;
@@ -39,6 +44,8 @@ final class DavAuthBackend extends AbstractBasic
     private ?string $attemptedUsername = null;
 
     private ?int $appPasswordId = null;
+
+    private bool $readOnly = false;
 
     /** @var list<string>|null */
     private ?array $scopes = null;
@@ -85,6 +92,14 @@ final class DavAuthBackend extends AbstractBasic
     public function scopes(): ?array
     {
         return $this->scopes;
+    }
+
+    /**
+     * The app password of the current request may only read.
+     */
+    public function readOnly(): bool
+    {
+        return $this->readOnly;
     }
 
     /**
@@ -145,6 +160,7 @@ final class DavAuthBackend extends AbstractBasic
         $this->username = null;
         $this->appPasswordId = null;
         $this->scopes = null;
+        $this->readOnly = false;
         $this->attemptedUsername = null;
 
         $result = parent::check($request, $response);
@@ -213,6 +229,12 @@ final class DavAuthBackend extends AbstractBasic
             return null;
         }
 
+        if ($appPassword->isAgent()) {
+            $this->failureReason = self::AGENT_TOKEN;
+
+            return null;
+        }
+
         if (! $user->is_active) {
             $this->failureReason = self::USER_DISABLED;
 
@@ -224,6 +246,7 @@ final class DavAuthBackend extends AbstractBasic
         $this->username = $user->username;
         $this->appPasswordId = (int) $appPassword->getKey();
         $this->scopes = $appPassword->grantedScopes();
+        $this->readOnly = (bool) $appPassword->read_only;
 
         return $user->username;
     }

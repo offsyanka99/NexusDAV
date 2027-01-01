@@ -136,8 +136,21 @@ final class TaskFields
             return;
         }
 
-        $style = EventFields::timeStyle($editor->component()->DUE ?? null);
+        $stored = $editor->component()->DUE ?? null;
+        $style = EventFields::timeStyle($stored);
+
+        // A due time that had none before is kept in the user's zone (or the
+        // zone asked for), as task apps write it; a stored one keeps its form.
+        if (! $stored instanceof DateTimeProperty || ! $stored->hasTime() || is_string($data['timezone'] ?? null)) {
+            $old = $style['tzid'];
+            $style = EventFields::chosenStyle($editor, $style, is_string($data['timezone'] ?? null) ? $data['timezone'] : $timezone);
+        }
+
         $editor->set('DUE', ...EventFields::timeValue(CarbonImmutable::parse($value, 'UTC')->setTimezone($timezone), $style));
+
+        if (isset($old) && $old !== $style['tzid']) {
+            EventFields::dropZone($editor, $old);
+        }
     }
 
     /**

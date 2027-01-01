@@ -27,7 +27,8 @@ use Sabre\DAV\Exception\InsufficientStorage;
  * cancel. A route of the portal panel, so the portal session and CSRF
  * apply; ChunkedUploads checks the owner of the upload and FileStore the
  * target. Answers are JSON with a message in the user's language. No file
- * name is in the address, so none reaches the request log.
+ * name is in the address, so none reaches the request log. The query
+ * `share` of start names a folder shared with the user (FileShares).
  */
 final class FileUploadController
 {
@@ -37,13 +38,15 @@ final class FileUploadController
         $path = $request->input('path', '');
         $name = $request->input('name');
         $size = $request->input('size');
+        $share = $request->query('share');
+        $shareId = $share === null ? null : filter_var($share, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-        if (! is_string($folder ?? '') || ! is_string($path ?? '') || ! is_string($name) || ! is_int($size)) {
+        if (! is_string($folder ?? '') || ! is_string($path ?? '') || ! is_string($name) || ! is_int($size) || $shareId === false) {
             return $this->refusal(new InvalidItem('The upload is not valid.'));
         }
 
-        return $this->answer(function () use ($folder, $path, $name, $size, $request): JsonResponse {
-            $started = $this->uploads()->start($this->user(), (string) $folder, $name, $size, $request->boolean('replace'), (string) $path);
+        return $this->answer(function () use ($folder, $path, $name, $size, $request, $shareId): JsonResponse {
+            $started = $this->uploads()->start($this->user(), (string) $folder, $name, $size, $request->boolean('replace'), (string) $path, $shareId);
 
             return response()->json($started, 201);
         });

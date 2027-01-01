@@ -108,8 +108,19 @@ class PortalFolderTransferTest extends TestCase
         $this->postJson('/files/uploads', ['folder' => '../bob', 'path' => 'Trip', 'name' => 'evil.txt', 'size' => 4])->assertNotFound();
         $this->postJson('/files/uploads', ['folder' => '', 'path' => ['Trip'], 'name' => 'evil.txt', 'size' => 4])->assertStatus(422);
 
+        // Too deep or too long: refused before the first folder is made.
+        foreach ([implode('/', array_fill(0, 256, 'd')), str_repeat('x', 200).str_repeat('/'.str_repeat('x', 200), 20)] as $path) {
+            $this->postJson('/files/uploads', ['folder' => '', 'path' => $path, 'name' => 'deep.txt', 'size' => 4])
+                ->assertStatus(422)
+                ->assertJsonPath('message', 'This could not be saved. The folder of the upload is not valid.');
+        }
+
         $this->assertSame([], array_values(array_diff(scandir($this->root.'/ada') ?: [], ['.', '..'])));
         $this->assertSame([], array_values(array_diff(scandir($this->root.'/bob') ?: [], ['.', '..'])));
+
+        $deepest = implode('/', array_fill(0, 255, 'd'));
+        $this->upload('', $deepest, 'deep.txt', 'deep')->assertOk();
+        $this->assertFileExists($this->root.'/ada/'.$deepest.'/deep.txt');
     }
 
     public function test_an_existing_folder_is_reused_an_existing_file_asks_and_a_file_in_the_way_refuses(): void

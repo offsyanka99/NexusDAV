@@ -189,6 +189,29 @@ class PortalTasksTest extends TestCase
         }
     }
 
+    public function test_a_click_on_a_task_opens_it_for_editing_or_read_only(): void
+    {
+        $bob = $this->portalUser('bob');
+        app(CollectionService::class)->createCalendar($bob, 'chores', 'Chores', null, '#3366CC', true, false);
+        $this->putDav('/dav/calendars/bob/chores/b.ics', $bob, $this->token($bob), $this->todo('b', 'Bob chore', "DESCRIPTION:Sweep\r\n"))->assertCreated();
+        $this->shareCalendar($bob, $this->ada, SharingService::READ, 'chores');
+        $this->putDav(self::LIST.'mine.ics', $this->ada, $this->token, $this->todo('mine', 'Mine', "DESCRIPTION:Plan\r\n"))->assertCreated();
+
+        $page = Livewire::test(Tasks::class);
+        $table = $page->instance()->getTable();
+        $this->assertSame('editTask', $table->getRecordAction($page->instance()->getTableRecord($this->recordKey('mine.ics'))));
+        $this->assertSame('viewTask', $table->getRecordAction($page->instance()->getTableRecord($this->recordKey('b.ics'))));
+
+        $page->assertActionHidden(TestAction::make('viewTask')->table($this->recordKey('mine.ics')))
+            ->assertActionVisible(TestAction::make('viewTask')->table($this->recordKey('b.ics')))
+            ->mountAction(TestAction::make('viewTask')->table($this->recordKey('b.ics')))
+            ->assertSchemaStateSet(['title' => 'Bob chore', 'description' => 'Sweep']);
+
+        Livewire::test(Tasks::class)
+            ->mountAction(TestAction::make('editTask')->table($this->recordKey('mine.ics')))
+            ->assertSchemaStateSet(['title' => 'Mine', 'description' => 'Plan']);
+    }
+
     public function test_another_users_task_is_not_listed_or_reached_and_tasks_off_hides_the_app(): void
     {
         $cleo = $this->portalUser('cleo');

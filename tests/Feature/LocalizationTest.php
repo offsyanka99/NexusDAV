@@ -565,7 +565,9 @@ class LocalizationTest extends TestCase
         $leaks['calendar: calendarLink with a link'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('calendarLink', ['calendar' => $rootCalendar])->getMountedActionModalHtml());
         $leaks['calendar: importResult'] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction('importResult', ['name' => 'Pixel', 'result' => ['added' => 1, 'replaced' => 1, 'skipped' => 1, 'notHeld' => 1, 'refusedCount' => 2, 'refused' => [['position' => 3, 'label' => null, 'reason' => __('The item has no UID.')]]]])->getMountedActionModalHtml());
 
-        foreach (['newCalendar' => [], 'addHolidayCalendar' => [], 'addBirthdayCalendar' => [], 'editCalendar' => ['calendar' => $rootCalendar], 'deleteCalendar' => ['calendar' => $rootCalendar], 'shareCollection' => ['type' => 'calendar', 'id' => $rootCalendar]] as $action => $arguments) {
+        config(['nexusdav.features.external_calendars' => true]);
+
+        foreach (['newCalendar' => [], 'addHolidayCalendar' => [], 'addBirthdayCalendar' => [], 'addExternalCalendar' => [], 'editCalendar' => ['calendar' => $rootCalendar], 'deleteCalendar' => ['calendar' => $rootCalendar], 'shareCollection' => ['type' => 'calendar', 'id' => $rootCalendar]] as $action => $arguments) {
             $leaks['calendar: '.$action] = $this->untranslated(Livewire::test(PortalCalendar::class)->mountAction($action, $arguments)->getMountedActionModalHtml());
         }
 

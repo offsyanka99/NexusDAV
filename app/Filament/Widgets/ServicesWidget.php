@@ -49,6 +49,8 @@ class ServicesWidget extends SchemaWidget
             'notes' => __('Notes'),
             'sharing' => __('Sharing'),
             'calendar_links' => __('Calendar links'),
+            'external_calendars' => __('External calendars'),
+            'ai_agents' => __('AI agents'),
             'files' => __('Files'),
             'push' => __('WebDAV-Push'),
         ] as $key => $label) {

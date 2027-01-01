@@ -198,10 +198,24 @@ class PortalEventsTest extends TestCase
             ->assertHasNoActionErrors();
 
         $bodies = DB::table('calendarobjects')->pluck('calendardata')->map(fn ($data): string => is_resource($data) ? (string) stream_get_contents($data) : (string) $data)->implode("\n");
-        // 10:00 in Tokyo is 01:00 UTC; an all-day event ends the day after its last day.
-        $this->assertStringContainsString('DTSTART:20261105T010000Z', $bodies);
+        // 10:00 in Tokyo is kept in the user's zone, with its VTIMEZONE; an all-day event ends the day after its last day.
+        $this->assertStringContainsString('DTSTART;TZID=Asia/Tokyo:20261105T100000', $bodies);
+        $this->assertStringContainsString("BEGIN:VTIMEZONE\r\nTZID:Asia/Tokyo", $bodies);
         $this->assertStringContainsString('DTSTART;VALUE=DATE:20261107', $bodies);
         $this->assertStringContainsString('DTEND;VALUE=DATE:20261110', $bodies);
+
+        $call = (string) DB::table('item_index')->where('title', 'Tokyo call')->value('uri');
+        Livewire::test(Calendar::class)
+            ->mountAction('editEvent', ['calendar' => $this->calendarId($this->ada), 'uri' => $call])
+            ->assertSchemaStateSet(['timezone' => 'Asia/Tokyo', 'start' => '2026-11-05 01:00'])
+            // Moving the event to New York keeps the moment and writes it there.
+            ->setActionData(['timezone' => 'America/New_York'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+        $moved = (string) DB::table('calendarobjects')->where('uri', $call)->value('calendardata');
+        $this->assertStringContainsString('DTSTART;TZID=America/New_York:20261104T200000', $moved);
+        $this->assertStringContainsString('TZID:America/New_York', $moved);
+        $this->assertStringNotContainsString('Asia/Tokyo', $moved, 'The zone the event left is dropped.');
 
         $trip = (string) DB::table('item_index')->where('title', 'Trip')->value('uri');
         Livewire::test(Calendar::class)

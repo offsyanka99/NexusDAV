@@ -6,7 +6,9 @@ use App\Filament\Auth\PortalLogin;
 use App\Filament\Auth\RequestPasswordLink;
 use App\Filament\Auth\SetPassword;
 use App\Filament\Portal\Account;
+use App\Filament\Portal\AgentAccess;
 use App\Filament\Portal\AppPasswords;
+use App\Http\Controllers\Portal\AttachmentDownloadController;
 use App\Http\Controllers\Portal\CollectionExportController;
 use App\Http\Controllers\Portal\ContactCardController;
 use App\Http\Controllers\Portal\ContactPhotoController;
@@ -34,7 +36,7 @@ class PortalPanelProvider extends PanelProvider
     /**
      * First path segments that belong to the server, never to a portal page.
      */
-    public const RESERVED_SLUGS = ['admin', 'dav', 'health', 'up', 'metrics', 'ical', '.well-known', 'livewire*', 'filament', 'build', 'css', 'js', 'fonts', 'storage'];
+    public const RESERVED_SLUGS = ['admin', 'dav', 'health', 'up', 'metrics', 'ical', 'mcp', '.well-known', 'livewire*', 'filament', 'build', 'css', 'js', 'fonts', 'storage'];
 
     public function panel(Panel $panel): Panel
     {
@@ -61,6 +63,8 @@ class PortalPanelProvider extends PanelProvider
                 Route::get('contacts/export', [CollectionExportController::class, 'addressBook'])->name('contacts.export');
                 Route::get('contacts/card', ContactCardController::class)->name('contacts.card');
                 Route::get('contacts/photo', ContactPhotoController::class)->name('contacts.photo');
+                // A file attached to an event, task, note or contact.
+                Route::get('attachment', AttachmentDownloadController::class)->name('attachment');
                 // Chunked uploads (PR 61); the id is the upload's, never a file name.
                 Route::post('files/uploads', [FileUploadController::class, 'start'])->name('files.uploads.start');
                 Route::get('files/uploads/{upload}', [FileUploadController::class, 'status'])->name('files.uploads.status');
@@ -78,6 +82,11 @@ class PortalPanelProvider extends PanelProvider
                     ->label(fn (): string => __('App passwords'))
                     ->icon(Heroicon::OutlinedKey)
                     ->url(fn (): string => AppPasswords::getUrl()),
+                Action::make('agentAccess')
+                    ->label(fn (): string => __('AI agents'))
+                    ->icon(Heroicon::OutlinedSparkles)
+                    ->url(fn (): string => AgentAccess::getUrl())
+                    ->visible(fn (): bool => AgentAccess::canAccess()),
                 PanelSetup::languageAction(),
                 Action::make('admin')
                     ->label(fn (): string => __('Admin panel'))

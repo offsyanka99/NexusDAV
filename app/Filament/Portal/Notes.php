@@ -2,13 +2,17 @@
 
 namespace App\Filament\Portal;
 
+use App\Portal\AttachmentForm;
 use App\Portal\Calendar\EditsSeries;
 use App\Portal\Calendar\ListsItems;
 use App\Portal\Calendar\RepeatForm;
+use App\Portal\EmailsItems;
 use App\Portal\PortalPage;
 use App\Portal\PortalTime;
+use App\Services\Mail\ItemMail;
 use App\Services\Portal\CalendarItemStore;
 use App\Services\Portal\CollectionRef;
+use App\Services\Portal\ItemEditor;
 use App\Services\Portal\NoteFields;
 use App\Services\Portal\NoteMarkdown;
 use App\Services\Portal\PortalLog;
@@ -56,6 +60,7 @@ use Throwable;
 class Notes extends PortalPage implements HasTable
 {
     use EditsSeries;
+    use EmailsItems;
     use InteractsWithTable;
     use ListsItems;
 
@@ -123,6 +128,7 @@ class Notes extends PortalPage implements HasTable
             ->recordActions([
                 $this->viewNoteAction(),
                 $this->editNoteAction(),
+                $this->emailItemAction('emailNote', ItemMail::NOTE, 'title'),
                 $this->deleteNoteAction(),
             ]);
     }
@@ -143,6 +149,7 @@ class Notes extends PortalPage implements HasTable
 
                 try {
                     $calendar = NoteFields::create($data, $timezone);
+                    AttachmentForm::apply($user, ItemEditor::forCalendar($calendar), $data);
                     $note = NoteFields::note($calendar);
 
                     if ($note !== null) {
@@ -181,9 +188,9 @@ class Notes extends PortalPage implements HasTable
                     return [];
                 }
 
-                return $note === null ? [] : NoteFields::read($note, PortalTime::timezone($this->user()));
+                return $note === null ? [] : [...NoteFields::read($note, PortalTime::timezone($this->user())), ...AttachmentForm::values($note)];
             })
-            ->schema(fn (): array => $this->noteSchema(false, editable: false))
+            ->schema(fn (array $record): array => $this->noteSchema(false, editable: false, download: $this->downloadUrl($record)))
             ->disabledSchema();
     }
 
@@ -198,7 +205,7 @@ class Notes extends PortalPage implements HasTable
             ->modalSubmitActionLabel(__('Save'))
             ->fillForm(fn (array $record): array => $this->seriesFormValues($record))
             ->schema(fn (array $record): array => [
-                ...$this->noteSchema(true),
+                ...$this->noteSchema(true, download: $this->downloadUrl($record)),
                 $this->occurrenceField($record),
                 RepeatForm::scope(),
                 ...RepeatForm::fields(),
@@ -207,7 +214,7 @@ class Notes extends PortalPage implements HasTable
             ->action(fn (array $data, array $record) => $this->saveSeriesEdit(
                 $record,
                 $data,
-                NoteFields::apply(...),
+                AttachmentForm::withFields($this->user(), NoteFields::apply(...)),
                 function (StoredItem $item, int $target, string $etag, string $data): void {
                     app(CalendarItemStore::class)->move($this->user(), $item->collection->id, $target, [['uri' => $item->uri, 'etag' => $etag, 'data' => $data]]);
                 },
@@ -300,7 +307,7 @@ class Notes extends PortalPage implements HasTable
     /**
      * @return list<Component>
      */
-    private function noteSchema(bool $withList, bool $editable = true): array
+    private function noteSchema(bool $withList, bool $editable = true, ?string $download = null): array
     {
         return [
             TextInput::make('title')->label(__('Title'))->required()->maxLength(255)->autofocus(),
@@ -311,6 +318,7 @@ class Notes extends PortalPage implements HasTable
                 : ViewField::make('text')->label(__('Text'))->view('filament.portal.notes.rendered'),
             // Empty: a note; with a date: a journal entry, as jtx Board tells them apart.
             DatePicker::make('date')->label(__('Date'))->helperText(__('Without a date it is a note, with a date a journal entry.')),
+            ...AttachmentForm::fields($download, $editable),
             // Another calendar on edit moves the note there (PR 77).
             Select::make('list')->label(__('Calendar'))->options(fn (): array => $this->listOptions($this->writableLists()))
                 ->required()->selectablePlaceholder(false)->visible($withList),
@@ -334,7 +342,15 @@ class Notes extends PortalPage implements HasTable
     {
         $note = $key !== null ? $series->instance($key) : NoteFields::note($series->calendar);
 
-        return $note === null ? [] : NoteFields::read($note, PortalTime::timezone($this->user()));
+        return $note === null ? [] : [...NoteFields::read($note, PortalTime::timezone($this->user())), ...AttachmentForm::values($note)];
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     */
+    private function downloadUrl(array $record): string
+    {
+        return AttachmentForm::downloadUrl(AttachmentForm::CALENDAR, (int) $record['calendar']->id, (string) $record['uri']);
     }
 
     /**

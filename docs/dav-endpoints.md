@@ -63,6 +63,8 @@ Not in Version 1 (later):
 - Another user's principal, homes and collections answer **404**, exactly like a username that does not exist, so a signed-in user cannot find out which usernames exist. A write into them fails the same way (404, or 409 when the parent is missing).
 - **Service switches** (admin panel Settings page): with CalDAV off, every path under `/dav/calendars/` answers 403 "CalDAV is turned off on this server.", and the principal no longer offers `calendar-home-set`. CardDAV off does the same for `/dav/addressbooks/`. With Tasks or Notes off, `supported-calendar-component-set` leaves out `VTODO` or `VJOURNAL`, so a PUT of that component is refused (403) while existing items stay readable and deletable.
 - **App password scopes:** an app password opens calendars, contacts and files, or only those chosen when it was created. A request under `/dav/calendars/`, `/dav/addressbooks/` or `/dav/files/` outside them answers **403** "This app password cannot access calendars." (or contacts, or files); a `COPY` or `MOVE` is checked on its `Destination` too. The answer depends only on that first path segment, so another user's path gets the same 403. `/dav/`, `/dav/principals/` and `/dav/push/` are open to every scope, and any other path under `/dav/` answers sabre's 404 for every password. The principal leaves out `calendar-home-set` without calendars and `addressbook-home-set` without contacts, and a `PROPFIND` of `/dav/` does not list a root the password cannot open. A switched-off service still answers with its own 403 first. A push registration is a `POST` to the collection, so it is refused the same way.
+- **Read-only app passwords:** an app password created with **Read only** may send `GET`, `HEAD`, `OPTIONS`, `PROPFIND`, `REPORT` and `POST` (a push registration), and `DELETE` of a push registration (`/dav/push/<id>`). Every other method (`PUT`, `DELETE`, `PROPPATCH`, `MKCOL`, `MKCALENDAR`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`) answers **403** "This app password can only read.", after the scope and service checks. The privileges a client sees are unchanged, so it finds out at its first write.
+- **Agent tokens** (for [`/mcp`](#ai-agent-endpoint-mcp)) are refused on `/dav/` with the usual **401**, and Diagnostics records the reason `agent token used`.
 - A new calendar gets a `calendar-timezone` for its owner's time zone, or the server time zone from Configuration when the owner has none.
 - Client values are checked against the column sizes on both databases: collection and resource names and UIDs at most 200 characters, display names at most 255, `calendar-color` at most 10, `calendar-order` a 32-bit integer, and dead property names at most 255. MKCALENDAR, MKCOL and PUT answer 400 when a value is too long. PROPPATCH answers 207 with 403 for that property and 424 for the others, and changes nothing.
 - A request body is limited to PHP's `post_max_size` (128 MB in the image), except a `PUT` into a file home, which has Maximum upload size instead. Over it the answer is **413**, also for a chunked body without `Content-Length`, and before the password is checked. Whether a `PUT` is a file upload is decided after dot segments are resolved: `/dav/files/../calendars/...` is a calendar write.
@@ -124,6 +126,24 @@ No copy is kept for a `MOVE`, a `DELETE` of a whole calendar or address book (it
 - The `ETag` changes with the calendar's sync token, its name and the link, so a poll without a change gets 304.
 - The request log carries the path with the token replaced, never the token itself. Only the token's hash is used to look it up.
 
+## AI agent endpoint (MCP)
+
+`POST /mcp` (outside `/dav/`, no session) is the Model Context Protocol endpoint for AI assistants, over Streamable HTTP without streams: every `POST` carries one JSON-RPC 2.0 message and gets one `application/json` answer (202 with no body for a notification). There are no MCP sessions and no server-sent events. Protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`; `initialize` answers with the client's version when it is one of them. Methods: `initialize`, `ping`, `tools/list`, `tools/call`.
+
+| Case | Answer |
+|---|---|
+| **AI agents** off (`NEXUSDAV_AI_AGENTS`, off by default) | **404**, whatever the request |
+| An `Origin` header whose scheme and host are not `APP_URL`'s | **403** |
+| `GET` or `DELETE` | **405** with `Allow: POST` |
+| No `Authorization: Bearer <agent token>`, a wrong, revoked or expired token, an app password, or a deactivated user | **401** with `WWW-Authenticate: Bearer realm="NexusDAV"`, counted like a failed sign-in (Diagnostics source **AI agent**) |
+| Too many failures from the address or for the token | **429** with `Retry-After` |
+| An `MCP-Protocol-Version` header with an unknown version | **400** |
+| A signed-in request | **200** with the JSON-RPC answer; a tool's own failure is a result with `isError: true` |
+
+- `tools/list` and `tools/call` offer only the tools the token's scopes (calendars, contacts, files), its access (a read-only token gets no tool that writes) and the service switches allow; any other tool is "Unknown tool".
+- A tool reads and writes through the portal's services, as the token's user: their own collections and those shared with them, with the share's access. Every write is a backend write under the collection's lock, so sync tokens, ETags, WebDAV-Push and the Trash behave as for a portal change.
+- The request log has the path `/mcp` and the username; a tool call adds a line with the tool's name at **Portal log level**. Arguments and results are never logged.
+
 ## Holiday calendars
 
 A holiday calendar is a calendar in its owner's home whose events the server makes from a country's or a region's holidays (see [data-model.md](data-model.md#holiday_calendars)). It offers `VEVENT` only. Each holiday is an all-day event with `TRANSP:TRANSPARENT`, so it does not count as busy. Users add them in the user portal (**Calendar → Add holiday calendar**); the web container extends them to three years ahead at every start (`nexusdav:holidays-refresh`).
@@ -141,6 +161,15 @@ A birthday calendar (PR 92 of the Version 2.x.x plan) is a calendar in its owner
 - The owner can rename it, recolour it and delete it; it can be shared read only, and a read-and-write share is refused.
 - Each event is all day (`VALUE=DATE`), yearly, `TRANSP:TRANSPARENT`, with the UID `birthday-<address book id>-<contact UID>@nexusdav`, so renaming a card's URI keeps the event. A refresh writes only the events that differ, through the calendar backend under the calendar's lock: `sync-collection` reports only those, a refresh without a difference leaves the sync token as it was, and subscribers get one push per refresh.
 - A contact write (`PUT` or `DELETE` of a card, from a client or the portal) and the deletion of an address book queue one refresh of each birthday calendar that reads that book. The card write itself is unchanged.
+
+## External calendars
+
+An external calendar is a calendar in its owner's home whose events the server copies from an iCalendar feed at an `https` address, while **External calendars** is on (see [data-model.md](data-model.md#external_calendars) and [External calendars](apps/calendar.md#external-calendars)). It behaves like a birthday calendar:
+
+- **Read only for every client, the owner too.** A `PUT` or `DELETE` of an event, a `PROPPATCH` of an event, a `MOVE` into or out of it and a `COPY` into it are **403**; `current-user-privilege-set` holds `read` and `write-properties` on the calendar and `read` on its events. It offers `VEVENT` only.
+- The owner can rename it, recolour it and delete it; it can be shared read only, and a read-and-write share is refused.
+- Each event of the feed (one `UID` with its exceptions) is one object named by the SHA-1 of the `UID`, as the feed wrote it, without its `VALARM`s and with the `VTIMEZONE`s it uses. A refresh writes only the events that differ, ignoring a change of `DTSTAMP` alone, through the calendar backend under the calendar's lock: `sync-collection` reports only those, a refresh without a difference leaves the sync token as it was, and subscribers get one push per refresh.
+- Turning **External calendars** off stops the refreshes; the calendar and its events stay readable.
 
 ## Shared address books
 

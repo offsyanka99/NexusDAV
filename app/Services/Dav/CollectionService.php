@@ -67,6 +67,29 @@ final class CollectionService
         });
     }
 
+    /**
+     * The calendar's time zone (CalDAV calendar-timezone) on this user's own
+     * instance: the owner's, or a sharee's for their copy.
+     */
+    public function setCalendarTimezone(User $user, CalendarInstance $instance, string $tzid): void
+    {
+        if ((string) $instance->principaluri !== $user->principal_uri) {
+            throw new InvalidArgumentException('That collection no longer exists.');
+        }
+
+        if (! in_array($tzid, timezone_identifiers_list(), true)) {
+            throw new InvalidArgumentException('Choose a valid time zone.');
+        }
+
+        $calendarId = (int) $instance->calendarid;
+        $instanceId = (int) $instance->getKey();
+
+        DB::transaction(function () use ($calendarId, $instanceId, $tzid): void {
+            DavWriteLock::lockCalendar($calendarId);
+            $this->calendars()->setTimezone($calendarId, $instanceId, $tzid);
+        });
+    }
+
     public function deleteCalendar(User $user, CalendarInstance $instance): void
     {
         $this->assertOwnsCalendar($instance, $user);
